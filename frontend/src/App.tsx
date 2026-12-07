@@ -9,6 +9,8 @@ import { CornerStat } from './components/CornerStat'
 import { Dock } from './components/Dock'
 import { IvyMark, type IvyMood } from './components/IvyMark'
 import { Menu } from './components/Menu'
+import { Lock } from './components/Icons'
+import { UploadPrompt } from './components/UploadPrompt'
 import { MusicPlayer } from './components/MusicPlayer'
 import { Panel } from './components/Panel'
 import { ResetNotice } from './components/ResetNotice'
@@ -287,6 +289,12 @@ export default function App() {
     setActiveNote(toNote(m)); setSubIdx(0); setFinished(new Set()); setPendingCards(null); setShowCards(null)
     setMode('focus'); setPage(null); setReading(true)
   }
+  // Choosing notes during focus: the same file carries on where the student was; another one starts at its first part.
+  const pickNote = (m: Material | null) => {
+    const next = m ? toNote(m) : note
+    if (next.id !== activeNote.id) { setActiveNote(next); setSubIdx(0); setFinished(new Set()); setPendingCards(null) }
+    setReading(true)
+  }
   const lectureMaterial = (m: Material) => { setDeckId(m.id); setSlide(0); setMode('lecture'); setPage(null) }
 
   const goMode = (m: Mode) => {
@@ -296,6 +304,9 @@ export default function App() {
     if (m !== 'focus' && mood === 'rest') setMood('welcome')
   }
   const openPage = (p: Page) => { setPage(p); setMenuOpen(false) }
+  // The menu and its pages stay locked for the whole focus interval, paused or not, so nothing pulls the student away.
+  // They open again on a break, or after the interval is reset.
+  const menuLocked = timer.phase === 'focus' && (timer.running || timer.progress > 0)
   const closeMenuCb = useCallback(() => setMenuOpen(false), [])
 
   const topics = sampleTopics.map((t) => (t.name === note.topic ? { ...t, mastery, level } : t))
@@ -346,15 +357,25 @@ export default function App() {
         <span className="brand display"><IvyMark mood={effMood} size={22} /> DearIvy</span>
         {menuOpen && <Menu page={page} onPick={openPage} onClose={closeMenuCb}
           notes={{ notes: `${notes.length + library.length} notes`, phone: 'Pair', reports: 'Weekly', account: user ? user.name.split(/\s+/)[0] : 'Log in' }}
+          locked={menuLocked}
           onInstall={installer.canInstall ? () => { setMenuOpen(false); void installer.install() } : undefined} />}
       </div>
 
       {/* Zone 2: Ivy's motivation quote */}
-      <QuoteCard compact={!!page || gated || mode === 'lecture' || mode === 'ivy'} />
+      <QuoteCard compact={!!page || gated || mode === 'lecture' || mode === 'ivy' || (mode === 'focus' && reading)} />
 
       {/* Zone 3: the centre holds only the current task */}
       <main className={`centre ${page || gated ? 'has-panel' : ''}`}>
-        {page ? (
+        {page && menuLocked ? (
+          <Panel key="locked" title={pageTitles[page]} onClose={() => setPage(null)}>
+            <div className="settings-locked" role="status">
+              <Lock size={34} />
+              <h3 className="display">The menu is locked while you focus</h3>
+              <p>Stay with your notes for now. The menu opens again on your next break, or if you reset this focus interval.</p>
+              <div className="panel-actions" style={{ justifyContent: 'center' }}><button className="btn btn-accent" onClick={() => setPage(null)}>Back to focus</button></div>
+            </div>
+          </Panel>
+        ) : page ? (
           <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours(), user?.name) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
             {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={queue.length - reviewed} onReview={() => goMode('review')} />}
             {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')}
@@ -373,11 +394,13 @@ export default function App() {
             <p className="pair-gate">Focus, Lecture and Review need your phone on the DearIvy timer, so it stays out of reach while you study. Ivy mode works without it.</p>
             <PhoneFocus channel={phoneChannel} paired={false} onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining}
               running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />
+            <UploadPrompt files={library} onClassroom={() => openPage('notes')} />
             <div className="panel-actions"><button className="btn btn-ghost" onClick={() => goMode('ivy')}>Go to Ivy mode</button></div>
           </Panel>
         ) : mode === 'focus' ? (
           <FocusMode note={activeNote} clock={prefs.clock} timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
-            subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish} />
+            subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish}
+            sample={note} files={library} onPickNote={pickNote} />
         ) : mode === 'lecture' ? (
           <LectureMode slide={slide} setSlide={setSlide} deck={deck} decks={decks} onDeck={(id) => { setDeckId(id); setSlide(id === 'sample' ? 1 : 0) }} />
         ) : mode === 'review' ? (

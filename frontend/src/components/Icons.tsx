@@ -38,3 +38,5 @@ export const Chevron = (p: P) => <Icon {...p}><path d="M9.5 6l6 6-6 6" /></Icon>
 export const Plus = (p: P) => <Icon {...p}><path d="M12 5v14M5 12h14" /></Icon>
 export const Image = (p: P) => <Icon {...p}><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><circle cx="9" cy="10" r="1.8" /><path d="M20.5 16l-5-5-8 8.5" /></Icon>
 export const Download = (p: P) => <Icon {...p}><path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" /></Icon>
+export const Lock = (p: P) => <Icon {...p}><rect x="5.5" y="10.5" width="13" height="10" rx="2" /><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" /></Icon>
+export const Check = (p: P) => <Icon {...p}><path d="M5 12.5l4.5 4.5L19 7.5" /></Icon>
