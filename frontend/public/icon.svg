@@ -1,45 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="35%" r="75%">
-      <stop offset="0" stop-color="#3a4a42"/><stop offset="0.6" stop-color="#1c2420"/><stop offset="1" stop-color="#111613"/>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#2c3a33"/><stop offset="1" stop-color="#141a17"/>
     </radialGradient>
-    <radialGradient id="glow" cx="50%" cy="62%" r="42%">
-      <stop offset="0" stop-color="#8fc4a2" stop-opacity="0.38"/><stop offset="1" stop-color="#8fc4a2" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="leaf" x1="0" y1="1" x2="0" y2="0">
-      <stop offset="0" stop-color="#3f8a5c"/><stop offset="1" stop-color="#a9e2b8"/>
-    </linearGradient>
-    <linearGradient id="pageL" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#e9e5d8"/><stop offset="1" stop-color="#fbf9f1"/>
-    </linearGradient>
-    <linearGradient id="pageR" x1="1" y1="0" x2="0" y2="0">
-      <stop offset="0" stop-color="#e9e5d8"/><stop offset="1" stop-color="#fbf9f1"/>
-    </linearGradient>
-    <path id="ivy" d="M0 0 C-12 -3 -28 -6 -34 -20 C-27 -23 -21 -25 -18 -31 C-25 -41 -17 -56 0 -66 C17 -56 25 -41 18 -31 C21 -25 27 -23 34 -20 C28 -6 12 -3 0 0 Z"/>
   </defs>
   <rect width="512" height="512" fill="url(#bg)"/>
-  <rect width="512" height="512" fill="url(#glow)"/>
-  <!-- open book -->
-  <g transform="translate(0 6)">
-    <path d="M256 392 C206 368 146 362 84 374 L84 418 C146 408 206 414 256 440 C306 414 366 408 428 418 L428 374 C366 362 306 368 256 392 Z" fill="#7c8f84" opacity="0.55"/>
-    <path d="M256 380 C206 352 146 346 88 358 L88 404 C146 394 206 400 256 426 Z" fill="url(#pageL)"/>
-    <path d="M256 380 C306 352 366 346 424 358 L424 404 C366 394 306 400 256 426 Z" fill="url(#pageR)"/>
-    <path d="M256 380 L256 426" stroke="#c9c3b1" stroke-width="3"/>
-    <g fill="none" stroke="#cfc9b8" stroke-width="3" stroke-linecap="round">
-      <path d="M118 372 C160 366 200 370 234 384"/><path d="M118 386 C160 380 200 384 234 398"/>
-      <path d="M394 372 C352 366 312 370 278 384"/><path d="M394 386 C352 380 312 384 278 398"/>
-    </g>
+  <g transform="translate(0 24)"><g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- open book: two pages in one stroke -->
+    <path d="M256 380 C214 352 160 346 112 356 V 300 C160 290 214 296 256 324 C298 296 352 290 400 300 V 356 C352 346 298 352 256 380 Z" stroke="#eef2ea" stroke-width="16"/>
+    <path d="M256 324 V 380" stroke="#eef2ea" stroke-width="16"/>
+    <!-- ivy stem out of the spine -->
+    <path d="M256 322 C256 270 244 236 262 196 C272 172 280 154 281 136" stroke="#8fd0a6" stroke-width="16"/>
   </g>
-  <!-- ivy growing out of the spine -->
-  <path d="M256 388 C246 340 284 312 266 262 C250 218 238 186 262 150 C276 128 294 118 300 96" fill="none" stroke="#6fbf8a" stroke-width="9" stroke-linecap="round"/>
-  <g fill="url(#leaf)" stroke="#2f6b4a" stroke-width="2" stroke-linejoin="round">
-    <use href="#ivy" transform="translate(252 344) rotate(-62) scale(0.78)"/>
-    <use href="#ivy" transform="translate(274 288) rotate(58) scale(0.95)"/>
-    <use href="#ivy" transform="translate(250 218) rotate(-55) scale(0.88)"/>
-    <use href="#ivy" transform="translate(268 160) rotate(48) scale(0.72)"/>
-    <use href="#ivy" transform="translate(299 100) rotate(18) scale(0.55)"/>
+  <g fill="#8fd0a6">
+    <path d="M254 262 C226 266 202 252 194 226 C222 220 246 234 254 262 Z"/>
+    <path d="M264 204 C290 210 314 198 324 174 C296 166 272 180 264 204 Z"/>
+    <path d="M280 132 C266 112 268 88 286 72 C300 92 298 116 280 132 Z"/>
   </g>
-  <g fill="none" stroke="#2f6b4a" stroke-width="2.5" stroke-linecap="round" opacity="0.7">
-    <path d="M252 344 l-38 -22"/><path d="M274 288 l48 -30"/><path d="M250 218 l-42 -30"/><path d="M268 160 l35 -30"/>
   </g>
 </svg>
