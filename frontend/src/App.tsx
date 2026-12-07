@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChromeBackdrop } from './components/ChromeBackdrop'
 import { IvyMark, type IvyMood } from './components/IvyMark'
 import { ReadingSheet } from './components/ReadingSheet'
 import { ResetNotice } from './components/ResetNotice'
@@ -10,7 +11,7 @@ import { useFocusGuard } from './hooks/useFocusGuard'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
 
 const themes = { Ivy: '#7fb38f', Ocean: '#6fa8c9', Lavender: '#a99ad6', Amber: '#d9a861', Rose: '#d6909c' } as const
-const backgrounds = ['Sage', 'Ocean', 'Dusk', 'Lavender', 'Graphite'] as const
+const backgrounds = ['Chrome', 'Sage', 'Ocean', 'Dusk', 'Lavender', 'Graphite'] as const
 type Theme = keyof typeof themes
 type Background = (typeof backgrounds)[number]
 type CardTiming = 'end' | 'now'
@@ -30,7 +31,7 @@ const hints: Record<IvyMood, string> = {
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>('Ivy')
-  const [bg, setBg] = useState<Background>('Sage')
+  const [bg, setBg] = useState<Background>('Chrome')
   const [timing, setTiming] = useState<CardTiming>('end')
   const [guardOn, setGuardOn] = useState(true)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -78,6 +79,7 @@ export default function App() {
 
   return (
     <div className={`app bg-${bg.toLowerCase()}`} style={{ ['--accent' as string]: themes[theme] }}>
+      {bg === 'Chrome' && <ChromeBackdrop />}
       {/* Zone 1: menu */}
       <div className="zone z-tl">
         <button className="glass icon-btn" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
