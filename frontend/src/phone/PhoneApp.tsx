@@ -288,7 +288,7 @@ function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: 
         <button className="pt-pair" onClick={pairAgain}>Pair again</button>
         <span className="pt-phase">{free ? 'Ivy mode' : view.mode === 'lecture' ? 'Lecture mode' : 'Review mode'}</span>
         <IvyMark size={44} mood={free ? 'welcome' : 'playful'} />
-        <span className="pt-hold display">{free ? 'Phone free' : 'Stay focused'}</span>
+        <span className="pt-hold display">{free ? 'Phone free' : 'You gotta lock in'}</span>
         <span className="pt-break">{free
           ? 'Ivy mode doesn’t need your phone. It’s yours until you go back to Focus, Lecture or Review.'
           : 'Keep this screen open and put the phone down. Leaving it puts your study on the laptop on hold.'}</span>
