@@ -75,10 +75,3 @@ export const note: Note = {
     },
   ],
 }
-
-export const ivyQuotes = [
-  'Little by little, the ivy reaches the top.',
-  'One focused session today is a stronger root tomorrow.',
-  'You do not have to know it yet. You only have to keep going.',
-  'Rest is part of growing, too.',
-]
