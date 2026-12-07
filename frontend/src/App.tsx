@@ -4,7 +4,6 @@ import { ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
 import { Splash } from './components/Splash'
 import { CornerStat } from './components/CornerStat'
 import { Dock } from './components/Dock'
-import { Refresh } from './components/Icons'
 import { IvyMark, type IvyMood } from './components/IvyMark'
 import { Menu } from './components/Menu'
 import { MusicPlayer } from './components/MusicPlayer'
@@ -13,7 +12,8 @@ import { ResetNotice } from './components/ResetNotice'
 import { StudyCardModal } from './components/StudyCardModal'
 import { note, type Rating } from './data/mock'
 import { rateCard, resetTopic, topicState, type SupportLevel } from './data/mockApi'
-import { ivyQuotes, lecture, notes, reviewQueue, topics as sampleTopics, week } from './data/sample'
+import { QuoteCard } from './components/QuoteCard'
+import { lecture, notes, reviewQueue, topics as sampleTopics, week } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
@@ -86,7 +86,6 @@ export default function App() {
   const [lost, setLost] = useState<number | null>(null)
   const [mood, setMood] = useState<IvyMood>('welcome')
   const [alert, setAlert] = useState(false)
-  const [quote, setQuote] = useState(0)
   const [mastery, setMastery] = useState(topicState().mastery)
   const [level, setLevel] = useState<SupportLevel>('progressing')
   const [slide, setSlide] = useState(1)
@@ -194,11 +193,8 @@ export default function App() {
           onInstall={installer.canInstall ? () => { setMenuOpen(false); void installer.install() } : undefined} />}
       </div>
 
-      {/* Zone 2: Ivy's quote */}
-      <div className="zone z-tr glass quote">
-        <span className="display">“{ivyQuotes[quote]}”</span>
-        <button className="icon-btn plain sm" onClick={() => setQuote((quote + 1) % ivyQuotes.length)} aria-label="Next quote"><Refresh size={16} /></button>
-      </div>
+      {/* Zone 2: Ivy's motivation quote */}
+      <QuoteCard compact={!!page || mode === 'lecture'} />
 
       {/* Zone 3: the centre holds only the current task */}
       <main className={`centre ${page ? 'has-panel' : ''}`}>

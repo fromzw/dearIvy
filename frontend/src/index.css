@@ -641,3 +641,84 @@ kbd { font: 600 0.7rem/1 'Plus Jakarta Sans', sans-serif; padding: 3px 6px; bord
 .splash-skip { position: absolute; bottom: 28px; font-size: 0.78rem; color: rgba(238, 242, 238, 0.45); animation: fade 0.6s 1.6s both; }
 @media (prefers-reduced-motion: reduce) { .splash .grow { stroke-dashoffset: 0; animation: none; } .splash-word, .splash-tag, .splash-glow, .splash-skip { animation: none; } }
 .menu-item.install { color: var(--accent); border-top: 1px solid var(--glass-border); border-radius: 0 0 11px 11px; margin-top: 4px; }
+
+/* ---------- Vibrance pass: iridescent chrome, glowing accents, motivation card ---------- */
+:root { --accent-2: color-mix(in srgb, var(--accent) 35%, #f59ad8); --accent-3: color-mix(in srgb, var(--accent) 35%, #8fd0ff); }
+
+/* Iridescent chrome: the same liquid metal, now catching coloured light */
+.chrome-blur { filter: blur(60px) saturate(150%); }
+.chrome .b1 { background: radial-gradient(circle at 38% 38%, #f6f8ff 0%, #a9c4ff 28%, rgba(96, 92, 190, 0.55) 52%, transparent 70%); opacity: 0.9; }
+.chrome .b2 { background: radial-gradient(circle at 60% 40%, #ffe3f4 0%, #c58ad8 34%, rgba(110, 70, 160, 0.5) 52%, transparent 70%); opacity: 0.78; }
+.chrome .b3 { opacity: 0.85; }
+.chrome .b4 { background: radial-gradient(circle at 50% 50%, #ffd9c2 0%, #e48f9d 38%, transparent 70%); opacity: 0.55; }
+.chrome .b5 { background: radial-gradient(circle at 50% 50%, #e6fffb 0%, #6fd3c8 32%, transparent 70%); opacity: 0.6; }
+.chrome .sheen { opacity: 0.8; }
+.bg-chrome { background: radial-gradient(120% 90% at 50% 0%, #3e4466 0%, #24283c 45%, #121420 100%); }
+.bg-chrome::after { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgba(14, 16, 26, 0.34), rgba(14, 16, 26, 0.16) 70%, rgba(10, 10, 18, 0.42)); }
+
+/* Glass picks up a faint rim of light */
+.zone.glass::before, .panel.glass::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(140deg, rgba(255,255,255,0.38), rgba(255,255,255,0.04) 40%, color-mix(in srgb, var(--accent) 40%, transparent) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.app.light .glass::before { opacity: 0.4; }
+.panel.glass { position: relative; }
+.z-bl, .z-br, .z-tr { transition: transform 0.4s var(--ease), box-shadow 0.4s; }
+.z-bl:hover, .z-br:hover, .z-tr:hover { transform: translateY(-2px); box-shadow: 0 16px 44px rgba(0,0,0,0.26), 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+
+/* Timer: gradient arc, gradient numerals, a soft coloured halo */
+.rg-a { stop-color: var(--ring, var(--accent)); }
+.rg-b { stop-color: var(--accent-2); }
+.timer-ring .ring-fill { stroke: url(#ring-grad); }
+.timer-ring::before { content: ''; position: absolute; inset: 8%; border-radius: 50%; z-index: -1;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ring, var(--accent)) 40%, transparent), transparent 68%);
+  filter: blur(34px); opacity: 0.75; transition: opacity 0.8s; }
+.timer-ring.running::before { opacity: 0.9; animation: halo 4s ease-in-out infinite; }
+@keyframes halo { 50% { transform: scale(1.08); opacity: 0.6; } }
+.timer-ring .ring-time { background: linear-gradient(135deg, color-mix(in srgb, var(--ring, var(--accent)) 70%, #fff) 0%, var(--ring, var(--accent)) 45%, var(--accent-2) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 18px color-mix(in srgb, var(--ring, var(--accent)) 35%, transparent)); }
+
+/* Buttons and dock: gradient fills that glow and lift */
+.btn { transition: background 0.2s, transform 0.25s var(--ease), box-shadow 0.25s; }
+.btn-accent { background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 80%, #fff), var(--accent) 50%, var(--accent-2));
+  box-shadow: 0 8px 26px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 1px 0 rgba(255,255,255,0.45); }
+.btn-accent:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 12px 32px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 1px 0 rgba(255,255,255,0.5); }
+.btn-ghost:not(:disabled):hover { transform: translateY(-1px); }
+.dock-pill { background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 75%, #fff), var(--accent) 55%, var(--accent-2)); }
+.brand { background: linear-gradient(120deg, var(--accent), var(--accent-2) 60%, var(--accent-3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.brand .ivy-mark { color: var(--accent); }
+
+/* Motivation card */
+.quote { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: 390px; margin: 0; padding: 16px 18px 14px 20px; overflow: hidden;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 16%, var(--glass)), var(--glass) 55%, color-mix(in srgb, var(--accent-2) 14%, var(--glass))); }
+.quote-label { display: flex; align-items: center; gap: 8px; font-size: 0.7rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+.quote-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: dotPulse 2.4s ease-in-out infinite; }
+@keyframes dotPulse { 50% { opacity: 0.45; transform: scale(0.8); } }
+.quote-text { margin: 0; font-size: 1.22rem; line-height: 1.38; font-weight: 600; font-style: italic; color: var(--ink); animation: quoteIn 0.7s var(--ease) both; }
+.quote-text::before { content: '“'; display: block; height: 0.5em; margin: -2px 0 6px -2px; font-size: 2.6rem; line-height: 1; font-style: normal;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@keyframes quoteIn { from { opacity: 0; transform: translateY(8px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+.quote-foot { display: flex; align-items: center; gap: 10px; font-size: 0.78rem; color: var(--ink-soft); }
+.quote-by { color: var(--accent); font-weight: 600; }
+.quote-by::before { content: '— '; }
+.quote-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.quote-next { width: 28px; height: 28px; border-radius: 50%; background: var(--glass-strong); display: grid; place-items: center; }
+.quote-timer { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; transform-origin: left; background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  animation: quoteTimer 30s linear both; opacity: 0.8; }
+.quote-timer[data-paused] { animation-play-state: paused; }
+@keyframes quoteTimer { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.quote.compact { flex-direction: row; align-items: center; gap: 12px; width: 372px; padding: 12px 10px 12px 18px; }
+.quote.compact .quote-label, .quote.compact .quote-count, .quote.compact .quote-by { display: none; }
+.quote.compact .quote-foot { flex: none; }
+.quote.compact .quote-text { flex: 1; font-size: 0.95rem; } .quote.compact .quote-text::before { display: none; }
+@media (max-width: 1100px) { .quote { width: 320px; } .quote-text { font-size: 1.05rem; } }
+/* On phones and narrow windows the card stays, as a slim strip under the top bar */
+@media (max-width: 860px) {
+  .z-tr.quote { display: flex; flex-direction: row; align-items: center; top: 78px; left: 16px; right: 16px; width: auto; padding: 10px 10px 10px 14px; gap: 10px; }
+  .quote-label, .quote-count, .quote-by { display: none; }
+  .quote-foot { flex: none; }
+  .quote-text { flex: 1; font-size: 0.92rem; line-height: 1.35; } .quote-text::before { display: none; }
+  .centre { top: 150px; }
+}
+@media (max-width: 720px) { .timer-ring { zoom: 0.62; } .focus { gap: 8px; } }
+@media (prefers-reduced-motion: reduce) { .quote-text, .quote-dot, .quote-timer, .timer-ring.running::before { animation: none !important; } }
+.ring-disc { background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--accent-3) 22%, rgba(255,255,255,0.08)), rgba(255,255,255,0.03) 62%, color-mix(in srgb, var(--accent-2) 12%, transparent)); }

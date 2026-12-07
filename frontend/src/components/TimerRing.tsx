@@ -35,9 +35,15 @@ export function TimerRing({ remaining, progress, phase, running, done = 0, cycle
     <div className={`timer-ring phase-${phase} ${running ? 'running' : ''}`} style={{ width: size, height: size }} role="timer" aria-label={`${label[phase]}, ${fmt(remaining)} left`}>
       <div className="ring-disc" />
       <svg width={size} height={size}>
+        <defs>
+          <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" className="rg-a" />
+            <stop offset="100%" className="rg-b" />
+          </linearGradient>
+        </defs>
         <g>{ticks}</g>
         <circle cx={c} cy={c} r={r} className="ring-track" />
-        <circle cx={c} cy={c} r={r} className="ring-fill" strokeDasharray={len} strokeDashoffset={len * (1 - progress)} transform={`rotate(-90 ${c} ${c})`} />
+        <circle cx={c} cy={c} r={r} className="ring-fill" stroke="url(#ring-grad)" strokeDasharray={len} strokeDashoffset={len * (1 - progress)} transform={`rotate(-90 ${c} ${c})`} />
         {progress > 0.002 && <circle cx={c + Math.cos(a) * r} cy={c + Math.sin(a) * r} r="6" className="ring-cap" />}
       </svg>
       <div className="ring-center">
