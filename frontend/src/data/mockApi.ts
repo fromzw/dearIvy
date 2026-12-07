@@ -23,3 +23,10 @@ export function rateCard(rating: Rating): { mastery: number; level: SupportLevel
 export function topicState() {
   return { mastery, level: 'progressing' as SupportLevel }
 }
+
+/** Account > Reset learning progress: back to the BKT prior (resetToPrior in the class diagram). */
+export function resetTopic() {
+  mastery = 0.3
+  recent.length = 0
+  return { mastery, level: 'progressing' as SupportLevel }
+}
