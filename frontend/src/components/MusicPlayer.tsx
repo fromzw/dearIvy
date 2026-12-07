@@ -92,7 +92,14 @@ export function MusicPlayer({ onBreak, musicInBreaks, spotifyUrl = null, full }:
     return () => window.clearTimeout(id)
   }, [sounding, current?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pick = (id: string) => { unlockAudio(); if (id === 'spotify') full?.activate(); setTrackId(id); setPlaying(true); setOpen(false); setHideSpotify(false) }
+  // Safari only lets sound out when it starts inside the tap itself, so built-in sounds start here
+  // straight away; the effect above then finds them already playing.
+  const startNow = (t: Track | undefined) => {
+    if (!t || t.id === 'spotify' || held) return
+    if (t.url) playFile(t.url)
+    else playSound(t.id as SoundId)
+  }
+  const pick = (id: string) => { unlockAudio(); startNow(list.find((t) => t.id === id)); if (id === 'spotify') full?.activate(); setTrackId(id); setPlaying(true); setOpen(false); setHideSpotify(false) }
   const toggle = () => {
     unlockAudio()
     if (inApp) {
@@ -102,13 +109,16 @@ export function MusicPlayer({ onBreak, musicInBreaks, spotifyUrl = null, full }:
     }
     if (isSpotify) return setHideSpotify(!hideSpotify)
     if (!current) return pick(list.find((t) => t.id !== 'spotify')!.id)
+    if (blocked) return setBlocked(false) // the tap itself (unlockAudio above) lets the sound out
+    if (!playing) startNow(current)
     setPlaying(!playing)
   }
   const skip = () => {
     unlockAudio()
     if (inApp) return full!.next()
-    const i = list.findIndex((t) => t.id === trackId)
-    setTrackId(list[(i + 1) % list.length].id)
+    const next = list[(list.findIndex((t) => t.id === trackId) + 1) % list.length]
+    if (playing) startNow(next)
+    setTrackId(next.id)
   }
   const addFiles = (files: FileList) => {
     const added = [...files].filter((f) => f.type.startsWith('audio/')).slice(0, 10).map((f, i) => ({
