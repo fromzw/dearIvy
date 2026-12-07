@@ -3,6 +3,7 @@ import { AmbientScene } from './components/AmbientScene'
 import { AuthScreen } from './components/AuthScreen'
 import { currentUser, updateUser, type User } from './data/authApi'
 import { finishSpotifyLink, isSpotifyReturn } from './lib/spotifyAuth'
+import { useSpotifyFull } from './lib/spotifyPlayer'
 import { BackdropOverlay, ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
 import { Splash } from './components/Splash'
 import { CornerStat } from './components/CornerStat'
@@ -97,6 +98,10 @@ export default function App() {
     setUserState(u)
     if (u) { setGuest(false); localStorage.removeItem(GUEST) } else setPage(null) // logging out goes back to the welcome screen
   }, [])
+  const spotifyFull = useSpotifyFull(user?.spotify ?? null, useCallback((l) => {
+    const id = currentUser()?.id
+    if (id) setUserState(updateUser(id, { spotify: l }))
+  }, []))
   const lookAround = () => { setGuest(true); localStorage.setItem(GUEST, '1') }
   useEffect(() => {
     if (!spotifyReturn) return
@@ -236,7 +241,7 @@ export default function App() {
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account user={user} setUser={setUser} onAlert={setAlert} spotifyNotice={spotifyNotice}
               onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }}
-              spotifyUrl={prefs.spotifyUrl} onPlaySpotify={(spotifyUrl) => setPrefs({ spotifyUrl })}
+              spotifyUrl={prefs.spotifyUrl} onPlaySpotify={(spotifyUrl) => { spotifyFull.activate(); setPrefs({ spotifyUrl }) }} spotifyFull={spotifyFull}
               exportExtra={() => ({ settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, cardRatings: ratings, focusMinutesThisVisit: focusedMin })} />}
           </Panel>
         ) : mode === 'focus' ? (
@@ -265,7 +270,7 @@ export default function App() {
       )}
 
       {/* Zone 4: music */}
-      <MusicPlayer onBreak={timer.running && timer.phase !== 'focus'} musicInBreaks={prefs.musicInBreaks} spotifyUrl={prefs.spotifyUrl} />
+      <MusicPlayer onBreak={timer.running && timer.phase !== 'focus'} musicInBreaks={prefs.musicInBreaks} spotifyUrl={prefs.spotifyUrl} full={spotifyFull} />
 
       {/* Zone 5: dock */}
       <Dock mode={page ? ('' as Mode) : mode} onChange={goMode} />

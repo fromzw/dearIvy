@@ -7,6 +7,8 @@ export type SoundId = 'lofi' | 'rnb' | 'boombap' | 'office' | 'trap' | 'jazzhop'
   | 'neosoul' | 'synthwave' | 'bossa' | 'citypop' | 'guitar' | 'gfunk' | 'strings' | 'chillwave'
 
 let ctx: AudioContext | null = null
+let currentKey: string | null = null // what is playing now, so a repeat start from the same tap is ignored
+const AC: typeof AudioContext = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
 let master: GainNode
 let glue: DynamicsCompressorNode
 let reverb: ConvolverNode
@@ -17,7 +19,12 @@ let bins: Uint8Array<ArrayBuffer> | null = null
 
 function ac() {
   if (!ctx) {
-    ctx = new AudioContext()
+    ctx = new AC()
+    // Safari can suspend or "interrupt" the context (another app takes the speakers, the Mac sleeps).
+    // Any later tap or key press brings it back while music should be playing.
+    const wake = () => { if (ctx && ctx.state !== 'running' && stopCurrent) void ctx.resume().catch(() => {}) }
+    document.addEventListener('pointerdown', wake, true)
+    document.addEventListener('keydown', wake, true)
     master = ctx.createGain()
     master.gain.value = volume
     glue = ctx.createDynamicsCompressor()
@@ -32,7 +39,7 @@ function ac() {
     wet.gain.value = 0.28
     reverb.connect(wet).connect(glue)
   }
-  if (ctx.state !== 'running') void ctx.resume()
+  if (ctx.state !== 'running') void ctx.resume().catch(() => {})
   return ctx
 }
 
@@ -548,6 +555,7 @@ function fadeIn() {
 }
 
 function fadeOutAndStop() {
+  currentKey = null
   if (!stopCurrent) return
   const s = stopCurrent
   stopCurrent = null
@@ -555,7 +563,9 @@ function fadeOutAndStop() {
 }
 
 export function playSound(id: SoundId) {
+  if (currentKey === id && stopCurrent) return
   fadeOutAndStop()
+  currentKey = id
   const c = ac()
   const out = fadeIn()
   const stop = runTrack(c, out, tracks[id])
@@ -568,7 +578,9 @@ export function playSound(id: SoundId) {
 }
 
 export function playFile(url: string) {
+  if (currentKey === url && stopCurrent) return
   fadeOutAndStop()
+  currentKey = url
   const c = ac()
   const out = fadeIn()
   const el = new Audio(url)
