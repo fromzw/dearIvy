@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AmbientScene } from './components/AmbientScene'
 import { AuthScreen } from './components/AuthScreen'
 import { currentUser, updateUser, type User } from './data/authApi'
 import { finishSpotifyLink, isSpotifyReturn } from './lib/spotifyAuth'
@@ -23,8 +22,8 @@ import { lecture, notes, reviewQueue, topics as sampleTopics, week } from './dat
 import { useFocusGuard } from './hooks/useFocusGuard'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
-import { AmbientMode } from './modes/AmbientMode'
 import { FocusMode } from './modes/FocusMode'
+import { IvyMode } from './modes/IvyMode'
 import { LectureMode } from './modes/LectureMode'
 import { ReviewMode } from './modes/ReviewMode'
 import { Account } from './pages/Account'
@@ -33,12 +32,13 @@ import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
-import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
+import { animatedBgs, defaultPrefs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
 
 // ?fast makes a focus interval 30 s, for demos and screenshots.
 const params = new URLSearchParams(location.search)
 const fast = params.has('fast')
-const startMode = (params.get('mode') as Mode | null) ?? 'focus'
+// ?mode=ambient still works for older links: Ambient mode is now Ivy mode.
+const startMode = (params.get('mode') === 'ambient' ? 'ivy' : params.get('mode') as Mode | null) ?? 'focus'
 // Coming back from Spotify's consent page lands on Account, without the splash.
 const spotifyReturn = isSpotifyReturn()
 const startPage = spotifyReturn ? 'account' : params.get('page') as Page | null
@@ -152,8 +152,8 @@ export default function App() {
     }
   }, [pendingCards, prefs.cardTiming, timer.phase, timer.running])
 
-  // The guard is off in Ambient mode (Section 4.2.3).
-  const guardActive = prefs.guardOn && mode !== 'ambient' && timer.running && timer.phase === 'focus'
+  // The guard is off in Ivy mode, the relaxed one (Section 4.2.3).
+  const guardActive = prefs.guardOn && mode !== 'ivy' && timer.running && timer.phase === 'focus'
   const onLeave = useCallback(() => {
     setLost(timer.total - timer.remaining)
     timer.reset()
@@ -161,7 +161,7 @@ export default function App() {
   }, [timer])
   useFocusGuard(guardActive, onLeave)
   // Quiet mode: the computer's notification pop-ups stay muted while a focus interval runs.
-  const quiet = useQuietMode(prefs.muteNotifs && timer.running && timer.phase === 'focus' && mode !== 'ambient')
+  const quiet = useQuietMode(prefs.muteNotifs && timer.running && timer.phase === 'focus' && mode !== 'ivy')
 
   const sub = note.subChapters[subIdx]
   const finish = () => {
@@ -186,7 +186,7 @@ export default function App() {
 
   // Zone 7: Ivy's one-line hint, worded for the mode and her current state (Table 4.3).
   let hint: string | null = null
-  if (mode === 'ambient') hint = null
+  if (mode === 'ivy') hint = null
   else if (alert) hint = moodHints.alert!
   else if (mode === 'focus' && pendingCards !== null) hint = 'nice work. Your study cards will pop up when this focus interval ends.'
   else if (mode === 'focus' && moodHints[mood]) hint = moodHints[mood]!
@@ -200,21 +200,23 @@ export default function App() {
     ? { value: (lecture.start + slide) / lecture.total, title: lecture.title, sub: `Slides covered · ${lecture.start + slide} of ${lecture.total}` }
     : mode === 'review'
       ? { value: Math.min(1, reviewed / reviewQueue.length), title: 'Today’s reviews', sub: `${Math.min(reviewed, reviewQueue.length)} of ${reviewQueue.length} done` }
-      : mode === 'ambient'
+      : mode === 'ivy'
         ? { value: Math.min(1, weekMin / 600), title: 'This week', sub: `${Math.floor(weekMin / 60)} h ${weekMin % 60} m focused`, hint: 'Weekly goal: 10 hours' }
         : { value: mastery, title: note.topic, sub: `Topic mastery · ${levelText(level)}`, hint: 'Topic mastery (BKT)' }
 
   const theme = themes[prefs.theme]
-  const light = mode === 'lecture' && !page
-  const bgClass = light ? 'bg-light' : mode === 'ambient' ? `scene-${prefs.scene.split(' ')[0].toLowerCase()}` : `bg-${prefs.bg.toLowerCase()}`
+  // The student picks which modes get their background and appearance; the rest stay plain and calm.
+  const styled = prefs.styleModes.includes(mode)
+  const light = mode === 'lecture' && !page && !styled
+  const look = styled ? prefs : defaultPrefs
+  const bgClass = light ? 'bg-light' : styled ? `bg-${prefs.bg.toLowerCase()}` : 'bg-plain'
 
   return (
-    <div ref={appRef} className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.glass === 'Solid' ? 'solid' : ''} glass-${prefs.glass.toLowerCase()} motion-${prefs.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${prefs.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${prefs.accentShift ? 'accent-shift' : ''} ${entered ? 'entered' : ''}`}
+    <div ref={appRef} className={`app mode-${mode} ${bgClass} ${light ? 'light' : ''} ${look.glass === 'Solid' ? 'solid' : ''} glass-${look.glass.toLowerCase()} motion-${look.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${look.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${look.accentShift ? 'accent-shift' : ''} ${entered ? 'entered' : ''}`}
       style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--base-accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
-      {!light && mode !== 'ambient' && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
-      {!light && mode !== 'ambient' && <BackdropOverlay kind={prefs.overlay} />}
-      {!light && mode !== 'ambient' && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
-      {mode === 'ambient' && !page && <AmbientScene scene={prefs.scene} />}
+      {styled && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
+      {styled && <BackdropOverlay kind={prefs.overlay} />}
+      {styled && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
 
       {/* Zone 1: menu and brand */}
       <div className="zone z-tl">
@@ -228,7 +230,7 @@ export default function App() {
       </div>
 
       {/* Zone 2: Ivy's motivation quote */}
-      <QuoteCard compact={!!page || mode === 'lecture'} />
+      <QuoteCard compact={!!page || mode === 'lecture' || mode === 'ivy'} />
 
       {/* Zone 3: the centre holds only the current task */}
       <main className={`centre ${page ? 'has-panel' : ''}`}>
@@ -257,10 +259,13 @@ export default function App() {
               setMood(reviewed + 1 >= reviewQueue.length ? 'celebrate' : 'welcome')
             }} />
         ) : (
-          <AmbientMode scene={prefs.scene} setScene={(s) => setPrefs({ scene: s })}
+          <IvyMode name={user?.name} reviewsDue={reviewQueue.length - reviewed} topics={topics} focusMin={weekMin}
             nextPart={note.subChapters[nextUnread === -1 ? 0 : nextUnread].title}
-            onSkim={() => { setSubIdx(nextUnread === -1 ? 0 : nextUnread); setReading(true); goMode('focus') }}
-            onCards={() => goMode('review')} />
+            onAction={(a) => {
+              if (a === 'read') { setSubIdx(nextUnread === -1 ? 0 : nextUnread); setReading(true); goMode('focus') }
+              else if (a === 'focus') { setReading(false); goMode('focus'); if (!timer.running) timer.start() }
+              else goMode(a)
+            }} />
         )}
       </main>
 
