@@ -16,7 +16,7 @@ DearIvy installs as an app (Chrome, Edge or Android: the menu shows **Install De
 
 **Desktop app (Mac and Windows):** `frontend/src-tauri` wraps the same build in a native window with Tauri. GitHub Actions builds the installers on every pull request (as run artifacts) and publishes a release from `main`. To run it locally you need Rust: `cd frontend && npm run desktop`.
 
-**Web hosting:** `vercel.json` builds the frontend on Vercel with no extra settings.
+**Offline:** the desktop app bundles everything it needs, fonts included, so it runs without internet or any hosting.
 
 URL shortcuts for demos and screenshots: `?mode=lecture|review|ambient`, `?page=dashboard|notes|reports|phone|settings|account`, `?fast`, `?nosplash`.
 
