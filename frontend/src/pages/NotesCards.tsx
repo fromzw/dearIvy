@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { ClassroomBrowser, GoogleLogo } from '../components/ClassroomBrowser'
 import { Back, Chevron, Close, Doc, Flag, Pen, Upload } from '../components/Icons'
 import type { User } from '../data/authApi'
-import { addMaterial, dropCard, editCard, MY_NOTES, removeMaterial, renameMaterial, useLibrary, type Material } from '../data/library'
+import { dropCard, editCard, MY_NOTES, removeMaterial, renameMaterial, uploadFiles, useLibrary, type Material } from '../data/library'
 import { note as bioNote, type StudyCard } from '../data/mock'
 import { notes as seed, type NoteRow } from '../data/sample'
-import { ACCEPT, kindName, MAX_BYTES } from '../lib/extract'
+import { ACCEPT, kindName } from '../lib/extract'
 import { googleAvailability } from '../lib/googleClassroom'
 
 const statusText = (n: NoteRow) =>
@@ -32,12 +32,7 @@ export function NotesCards({ user, setUser, onOpenNote, onStudy, onLecture, onAc
   const [warn, setWarn] = useState<string | null>(null)
   const file = useRef<HTMLInputElement>(null)
 
-  const upload = (files: FileList | File[]) => {
-    const xs = [...files]
-    const big = xs.filter((f) => f.size > MAX_BYTES)
-    setWarn(big.length ? `${big.map((f) => f.name).join(', ')} ${big.length > 1 ? 'are' : 'is'} over 40 MB. Try splitting ${big.length > 1 ? 'them' : 'it'} into smaller files.` : null)
-    xs.filter((f) => f.size <= MAX_BYTES).forEach((f) => void addMaterial({ name: f.name, size: f.size, mime: f.type, source: 'upload', load: f }))
-  }
+  const upload = (files: FileList | File[]) => setWarn(uploadFiles(files))
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) upload(e.dataTransfer.files) }
 
   const mine = library.find((m) => m.id === openId)

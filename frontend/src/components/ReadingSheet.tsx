@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Note, SubChapter } from '../data/mock'
 
 interface Props {
@@ -9,10 +9,12 @@ interface Props {
   onClose: () => void
   nextTitle?: string
   onNext?: () => void
+  onPart?: (i: number) => void
+  picker?: ReactNode // the note chooser, shown in the header
 }
 
 /** Light reading sheet (Figure 4.2a). Scroll depth feeds the reading progress bar. */
-export function ReadingSheet({ note, sub, finished, onFinish, onClose, nextTitle, onNext }: Props) {
+export function ReadingSheet({ note, sub, finished, onFinish, onClose, nextTitle, onNext, onPart, picker }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [read, setRead] = useState(0)
 
@@ -32,8 +34,18 @@ export function ReadingSheet({ note, sub, finished, onFinish, onClose, nextTitle
   return (
     <article className="sheet">
       <header className="sheet-head">
-        <div className="crumbs">{note.topic} · {note.title} · Part {index + 1} of {note.subChapters.length}</div>
-        <button className="link-btn" onClick={onClose}>Back to timer</button>
+        <div className="crumbs">
+          <span>{note.topic} · {note.title}</span>
+          {onPart && note.subChapters.length > 1 ? (
+            <select className="part-select" aria-label="Part" value={index} onChange={(e) => onPart(Number(e.target.value))}>
+              {note.subChapters.map((s, i) => <option key={s.id} value={i}>Part {i + 1} · {s.title}</option>)}
+            </select>
+          ) : <span> · Part {index + 1} of {note.subChapters.length}</span>}
+        </div>
+        <div className="sheet-links">
+          {picker}
+          <button className="link-btn" onClick={onClose}>Back to timer</button>
+        </div>
       </header>
       <div className="sheet-progress" aria-hidden="true"><span style={{ width: `${read * 100}%` }} /></div>
       <div className="sheet-body" ref={ref}>

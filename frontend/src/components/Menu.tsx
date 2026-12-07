@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Page } from '../prefs'
-import { Bars, Doc, Download, Grid, Phone, Sliders, User } from './Icons'
+import { Bars, Doc, Download, Grid, Lock, Phone, Sliders, User } from './Icons'
 
 const items: { page: Page; label: string; Icon: typeof Grid; note?: string }[] = [
   { page: 'dashboard', label: 'Dashboard', Icon: Grid },
@@ -17,10 +17,11 @@ interface Props {
   onPick: (p: Page) => void
   onClose: () => void
   onInstall?: () => void
+  locked?: boolean // during a focus interval every page is locked
 }
 
 /** The menu in zone 1 (Figure 4.6). Pages open as a glass panel in the centre. */
-export function Menu({ page, notes, onPick, onClose, onInstall }: Props) {
+export function Menu({ page, notes, onPick, onClose, onInstall, locked = false }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>('button')?.focus()
@@ -36,11 +37,13 @@ export function Menu({ page, notes, onPick, onClose, onInstall }: Props) {
 
   return (
     <div className="glass menu" ref={ref} role="menu" aria-label="Menu">
+      {locked && <p className="menu-locked" role="status"><Lock size={14} /> Locked while you focus. It opens on your break.</p>}
       {items.map(({ page: p, label, Icon, note }) => (
-        <button key={p} role="menuitem" className={`menu-item ${page === p ? 'on' : ''}`} onClick={() => onPick(p)}>
+        <button key={p} role="menuitem" className={`menu-item ${page === p ? 'on' : ''} ${locked ? 'locked' : ''}`} disabled={locked} aria-disabled={locked}
+          onClick={() => onPick(p)}>
           <Icon size={18} />
           <span>{label}</span>
-          <small>{notes[p] ?? note}</small>
+          <small>{locked ? <Lock size={12} /> : notes[p] ?? note}</small>
         </button>
       ))}
       {onInstall && (
