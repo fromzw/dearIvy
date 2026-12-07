@@ -1044,9 +1044,6 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .ov-pulse .pulse-glow { position: absolute; left: 50%; top: 46%; width: 70vmin; height: 70vmin; margin: -35vmin; border-radius: 50%;
   background: radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, transparent), color-mix(in srgb, var(--accent-2) 22%, transparent) 45%, transparent 70%);
   filter: blur(30px); opacity: calc(0.18 + var(--beat) * 0.9); transform: scale(calc(0.85 + var(--beat) * 0.6)); will-change: transform, opacity; }
-.ov-pulse .pulse-ring { position: absolute; left: 50%; top: 46%; width: 54vmin; height: 54vmin; margin: -27vmin; border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 40px color-mix(in srgb, var(--accent) 40%, transparent), inset 0 0 40px color-mix(in srgb, var(--accent) 25%, transparent);
-  opacity: calc(var(--beat) * 0.9); transform: scale(calc(0.9 + var(--beat) * 0.35)); }
 .ov-pulse .pulse-bars { position: absolute; left: 0; right: 0; bottom: 0; height: 34vh; display: flex; align-items: flex-end; gap: 0.6vw; padding: 0 2vw; opacity: 0.55; }
 .ov-pulse .pulse-bar { flex: 1; height: 100%; transform-origin: bottom; transform: scaleY(0.05); border-radius: 999px 999px 0 0;
   background: linear-gradient(to top, color-mix(in srgb, var(--accent) 70%, transparent), color-mix(in srgb, var(--accent-2) 35%, transparent) 60%, transparent);
