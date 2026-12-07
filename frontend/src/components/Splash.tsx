@@ -1,15 +1,15 @@
 import { useEffect } from 'react'
-import { BookIvy } from './BookIvy'
+import { FullBloom } from './FullBloom'
 
 /**
- * Opening splash: the book opens and the ivy grows out of it, the wordmark settles, then it cuts
- * to the app. Click or press any key to skip. Under reduced motion it shows briefly and fades.
+ * Opening splash: the timer ring closes as the ivy weaves round it and a sprout blooms in the
+ * middle, the wordmark and tagline settle, then it cuts to the app. Click or press any key to skip. Under reduced motion it shows briefly and fades.
  */
 export function Splash({ onDone }: { onDone: () => void }) {
-  // Let the whole animation play (book, ivy, name, tagline), hold a beat, then cut straight to the app.
+  // Let the whole animation play (ring, ivy, name, tagline), hold a beat, then cut straight to the app.
   useEffect(() => {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const t = window.setTimeout(onDone, still ? 900 : 3700)
+    const t = window.setTimeout(onDone, still ? 900 : 4000)
     window.addEventListener('keydown', onDone)
     return () => { window.clearTimeout(t); window.removeEventListener('keydown', onDone) }
   }, [onDone])
@@ -18,9 +18,9 @@ export function Splash({ onDone }: { onDone: () => void }) {
     <div className="splash" onClick={onDone} role="presentation">
       <div className="splash-glow" />
       <div className="splash-mark">
-        <BookIvy size={150} animate />
+        <FullBloom size={180} animate />
         <h1 className="display splash-word">DearIvy</h1>
-        <p className="splash-tag">Every legend starts as a seed.</p>
+        <p className="splash-tag">Your mind, in full bloom.</p>
       </div>
       <span className="splash-skip">{matchMedia('(pointer: coarse)').matches ? 'Tap to skip' : 'Click to skip'}</span>
     </div>
