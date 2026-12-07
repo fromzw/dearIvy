@@ -12,11 +12,13 @@ export interface SpotifyLink {
   refreshToken: string
   expiresAt: number // ms since epoch
   connectedAt: string
+  scopes?: string // what the student allowed; links made before full playback lack 'streaming'
 }
 
 export interface User {
   id: string
   name: string
+  username: string // unique handle, lower case; empty on accounts made before usernames existed
   email: string
   birthday: string // YYYY-MM-DD
   photo: string | null // a small square JPEG data URL
@@ -38,7 +40,7 @@ const load = (): Stored[] => {
 const save = (xs: Stored[]) => {
   try { localStorage.setItem(ACCOUNTS, JSON.stringify(xs)) } catch { throw new Error('This browser’s storage is full, so the account could not be saved. Try a smaller photo.') }
 }
-const strip = ({ salt: _s, hash: _h, ...u }: Stored): User => u
+const strip = ({ salt: _s, hash: _h, ...u }: Stored): User => ({ ...u, username: u.username ?? '' })
 const norm = (email: string) => email.trim().toLowerCase()
 
 const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('')
@@ -64,6 +66,15 @@ export function ageFrom(birthday: string, now = new Date()): number {
 export function ageGroup(birthday: string): string {
   const a = ageFrom(birthday)
   return a < 18 ? 'Under 18' : a <= 24 ? '18 to 24' : a <= 34 ? '25 to 34' : '35 and over'
+}
+
+export const USERNAME_RULE = '3 to 20 letters, numbers, dots or underscores'
+export function usernameProblem(name: string, exceptId?: string): string | null {
+  const u = name.trim().toLowerCase()
+  if (!/^[a-z0-9._]{3,20}$/.test(u)) return `Usernames are ${USERNAME_RULE}.`
+  if (/^[._]|[._]$/.test(u)) return 'Usernames can’t start or end with a dot or underscore.'
+  if (load().some((x) => x.username === u && x.id !== exceptId)) return 'That username is taken. Try another.'
+  return null
 }
 
 export const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim())
@@ -95,20 +106,20 @@ export function currentUser(): User | null {
   return u ? strip(u) : null
 }
 
-export interface SignUp { name: string; email: string; password: string; birthday: string; photo: string | null; guardianConsent: boolean }
+export interface SignUp { name: string; username: string; email: string; password: string; birthday: string; photo: string | null; guardianConsent: boolean }
 
 export async function signUp(f: SignUp): Promise<User> {
   const name = f.name.trim()
   if (!name) throw new Error('Please enter your name.')
   if (!emailOk(f.email)) throw new Error('Please enter a valid email address.')
-  const bad = birthdayProblem(f.birthday) ?? passwordProblem(f.password)
+  const bad = usernameProblem(f.username) ?? birthdayProblem(f.birthday) ?? passwordProblem(f.password)
   if (bad) throw new Error(bad)
   if (ageFrom(f.birthday) < 18 && !f.guardianConsent) throw new Error('A parent or guardian needs to agree before we store study records for learners under 18.')
   const all = load()
   if (all.some((x) => x.email === norm(f.email))) throw new Error('There is already an account with that email. Log in instead.')
   const salt = hex(crypto.getRandomValues(new Uint8Array(16)))
   const u: Stored = {
-    id: crypto.randomUUID(), name, email: norm(f.email), birthday: f.birthday, photo: f.photo,
+    id: crypto.randomUUID(), name, username: norm(f.username), email: norm(f.email), birthday: f.birthday, photo: f.photo,
     joined: new Date().toISOString(), guardianConsent: f.guardianConsent, spotify: null,
     salt, hash: await hashPassword(f.password, salt),
   }
@@ -117,11 +128,13 @@ export async function signUp(f: SignUp): Promise<User> {
   return strip(u)
 }
 
-export async function logIn(email: string, password: string, remember: boolean): Promise<User> {
-  const u = load().find((x) => x.email === norm(email))
+/** Logs in with either the email or the username. */
+export async function logIn(login: string, password: string, remember: boolean): Promise<User> {
+  const key = norm(login).replace(/^@/, '')
+  const u = load().find((x) => (key.includes('@') ? x.email === key : x.username === key))
   // Hash even when the email is unknown, so both failures take the same time and read the same.
   const h = await hashPassword(password, u?.salt ?? '00'.repeat(16))
-  if (!u || !same(h, u.hash)) throw new Error('That email and password don’t match an account on this device.')
+  if (!u || !same(h, u.hash)) throw new Error('That username or email and password don’t match an account on this device.')
   startSession(u.id, remember)
   return strip(u)
 }
@@ -131,13 +144,14 @@ export function logOut() {
   sessionStorage.removeItem(SESSION)
 }
 
-export type ProfilePatch = Partial<Pick<User, 'name' | 'birthday' | 'photo' | 'guardianConsent' | 'spotify'>>
+export type ProfilePatch = Partial<Pick<User, 'name' | 'username' | 'birthday' | 'photo' | 'guardianConsent' | 'spotify'>>
 
 export function updateUser(id: string, patch: ProfilePatch): User {
   const all = load()
   const i = all.findIndex((x) => x.id === id)
   if (i < 0) throw new Error('This account no longer exists. Please log in again.')
   if (patch.name !== undefined && !patch.name.trim()) throw new Error('Please enter your name.')
+  if (patch.username !== undefined) { const bad = usernameProblem(patch.username, id); if (bad) throw new Error(bad); patch = { ...patch, username: norm(patch.username) } }
   if (patch.birthday !== undefined) { const bad = birthdayProblem(patch.birthday); if (bad) throw new Error(bad) }
   const next = { ...all[i], ...patch, ...(patch.name ? { name: patch.name.trim() } : {}) }
   if (ageFrom(next.birthday) < 18 && !next.guardianConsent) throw new Error('Learners under 18 need a parent or guardian’s consent.')

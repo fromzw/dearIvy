@@ -11,7 +11,8 @@ import type { SpotifyLink } from '../data/authApi'
  */
 // The DearIvy app's Client ID. It is public by design (PKCE has no secret); VITE_SPOTIFY_CLIENT_ID overrides it.
 export const SPOTIFY_CLIENT_ID = (import.meta.env.VITE_SPOTIFY_CLIENT_ID as string | undefined)?.trim() || 'b8e514ad9df24937b41fc61803b09988'
-const SCOPES = 'playlist-read-private playlist-read-collaborative user-read-private'
+// streaming and the playback scopes let DearIvy play full songs itself (Web Playback SDK, Spotify Premium).
+export const SCOPES = 'playlist-read-private playlist-read-collaborative user-read-private user-read-email streaming user-modify-playback-state user-read-playback-state'
 const PENDING = 'dearivy.spotify.pending'
 
 // Spotify no longer accepts "localhost" as a redirect address, only the loopback IP, and the desktop
@@ -58,7 +59,7 @@ async function token(body: Record<string, string>) {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: SPOTIFY_CLIENT_ID, ...body }),
   })
   if (!r.ok) throw new Error('Spotify didn’t accept the sign-in. Please try connecting again.')
-  return r.json() as Promise<{ access_token: string; refresh_token?: string; expires_in: number }>
+  return r.json() as Promise<{ access_token: string; refresh_token?: string; expires_in: number; scope?: string }>
 }
 
 async function api<T>(path: string, accessToken: string): Promise<T> {
@@ -84,7 +85,7 @@ export async function finishSpotifyLink(): Promise<{ userId: string; link: Spoti
     userId: pending.userId,
     link: {
       id: me.id, name: me.display_name || me.id, image: pick(me.images, 64), accessToken: t.access_token, refreshToken: t.refresh_token ?? '',
-      expiresAt: Date.now() + t.expires_in * 1000, connectedAt: new Date().toISOString(),
+      expiresAt: Date.now() + t.expires_in * 1000, connectedAt: new Date().toISOString(), scopes: t.scope ?? SCOPES,
     },
   }
 }
@@ -94,7 +95,7 @@ export async function freshLink(link: SpotifyLink): Promise<SpotifyLink> {
   if (link.expiresAt - Date.now() > 60_000) return link
   if (!link.refreshToken) throw new Error('Your Spotify sign-in has expired. Please reconnect.')
   const t = await token({ grant_type: 'refresh_token', refresh_token: link.refreshToken })
-  return { ...link, accessToken: t.access_token, refreshToken: t.refresh_token ?? link.refreshToken, expiresAt: Date.now() + t.expires_in * 1000 }
+  return { ...link, accessToken: t.access_token, refreshToken: t.refresh_token ?? link.refreshToken, expiresAt: Date.now() + t.expires_in * 1000, scopes: t.scope ?? link.scopes }
 }
 
 export interface SpotifyPlaylist { id: string; name: string; image: string | null; url: string; count: number | null; owner: string }
@@ -112,4 +113,13 @@ export async function myPlaylists(accessToken: string): Promise<SpotifyPlaylist[
     image: pick(x.images, 120),
     count: x.items?.total ?? x.tracks?.total ?? null,
   }))
+}
+
+/** Whether the student allowed full playback when they linked (links made earlier need a reconnect). */
+export const canStream = (link: SpotifyLink | null) => !!link?.scopes?.split(' ').includes('streaming')
+
+/** spotify:playlist:… from an open.spotify.com link. */
+export function spotifyUri(url: string): string | null {
+  const m = url.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(playlist|album|track|artist|episode|show)\/([A-Za-z0-9]{10,40})/)
+  return m ? `spotify:${m[1]}:${m[2]}` : url.match(/^spotify:[a-z]+:[A-Za-z0-9]{10,40}$/) ? url : null
 }

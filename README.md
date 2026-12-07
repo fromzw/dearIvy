@@ -18,11 +18,11 @@ DearIvy installs as an app (Chrome, Edge or Android: the menu shows **Install De
 
 **Offline:** the desktop app bundles everything it needs, fonts included, so it runs without internet or any hosting.
 
-**Accounts:** the app opens on a welcome screen to log in or sign up (name, email, birthday, password and an optional profile photo). Learners under 18 confirm a parent or guardian's consent, and under 13 can't sign up. Until the FastAPI auth endpoints exist, accounts are kept in the browser (`src/data/authApi.ts`), with passwords salted and hashed with PBKDF2-SHA256; each function there matches a planned endpoint. The Account page edits the profile, changes the password, downloads the student's data, logs out, and deletes the account.
+**Accounts:** the app opens on a welcome screen to log in or sign up (name, username, email, birthday, password and an optional profile photo; log in with the username or the email). Learners under 18 confirm a parent or guardian's consent, and under 13 can't sign up. Until the FastAPI auth endpoints exist, accounts are kept in the browser (`src/data/authApi.ts`), with passwords salted and hashed with PBKDF2-SHA256; each function there matches a planned endpoint. The Account page edits the profile, changes the password, downloads the student's data, logs out, and deletes the account.
 
 **Spotify:** under Account › Connections, students link their Spotify account (OAuth with PKCE, so no client secret) and pick one of their playlists to play in the music player, which uses Spotify's embed player and works with free accounts. The DearIvy Spotify app's Client ID is built in (`src/lib/spotifyAuth.ts`, overridable with `VITE_SPOTIFY_CLIENT_ID`). Its Redirect URIs in the [Spotify dashboard](https://developer.spotify.com/dashboard) must list every address DearIvy is opened from, such as `https://dearivy.site/` and, for local work, `http://127.0.0.1:5173/` (Spotify doesn't accept `localhost`). While the app is in development mode, each tester's Spotify email goes under **User Management** (up to 5 users), and the app owner needs Spotify Premium.
 
-Pasting a playlist link in Settings still works without any of this.
+With Spotify Premium, picked playlists play full songs inside DearIvy (Web Playback SDK): the tab shows up in Spotify as a device called DearIvy, and the music bar plays, pauses, skips and pauses for breaks. Free accounts, and the desktop app, use Spotify's embed player instead. Pasting a playlist link in Settings still works without any of this.
 
 URL shortcuts for demos and screenshots: `?mode=lecture|review|ambient`, `?page=dashboard|notes|reports|phone|settings|account`, `?fast`, `?nosplash`. Any of them also skips the welcome screen.
 

@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { ageFrom, birthdayProblem, emailOk, logIn, MIN_PASSWORD, passwordProblem, signUp, type User } from '../data/authApi'
+import { ageFrom, birthdayProblem, emailOk, logIn, MIN_PASSWORD, passwordProblem, signUp, usernameProblem, type User } from '../data/authApi'
 import { squareImage } from '../lib/image'
 import { Image as ImageIcon, User as UserIcon } from './Icons'
 
@@ -46,6 +46,7 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
   const [tab, setTab] = useState(start)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [birthday, setBirthday] = useState('')
@@ -64,14 +65,14 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
     setErr(null)
     if (tab === 'signup') {
       const bad = !name.trim() ? 'Please enter your name.'
-        : !emailOk(email) ? 'Please enter a valid email address.'
-          : birthdayProblem(birthday) ?? passwordProblem(password) ?? (password !== confirm ? 'The two passwords don’t match.' : null)
+        : usernameProblem(username) ?? (!emailOk(email) ? 'Please enter a valid email address.' : null)
+          ?? birthdayProblem(birthday) ?? passwordProblem(password) ?? (password !== confirm ? 'The two passwords don’t match.' : null)
       if (bad) return setErr(bad)
-    } else if (!email || !password) return setErr('Please enter your email and password.')
+    } else if (!email || !password) return setErr('Please enter your username or email, and your password.')
     setBusy(true)
     try {
       onDone(tab === 'signup'
-        ? await signUp({ name, email, password, birthday, photo, guardianConsent: consent && minor })
+        ? await signUp({ name, username, email, password, birthday, photo, guardianConsent: consent && minor })
         : await logIn(email, password, remember))
     } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
   }
@@ -89,10 +90,17 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
             <label className="field"><span>Full name</span>
               <input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoFocus />
             </label>
+            <label className="field"><span>Username</span>
+              <span className="at-input"><b aria-hidden="true">@</b>
+                <input autoComplete="username" value={username} maxLength={20} placeholder="e.g. ivy.learner"
+                  onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ''))} />
+              </span>
+            </label>
           </>
         )}
-        <label className="field"><span>Email</span>
-          <input type="email" autoComplete={tab === 'signup' ? 'email' : 'username'} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoFocus={tab === 'login'} />
+        <label className="field"><span>{tab === 'signup' ? 'Email' : 'Username or email'}</span>
+          <input type={tab === 'signup' ? 'email' : 'text'} autoCapitalize="none" autoComplete={tab === 'signup' ? 'email' : 'username'} value={email} onChange={(e) => setEmail(e.target.value)}
+            placeholder={tab === 'signup' ? 'you@example.com' : 'username or you@example.com'} autoFocus={tab === 'login'} />
         </label>
         {tab === 'signup' && (
           <label className="field"><span>Birthday</span>

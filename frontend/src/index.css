@@ -1163,3 +1163,12 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
   .conn-row .btn { margin-left: 56px; }
   .auth-card { padding: 24px 20px 18px; }
 }
+
+/* Username field with a fixed @, and the playlist sort switch */
+.at-input { position: relative; display: block; }
+.at-input b { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--ink-soft); font-weight: 500; font-size: 0.95rem; pointer-events: none; }
+.at-input input { padding-left: 30px; }
+.playlists-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.playlists-head p { margin: 0; }
+.segmented.sort { padding: 3px; border-radius: 12px; }
+.segmented.sort button { padding: 6px 12px; font-size: 0.8rem; flex: none; }

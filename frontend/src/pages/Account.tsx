@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { AuthForms, Avatar, PhotoPicker } from '../components/AuthForms'
 import { IvyMark } from '../components/IvyMark'
-import { ageFrom, ageGroup, changePassword, deleteAccount, exportData, logOut, passwordProblem, updateUser, type User } from '../data/authApi'
+import { ageFrom, changePassword, deleteAccount, exportData, logOut, passwordProblem, updateUser, type User } from '../data/authApi'
 import { freshLink, myPlaylists, spotifyAvailability, startSpotifyLink, type SpotifyPlaylist } from '../lib/spotifyAuth'
+import type { SpotifyFull } from '../lib/spotifyPlayer'
 
 const longDate = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
 const monthYear = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
@@ -15,11 +16,12 @@ interface Props {
   spotifyUrl: string | null
   onPlaySpotify: (url: string | null) => void
   spotifyNotice: string | null
+  spotifyFull: SpotifyFull
   exportExtra: () => Record<string, unknown>
 }
 
 /** Account: sign in or up, the profile (photo, name, birthday), connections, password, data and the destructive actions. */
-export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpotify, spotifyNotice, exportExtra }: Props) {
+export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpotify, spotifyNotice, spotifyFull, exportExtra }: Props) {
   if (!user) {
     return (
       <div className="account">
@@ -33,7 +35,7 @@ export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpo
     <div className="account">
       <Profile user={user} setUser={setUser} />
       <p className="section-label">Connections</p>
-      <SpotifyConnection user={user} setUser={setUser} spotifyUrl={spotifyUrl} onPlay={onPlaySpotify} notice={spotifyNotice} />
+      <SpotifyConnection user={user} setUser={setUser} spotifyUrl={spotifyUrl} onPlay={onPlaySpotify} notice={spotifyNotice} full={spotifyFull} />
       <p className="section-label">Security</p>
       <PasswordRow user={user} />
       <div className="panel-actions">
@@ -49,15 +51,16 @@ export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpo
 function Profile({ user, setUser }: { user: User; setUser: (u: User) => void }) {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(user.name)
+  const [username, setUsername] = useState(user.username)
   const [birthday, setBirthday] = useState(user.birthday)
   const [photo, setPhoto] = useState(user.photo)
   const [consent, setConsent] = useState(user.guardianConsent)
   const [err, setErr] = useState<string | null>(null)
-  const open = () => { setName(user.name); setBirthday(user.birthday); setPhoto(user.photo); setConsent(user.guardianConsent); setErr(null); setEditing(true) }
+  const open = () => { setName(user.name); setUsername(user.username); setBirthday(user.birthday); setPhoto(user.photo); setConsent(user.guardianConsent); setErr(null); setEditing(true) }
   const minor = /^\d{4}-\d{2}-\d{2}$/.test(birthday) && ageFrom(birthday) < 18
   const save = (e: FormEvent) => {
     e.preventDefault()
-    try { setUser(updateUser(user.id, { name, birthday, photo, guardianConsent: consent })); setEditing(false) } catch (x) { setErr((x as Error).message) }
+    try { setUser(updateUser(user.id, { name, username, birthday, photo, guardianConsent: consent })); setEditing(false) } catch (x) { setErr((x as Error).message) }
   }
 
   if (editing) {
@@ -66,6 +69,12 @@ function Profile({ user, setUser }: { user: User; setUser: (u: User) => void }) 
         <PhotoPicker name={name} photo={photo} set={setPhoto} size={76} />
         <div className="field-row">
           <label className="field"><span>Full name</span><input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" autoFocus /></label>
+          <label className="field"><span>Username</span>
+            <span className="at-input"><b aria-hidden="true">@</b><input value={username} maxLength={20} autoComplete="username" placeholder="e.g. ivy.learner"
+              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ''))} /></span>
+          </label>
+        </div>
+        <div className="field-row">
           <label className="field"><span>Birthday</span><input type="date" value={birthday} max={new Date().toISOString().slice(0, 10)} min="1900-01-01" onChange={(e) => setBirthday(e.target.value)} /></label>
         </div>
         {minor && (
@@ -86,15 +95,15 @@ function Profile({ user, setUser }: { user: User; setUser: (u: User) => void }) 
         <Avatar name={user.name} photo={user.photo} size={72} />
         <div>
           <strong className="display">{user.name}</strong>
-          <small>{user.email}</small>
+          <small>{user.username ? `@${user.username}` : 'No username yet'} · Member since {monthYear(user.joined)}</small>
         </div>
         <button className="btn btn-ghost sm" onClick={open}>Edit profile</button>
       </div>
       <dl className="facts">
-        <div><dt>Birthday</dt><dd>{longDate(user.birthday)}</dd></div>
-        <div><dt>Age group</dt><dd>{ageGroup(user.birthday)}</dd></div>
+        <div><dt>Username</dt><dd>{user.username ? `@${user.username}` : <button className="link-btn" onClick={open}>Choose a username</button>}</dd></div>
         <div><dt>Email</dt><dd>{user.email}</dd></div>
-        <div><dt>Member since</dt><dd>{monthYear(user.joined)}</dd></div>
+        <div><dt>Birthday</dt><dd>{longDate(user.birthday)}</dd></div>
+        <div><dt>Age</dt><dd>{ageFrom(user.birthday)}</dd></div>
       </dl>
       {ageFrom(user.birthday) < 18 && <p className="muted small account-note">Learners under 18 need a parent or guardian’s consent before their study records are stored. Consent given.</p>}
     </>
@@ -107,12 +116,20 @@ const availabilityText = {
   localhost: 'Open DearIvy at 127.0.0.1 instead of localhost to link Spotify, because Spotify only accepts that address.',
 } as const
 
-function SpotifyConnection({ user, setUser, spotifyUrl, onPlay, notice }: { user: User; setUser: (u: User) => void; spotifyUrl: string | null; onPlay: (u: string | null) => void; notice: string | null }) {
+type Sort = 'spotify' | 'name' | 'songs'
+const sorts: [Sort, string][] = [['spotify', 'Recent'], ['name', 'A–Z'], ['songs', 'Most songs']]
+const fullText = { off: null, connecting: 'Getting Spotify ready…', ready: 'Full songs play right here in DearIvy.', 'premium-needed': null, reconnect: null, error: null } as const
+
+function SpotifyConnection({ user, setUser, spotifyUrl, onPlay, notice, full }: { user: User; setUser: (u: User) => void; spotifyUrl: string | null; onPlay: (u: string | null) => void; notice: string | null; full: SpotifyFull }) {
   const link = user.spotify
   const avail = spotifyAvailability()
   const [lists, setLists] = useState<SpotifyPlaylist[] | null>(null)
   const [err, setErr] = useState<string | null>(notice)
   const [busy, setBusy] = useState(false)
+  const [sort, setSort] = useState<Sort>(() => (localStorage.getItem('dearivy.playlistSort') as Sort | null) ?? 'spotify')
+  const pickSort = (s: Sort) => { setSort(s); localStorage.setItem('dearivy.playlistSort', s) }
+  const shown = lists && (sort === 'name' ? [...lists].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+    : sort === 'songs' ? [...lists].sort((a, b) => (b.count ?? -1) - (a.count ?? -1)) : lists)
 
   useEffect(() => {
     if (!link) { setLists(null); return }
@@ -142,20 +159,28 @@ function SpotifyConnection({ user, setUser, spotifyUrl, onPlay, notice }: { user
         <span className="conn-logo" aria-hidden="true"><SpotifyLogo /></span>
         <div>
           <span>Spotify</span>
-          <small>{link ? <>Connected as <b>{link.name}</b> since {longDate(link.connectedAt)}</>
+          <small>{link ? <>Connected as <b>{link.name}</b> since {longDate(link.connectedAt)}. {fullText[full.status] ?? full.message}</>
             : avail === 'ready' ? 'Link your Spotify account to play your own playlists while you study. Free accounts work too.'
               : availabilityText[avail]}</small>
         </div>
+        {link && full.status === 'reconnect' && <button className="btn btn-spotify sm" disabled={busy} onClick={() => void connect()}>Reconnect</button>}
         {link ? <button className="btn btn-ghost sm" onClick={disconnect}>Disconnect</button>
           : <button className="btn btn-spotify sm" disabled={avail !== 'ready' || busy} onClick={() => void connect()}>{busy ? 'Opening Spotify…' : 'Connect'}</button>}
       </div>
       {err && <p className="form-error" role="alert">{err}</p>}
       {link && (
         <div className="playlists">
-          <p className="muted small">{lists === null ? 'Loading your playlists…' : lists.length ? 'Pick a playlist to play it in the music player.' : 'You don’t have any playlists on Spotify yet.'}</p>
-          {lists && lists.length > 0 && (
+          <div className="playlists-head">
+            <p className="muted small">{lists === null ? 'Loading your playlists…' : lists.length ? 'Pick a playlist to play it in the music player.' : 'You don’t have any playlists on Spotify yet.'}</p>
+            {lists && lists.length > 1 && (
+              <div className="segmented sort" role="radiogroup" aria-label="Sort playlists">
+                {sorts.map(([v, t]) => <button key={v} role="radio" aria-checked={sort === v} className={sort === v ? 'on' : ''} onClick={() => pickSort(v)}>{t}</button>)}
+              </div>
+            )}
+          </div>
+          {shown && shown.length > 0 && (
             <div className="playlist-grid">
-              {lists.map((l) => (
+              {shown.map((l) => (
                 <button key={l.id} className={`playlist ${spotifyUrl === l.url ? 'on' : ''}`} aria-pressed={spotifyUrl === l.url} onClick={() => onPlay(l.url)} title={l.name}>
                   {l.image ? <img src={l.image} alt="" loading="lazy" /> : <span className="playlist-blank"><SpotifyLogo /></span>}
                   <span className="playlist-name">{l.name}</span>
