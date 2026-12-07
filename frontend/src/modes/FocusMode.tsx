@@ -1,0 +1,55 @@
+import { fmt, TimerRing } from '../components/TimerRing'
+import { ReadingSheet } from '../components/ReadingSheet'
+import { Book, Pause, Play, Shield } from '../components/Icons'
+import { note } from '../data/mock'
+import type { usePomodoro } from '../hooks/usePomodoro'
+
+interface Props {
+  timer: ReturnType<typeof usePomodoro>
+  longEvery: number
+  guardOn: boolean
+  reading: boolean
+  setReading: (r: boolean) => void
+  subIdx: number
+  setSubIdx: (i: number) => void
+  finished: Set<number>
+  onFinish: () => void
+}
+
+/** Focus mode (Figure 4.1 and 4.2): the Pomodoro ring, or the reading sheet with a small timer. */
+export function FocusMode({ timer, longEvery, guardOn, reading, setReading, subIdx, setSubIdx, finished, onFinish }: Props) {
+  const sub = note.subChapters[subIdx]
+  // After a long break the dots start again; during the long break all four stay lit.
+  const done = timer.phase === 'long' ? longEvery : timer.completed % longEvery
+
+  if (reading) {
+    return (
+      <div className="reading">
+        <div className="mini-timer glass">
+          <span>{timer.phase === 'focus' ? 'Focus' : 'Break'}</span>
+          <strong className="display">{fmt(timer.remaining)}</strong>
+          <button className="link-btn" onClick={timer.running ? timer.pause : timer.start}>{timer.running ? 'Pause' : 'Start'}</button>
+        </div>
+        <ReadingSheet note={note} sub={sub} finished={finished.has(sub.id)} onFinish={onFinish}
+          onClose={() => setReading(false)}
+          nextTitle={note.subChapters[subIdx + 1]?.title}
+          onNext={() => setSubIdx(subIdx + 1)} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="focus">
+      <TimerRing remaining={timer.remaining} progress={timer.progress} phase={timer.phase} running={timer.running} done={done} cycle={longEvery} />
+      <p className="studying">{timer.phase === 'focus' ? 'Studying' : 'Up next'} <strong>{sub.title}</strong> · {note.title}</p>
+      <div className="controls">
+        <button className="btn btn-accent" onClick={timer.running ? timer.pause : timer.start}>
+          {timer.running ? <><Pause size={16} /> Pause</> : <><Play size={16} /> {timer.phase === 'focus' ? (timer.progress > 0 ? 'Resume' : 'Start focus') : 'Start break'}</>}
+        </button>
+        <button className="btn btn-ghost" onClick={timer.reset} disabled={timer.progress === 0}>Reset</button>
+        <button className="btn btn-ghost" onClick={() => setReading(true)}><Book size={17} /> Open note</button>
+      </div>
+      <p className="guard"><Shield size={14} /> {guardOn ? 'Focus guard on · leaving this page restarts the interval' : 'Focus guard is off'}</p>
+    </div>
+  )
+}

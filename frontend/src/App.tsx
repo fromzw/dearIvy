@@ -1,40 +1,83 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ChromeBackdrop } from './components/ChromeBackdrop'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AmbientScene } from './components/AmbientScene'
+import { ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
+import { Splash } from './components/Splash'
+import { CornerStat } from './components/CornerStat'
+import { Dock } from './components/Dock'
+import { Refresh } from './components/Icons'
 import { IvyMark, type IvyMood } from './components/IvyMark'
-import { ReadingSheet } from './components/ReadingSheet'
+import { Menu } from './components/Menu'
+import { MusicPlayer } from './components/MusicPlayer'
+import { Panel } from './components/Panel'
 import { ResetNotice } from './components/ResetNotice'
 import { StudyCardModal } from './components/StudyCardModal'
-import { TimerRing, fmt } from './components/TimerRing'
-import { ivyQuotes, note } from './data/mock'
-import { rateCard, topicState, type SupportLevel } from './data/mockApi'
+import { note, type Rating } from './data/mock'
+import { rateCard, resetTopic, topicState, type SupportLevel } from './data/mockApi'
+import { ivyQuotes, lecture, notes, reviewQueue, topics as sampleTopics, week } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
+import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
-
-const themes = { Ivy: '#7fb38f', Ocean: '#6fa8c9', Lavender: '#a99ad6', Amber: '#d9a861', Rose: '#d6909c' } as const
-const backgrounds = ['Chrome', 'Sage', 'Ocean', 'Dusk', 'Lavender', 'Graphite'] as const
-type Theme = keyof typeof themes
-type Background = (typeof backgrounds)[number]
-type CardTiming = 'end' | 'now'
+import { AmbientMode } from './modes/AmbientMode'
+import { FocusMode } from './modes/FocusMode'
+import { LectureMode } from './modes/LectureMode'
+import { ReviewMode } from './modes/ReviewMode'
+import { Account } from './pages/Account'
+import { Dashboard, dashboardTitle } from './pages/Dashboard'
+import { NotesCards } from './pages/NotesCards'
+import { PhoneFocus } from './pages/PhoneFocus'
+import { Reports } from './pages/Reports'
+import { Settings } from './pages/Settings'
+import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs } from './prefs'
 
 // ?fast makes a focus interval 30 s, for demos and screenshots.
-const fast = new URLSearchParams(location.search).has('fast')
-const settings = fast ? { ...defaultSettings, focusMin: 0.5, shortMin: 0.25, longMin: 0.5 } : defaultSettings
+const params = new URLSearchParams(location.search)
+const fast = params.has('fast')
+const startMode = (params.get('mode') as Mode | null) ?? 'focus'
+const startPage = params.get('page') as Page | null
+const noSplash = params.has('nosplash')
 
-const hints: Record<IvyMood, string> = {
-  welcome: 'Open your note when you are ready. I will check in when you finish a part.',
-  playful: 'Back again? Let’s give it another go.',
-  empathetic: 'This one is tricky. I added hints, and an extra Pomodoro could help.',
-  alert: 'Careful, this can’t be undone.',
-  celebrate: 'You mastered this topic. I’ll bring harder questions next time.',
-  rest: 'Break time. Stretch, sip some water, look away from the screen.',
+const moodHints: Partial<Record<IvyMood, string>> = {
+  playful: 'back again? Let’s give it another go.',
+  empathetic: 'this one is tricky. I added hints, and an extra Pomodoro could help.',
+  alert: 'careful, this can’t be undone.',
+  celebrate: 'you mastered this topic. I’ll bring harder questions next time.',
+  rest: 'break time. Stretch, sip some water, look away from the screen.',
 }
 
+const pageTitles: Record<Page, string> = {
+  dashboard: 'Dashboard', notes: 'Notes & cards', reports: 'This week', phone: 'Phone focus mode', settings: 'Settings', account: 'Account',
+}
+
+const levelText = (l: SupportLevel) => l[0].toUpperCase() + l.slice(1)
+
 export default function App() {
-  const [theme, setTheme] = useState<Theme>('Ivy')
-  const [bg, setBg] = useState<Background>('Chrome')
-  const [timing, setTiming] = useState<CardTiming>('end')
-  const [guardOn, setGuardOn] = useState(true)
+  const [prefs, setPrefsState] = useState<Prefs>(loadPrefs)
+  const setPrefs = useCallback((p: Partial<Prefs>) => setPrefsState((s) => ({ ...s, ...p })), [])
+  const [saveError, setSaveError] = useState(false)
+  const installer = useInstallPrompt()
+  useEffect(() => setSaveError(!savePrefs(prefs)), [prefs])
+  const [splash, setSplash] = useState(() => prefs.splash && !noSplash)
+  const endSplash = useCallback(() => setSplash(false), [])
+
+  // Animated backgrounds lean a little away from the pointer, eased by CSS.
+  const appRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let raf = 0
+    const move = (e: PointerEvent) => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const el = appRef.current
+        if (!el) return
+        el.style.setProperty('--mx', (e.clientX / window.innerWidth - 0.5).toFixed(3))
+        el.style.setProperty('--my', (e.clientY / window.innerHeight - 0.5).toFixed(3))
+      })
+    }
+    window.addEventListener('pointermove', move)
+    return () => { window.removeEventListener('pointermove', move); cancelAnimationFrame(raf) }
+  }, [])
+  const [mode, setMode] = useState<Mode>(startMode)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [page, setPage] = useState<Page | null>(startPage)
   const [reading, setReading] = useState(false)
   const [subIdx, setSubIdx] = useState(0)
   const [finished, setFinished] = useState<Set<number>>(new Set())
@@ -42,24 +85,45 @@ export default function App() {
   const [showCards, setShowCards] = useState<number | null>(null)
   const [lost, setLost] = useState<number | null>(null)
   const [mood, setMood] = useState<IvyMood>('welcome')
+  const [alert, setAlert] = useState(false)
   const [quote, setQuote] = useState(0)
   const [mastery, setMastery] = useState(topicState().mastery)
   const [level, setLevel] = useState<SupportLevel>('progressing')
+  const [slide, setSlide] = useState(1)
+  const [reviewed, setReviewed] = useState(Number(params.get('reviewed') ?? 0))
+  const [revealed, setRevealed] = useState(false)
+  const [ratings, setRatings] = useState<Record<Rating, number>>({ again: 0, hard: 0, good: 0, easy: 0 })
+  const [focusedMin, setFocusedMin] = useState(0)
 
+  const settings = useMemo(() => fast
+    ? { ...defaultSettings, focusMin: 0.5, shortMin: 0.25, longMin: 0.5 }
+    : { ...defaultSettings, focusMin: prefs.focusMin }, [prefs.focusMin])
   const onPhaseEnd = useCallback((p: Phase) => {
+    if (p === 'focus') setFocusedMin((m) => m + settings.focusMin)
     setMood(p === 'focus' ? 'rest' : 'welcome')
-  }, [])
+  }, [settings.focusMin])
   const timer = usePomodoro(settings, onPhaseEnd)
 
-  // Default card timing: wait for the end of the focus interval (survey result, FR6).
+  // A new focus length applies straight away when the timer is idle.
   useEffect(() => {
-    if (pendingCards !== null && (timing === 'now' || timer.phase !== 'focus' || !timer.running)) {
+    if (!timer.running) timer.reset()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings])
+
+  // Card timing (FR6): after the focus interval by default, right away, or at the end of the session.
+  useEffect(() => {
+    if (pendingCards === null) return
+    const ready = prefs.cardTiming === 'now'
+      || (prefs.cardTiming === 'after' && (timer.phase !== 'focus' || !timer.running))
+      || (prefs.cardTiming === 'session' && (timer.phase === 'long' || !timer.running))
+    if (ready) {
       setShowCards(pendingCards)
       setPendingCards(null)
     }
-  }, [pendingCards, timing, timer.phase, timer.running])
+  }, [pendingCards, prefs.cardTiming, timer.phase, timer.running])
 
-  const guardActive = guardOn && timer.running && timer.phase === 'focus'
+  // The guard is off in Ambient mode (Section 4.2.3).
+  const guardActive = prefs.guardOn && mode !== 'ambient' && timer.running && timer.phase === 'focus'
   const onLeave = useCallback(() => {
     setLost(timer.total - timer.remaining)
     timer.reset()
@@ -73,133 +137,129 @@ export default function App() {
     setMood('welcome')
     if (sub.cards.length) setPendingCards(sub.id)
   }
-
+  const nextUnread = note.subChapters.findIndex((s) => !finished.has(s.id))
   const cardSub = useMemo(() => note.subChapters.find((s) => s.id === showCards), [showCards])
-  const progressPct = Math.round(mastery * 100)
+
+  const goMode = (m: Mode) => {
+    setMode(m)
+    setPage(null)
+    setMenuOpen(false)
+    if (m !== 'focus' && mood === 'rest') setMood('welcome')
+  }
+  const openPage = (p: Page) => { setPage(p); setMenuOpen(false) }
+  const closeMenuCb = useCallback(() => setMenuOpen(false), [])
+
+  const topics = sampleTopics.map((t) => (t.name === note.topic ? { ...t, mastery, level } : t))
+  const effMood: IvyMood = alert ? 'alert' : mood
+
+  // Zone 7: Ivy's one-line hint, worded for the mode and her current state (Table 4.3).
+  let hint: string | null = null
+  if (mode === 'ambient') hint = null
+  else if (alert) hint = moodHints.alert!
+  else if (mode === 'focus' && pendingCards !== null) hint = 'nice work. Your study cards will pop up when this focus interval ends.'
+  else if (mode === 'focus' && moodHints[mood]) hint = moodHints[mood]!
+  else if (mode === 'focus') hint = reading ? 'mark the part as finished when you’re done, and I’ll check in.' : 'one sub-chapter at a time. I’ll hold your cards until the break.'
+  else if (mode === 'lecture') hint = 'highlight anything that looks unfamiliar.'
+  else if (mode === 'review') hint = reviewed >= reviewQueue.length ? 'that’s everything for today. Well done.' : revealed ? 'be honest. Again just means you’ll see it sooner.' : 'try to recall before you peek.'
+
+  // Zone 6 follows the mode.
+  const weekMin = week.focusMinutes.reduce((a, b) => a + b, 0) + focusedMin
+  const stat = mode === 'lecture'
+    ? { value: (lecture.start + slide) / lecture.total, title: lecture.title, sub: `Slides covered · ${lecture.start + slide} of ${lecture.total}` }
+    : mode === 'review'
+      ? { value: Math.min(1, reviewed / reviewQueue.length), title: 'Today’s reviews', sub: `${Math.min(reviewed, reviewQueue.length)} of ${reviewQueue.length} done` }
+      : mode === 'ambient'
+        ? { value: Math.min(1, weekMin / 600), title: 'This week', sub: `${Math.floor(weekMin / 60)} h ${weekMin % 60} m focused`, hint: 'Weekly goal: 10 hours' }
+        : { value: mastery, title: note.topic, sub: `Topic mastery · ${levelText(level)}`, hint: 'Topic mastery (BKT)' }
+
+  const theme = themes[prefs.theme]
+  const light = mode === 'lecture' && !page
+  const bgClass = light ? 'bg-light' : mode === 'ambient' ? `scene-${prefs.scene.split(' ')[0].toLowerCase()}` : `bg-${prefs.bg.toLowerCase()}`
 
   return (
-    <div className={`app bg-${bg.toLowerCase()}`} style={{ ['--accent' as string]: themes[theme] }}>
-      {bg === 'Chrome' && <ChromeBackdrop />}
-      {/* Zone 1: menu */}
+    <div ref={appRef} className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.reduceTransparency ? 'solid' : ''}`}
+      style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
+      {!light && mode !== 'ambient' && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as 'chrome' | 'aurora' | 'sunset'} />}
+      {!light && mode !== 'ambient' && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
+      {mode === 'ambient' && !page && <AmbientScene scene={prefs.scene} />}
+
+      {/* Zone 1: menu and brand */}
       <div className="zone z-tl">
-        <button className="glass icon-btn" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+        <button className="glass icon-btn" data-menu-toggle aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
           <span className="burger" />
         </button>
-        <span className="brand display"><IvyMark mood={mood} size={22} /> DearIvy</span>
+        <span className="brand display"><IvyMark mood={effMood} size={22} /> DearIvy</span>
+        {menuOpen && <Menu page={page} onPick={openPage} onClose={closeMenuCb}
+          notes={{ notes: `${notes.length} notes`, phone: 'Pair', reports: 'Weekly' }}
+          onInstall={installer.canInstall ? () => { setMenuOpen(false); void installer.install() } : undefined} />}
       </div>
 
-      {/* Zone 2: Ivy quote */}
+      {/* Zone 2: Ivy's quote */}
       <div className="zone z-tr glass quote">
         <span className="display">“{ivyQuotes[quote]}”</span>
-        <button className="link-btn" onClick={() => setQuote((quote + 1) % ivyQuotes.length)} aria-label="Next quote">↻</button>
+        <button className="icon-btn plain sm" onClick={() => setQuote((quote + 1) % ivyQuotes.length)} aria-label="Next quote"><Refresh size={16} /></button>
       </div>
 
-      {/* Zone 3: centre workspace */}
-      <main className="centre">
-        {menuOpen ? (
-          <section className="glass panel">
-            <h2 className="display">Settings</h2>
-            <div className="setting">
-              <label>Theme colour</label>
-              <div className="swatches">
-                {(Object.keys(themes) as Theme[]).map((t) => (
-                  <button key={t} className={`swatch ${t === theme ? 'on' : ''}`} style={{ background: themes[t] }}
-                    aria-label={t} aria-pressed={t === theme} onClick={() => setTheme(t)} />
-                ))}
-              </div>
-            </div>
-            <div className="setting">
-              <label>Background</label>
-              <div className="chips">
-                {backgrounds.map((b) => (
-                  <button key={b} className={`chip ${b === bg ? 'on' : ''}`} onClick={() => setBg(b)}>{b}</button>
-                ))}
-              </div>
-            </div>
-            <div className="setting">
-              <label>Study card timing</label>
-              <div className="chips">
-                <button className={`chip ${timing === 'end' ? 'on' : ''}`} onClick={() => setTiming('end')}>End of focus interval</button>
-                <button className={`chip ${timing === 'now' ? 'on' : ''}`} onClick={() => setTiming('now')}>Right away</button>
-              </div>
-            </div>
-            <div className="setting">
-              <label>Focus guard</label>
-              <div className="chips">
-                <button className={`chip ${guardOn ? 'on' : ''}`} onClick={() => setGuardOn(!guardOn)}>{guardOn ? 'On' : 'Off'}</button>
-              </div>
-            </div>
-            <button className="btn btn-accent" onClick={() => setMenuOpen(false)}>Done</button>
-          </section>
-        ) : reading ? (
-          <div className="reading">
-            <div className="mini-timer glass">
-              <span>{timer.phase === 'focus' ? 'Focus' : 'Break'}</span>
-              <strong className="display">{fmt(timer.remaining)}</strong>
-              <button className="link-btn" onClick={timer.running ? timer.pause : timer.start}>{timer.running ? 'Pause' : 'Start'}</button>
-            </div>
-            <ReadingSheet note={note} sub={sub} finished={finished.has(sub.id)} onFinish={finish}
-              onClose={() => setReading(false)}
-              nextTitle={note.subChapters[subIdx + 1]?.title}
-              onNext={() => setSubIdx(subIdx + 1)} />
-          </div>
+      {/* Zone 3: the centre holds only the current task */}
+      <main className={`centre ${page ? 'has-panel' : ''}`}>
+        {page ? (
+          <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours()) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
+            {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={reviewQueue.length - reviewed} onReview={() => goMode('review')} />}
+            {page === 'notes' && <NotesCards onOpenNote={() => { goMode('focus'); setReading(true) }} />}
+            {page === 'reports' && <Reports extraRatings={ratings} />}
+            {page === 'phone' && <PhoneFocus remaining={timer.remaining} label={timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : 'Break'} />}
+            {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} />}
+            {page === 'account' && <Account onAlert={setAlert} onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }} />}
+          </Panel>
+        ) : mode === 'focus' ? (
+          <FocusMode timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} reading={reading} setReading={setReading}
+            subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish} />
+        ) : mode === 'lecture' ? (
+          <LectureMode slide={slide} setSlide={setSlide} />
+        ) : mode === 'review' ? (
+          <ReviewMode queue={reviewQueue} done={reviewed} onRevealChange={setRevealed} onBack={() => goMode('focus')}
+            onRate={(_c, r) => {
+              setRatings((x) => ({ ...x, [r]: x[r] + 1 }))
+              setReviewed((n) => n + 1)
+              setMood(reviewed + 1 >= reviewQueue.length ? 'celebrate' : 'welcome')
+            }} />
         ) : (
-          <div className="focus">
-            <TimerRing remaining={timer.remaining} progress={timer.progress} phase={timer.phase} />
-            <p className="studying">Studying <strong>{sub.title}</strong> · {note.title}</p>
-            <div className="controls">
-              <button className="btn btn-accent" onClick={timer.running ? timer.pause : timer.start}>
-                {timer.running ? 'Pause' : 'Start'}
-              </button>
-              <button className="btn btn-ghost" onClick={timer.reset}>Reset</button>
-              <button className="btn btn-ghost" onClick={() => setReading(true)}>Open note</button>
-            </div>
-            <p className="guard">{guardOn ? '● Focus guard is on: leaving this page resets the interval' : 'Focus guard is off'}</p>
-            <p className="muted small">{timer.completed} Pomodoro{timer.completed === 1 ? '' : 's'} completed today</p>
-          </div>
+          <AmbientMode scene={prefs.scene} setScene={(s) => setPrefs({ scene: s })}
+            nextPart={note.subChapters[nextUnread === -1 ? 0 : nextUnread].title}
+            onSkim={() => { setSubIdx(nextUnread === -1 ? 0 : nextUnread); setReading(true); goMode('focus') }}
+            onCards={() => goMode('review')} />
         )}
       </main>
 
       {/* Zone 7: Ivy hint above the dock */}
-      <div className="ivy-hint"><IvyMark mood={mood} size={18} /> {pendingCards !== null ? 'Nice work. Your study cards will pop up when this focus interval ends.' : hints[mood]}</div>
+      {hint && !page && (
+        <div key={hint} className="ivy-hint glass" role="status"><IvyMark mood={effMood} size={16} /> <span><b>Ivy</b> · {hint[0].toUpperCase() + hint.slice(1)}</span></div>
+      )}
 
       {/* Zone 4: music */}
-      <div className="zone z-bl glass music">
-        <span className="music-dot" /> <span>Focus sounds · Off</span>
-      </div>
+      <MusicPlayer onBreak={timer.phase !== 'focus'} musicInBreaks={prefs.musicInBreaks} />
 
       {/* Zone 5: dock */}
-      <nav className="zone z-bc glass dock" aria-label="Study modes">
-        {['Focus', 'Lecture', 'Review', 'Ambient'].map((m) => (
-          <button key={m} className={`dock-item ${m === 'Focus' ? 'on' : ''}`} aria-current={m === 'Focus' ? 'page' : undefined}
-            disabled={m !== 'Focus'} title={m === 'Focus' ? undefined : 'Coming in a later sprint'}>{m}</button>
-        ))}
-      </nav>
+      <Dock mode={page ? ('' as Mode) : mode} onChange={goMode} />
 
-      {/* Zone 6: mastery ring */}
-      <div className="zone z-br glass mastery" title="Topic mastery (BKT)">
-        <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-          <circle cx="22" cy="22" r="18" className="ring-track" />
-          <circle cx="22" cy="22" r="18" className="ring-fill" strokeDasharray={113} strokeDashoffset={113 * (1 - mastery)} transform="rotate(-90 22 22)" />
-        </svg>
-        <div>
-          <strong>{progressPct}%</strong>
-          <small>{note.topic} · {level[0].toUpperCase() + level.slice(1)}</small>
-        </div>
-      </div>
+      {/* Zone 6: progress ring */}
+      <CornerStat {...stat} />
 
       {cardSub && (
         <StudyCardModal title={cardSub.title} cards={cardSub.cards} struggling={level === 'struggling'}
           onRate={(_c, r) => {
             const res = rateCard(r)
+            setRatings((x) => ({ ...x, [r]: x[r] + 1 }))
             setMastery(res.mastery)
             setLevel(res.level)
             setMood(res.level === 'struggling' ? 'empathetic' : res.level === 'mastered' ? 'celebrate' : 'welcome')
           }}
           onDone={() => setShowCards(null)} />
       )}
+      {splash && <Splash onDone={endSplash} />}
       {lost !== null && (
-        <ResetNotice lostSeconds={lost} onRestart={() => { setLost(null); setMood('welcome'); timer.start() }} />
+        <ResetNotice lostSeconds={lost} onRestart={() => { setLost(null); setMood('welcome'); timer.start() }}
+          onEnd={() => { setLost(null); setMood('welcome') }} />
       )}
     </div>
   )

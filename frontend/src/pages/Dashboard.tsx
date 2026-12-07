@@ -1,0 +1,43 @@
+import { IvyMark } from '../components/IvyMark'
+import { student, today, type Topic } from '../data/sample'
+
+const levelText = { struggling: 'Struggling', progressing: 'Progressing', mastered: 'Mastered' }
+
+function hm(min: number) {
+  const h = Math.floor(min / 60)
+  return h ? `${h} h ${min % 60} m` : `${min} m`
+}
+
+export function dashboardTitle(hour: number) {
+  const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+  return `${hello}, ${student.name}`
+}
+
+/** Dashboard (Figure 4.6): today at a glance and every topic's mastery with its support level in words. */
+export function Dashboard({ topics, focusMin, reviewsDue, onReview }: { topics: Topic[]; focusMin: number; reviewsDue: number; onReview: () => void }) {
+  const next = [...topics].sort((a, b) => a.mastery - b.mastery)[0]
+  return (
+    <>
+      <div className="stats">
+        <div className="stat"><small>Focus today</small><strong className="display">{hm(today.focusMin + focusMin)}</strong></div>
+        <div className="stat"><small>Study streak</small><strong className="display">{today.streakDays} days</strong>
+          <span className="streak" aria-hidden="true">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <i key={i} className={i >= 7 - today.streakDays ? 'on' : ''}>{d}</i>)}</span></div>
+        <button className="stat" onClick={onReview}><small>Reviews due</small><strong className="display">{reviewsDue}</strong></button>
+        <div className="stat"><small>Cards this week</small><strong className="display">{today.cardsThisWeek}</strong></div>
+      </div>
+      <p className="section-label">Topics</p>
+      <ul className="topics">
+        {topics.map((t) => (
+          <li key={t.id} className={`t-${t.level}`}>
+            <span>{t.name}</span>
+            <span className="bar" role="meter" aria-valuenow={Math.round(t.mastery * 100)} aria-valuemin={0} aria-valuemax={100} aria-label={`${t.name} mastery`}>
+              <span style={{ width: `${t.mastery * 100}%` }} />
+            </span>
+            <span className="small topic-val"><b>{Math.round(t.mastery * 100)}%</b> <span className={`lvl lvl-${t.level}`}>{levelText[t.level]}</span></span>
+          </li>
+        ))}
+      </ul>
+      <p className="ivy-note"><IvyMark mood="empathetic" size={18} /> {next.name} is your next focus. I’ll add hints and suggest an extra Pomodoro there.</p>
+    </>
+  )
+}

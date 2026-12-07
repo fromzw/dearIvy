@@ -1,0 +1,102 @@
+import { useRef, useState } from 'react'
+import { Image as ImageIcon } from '../components/Icons'
+import { shrinkImage } from '../lib/image'
+import { backgrounds, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
+
+const bgHint: Partial<Record<Background, string>> = { Chrome: 'default · animated', Aurora: 'animated', Sunset: 'animated' }
+
+function Toggle({ label, sub, on, set }: { label: string; sub: string; on: boolean; set: (v: boolean) => void }) {
+  return (
+    <div className="toggle-row">
+      <div><span>{label}</span><small>{sub}</small></div>
+      <button className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)}><span /></button>
+    </div>
+  )
+}
+
+function Segmented<T extends string | number>({ label, value, options, set }: { label: string; value: T; options: [T, string][]; set: (v: T) => void }) {
+  return (
+    <div className="seg-group">
+      <p className="section-label">{label}</p>
+      <div className="segmented" role="radiogroup" aria-label={label}>
+        {options.map(([v, text]) => (
+          <button key={String(v)} role="radio" aria-checked={v === value} className={v === value ? 'on' : ''} onClick={() => set(v)}>{text}</button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Settings (Figure 4.8): backgrounds, scenes, theme colours, timer, card timing and switches. */
+export function Settings({ prefs, set, saveError }: { prefs: Prefs; set: (p: Partial<Prefs>) => void; saveError: boolean }) {
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const upload = async (f: File) => {
+    setErr(null)
+    if (!f.type.startsWith('image/')) return setErr('Please choose a picture (JPEG, PNG or WebP).')
+    setBusy(true)
+    try { set({ customBg: await shrinkImage(f), bg: 'Custom' }) } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="settings">
+      <p className="section-label">Focus background <span>· slow, calm gradients for Focus and Review</span></p>
+      <div className="tiles">
+        {backgrounds.filter((b) => b !== 'Custom').map((b) => (
+          <button key={b} className={`tile-pick bgt-${b.toLowerCase()} ${prefs.bg === b ? 'on' : ''}`} aria-pressed={prefs.bg === b} onClick={() => set({ bg: b as Background })}>
+            <span>{b}</span>{bgHint[b] && <small>{bgHint[b]}</small>}
+          </button>
+        ))}
+        <button className={`tile-pick bgt-custom ${prefs.bg === 'Custom' ? 'on' : ''}`} aria-pressed={prefs.bg === 'Custom'}
+          style={prefs.customBg ? { backgroundImage: `url("${prefs.customBg}")` } : undefined}
+          onClick={() => (prefs.customBg && prefs.bg !== 'Custom' ? set({ bg: 'Custom' }) : file.current?.click())}>
+          {!prefs.customBg && <ImageIcon size={22} />}
+          <span>{busy ? 'Loading…' : prefs.customBg ? 'Your picture' : 'Upload your own'}</span>
+        </button>
+      </div>
+      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = '' }} />
+      {err && <p className="form-error" role="alert">{err}</p>}
+      {prefs.bg === 'Custom' && prefs.customBg && (
+        <div className="custom-controls">
+          <label>Dim <input type="range" min={0} max={70} value={prefs.bgDim} onChange={(e) => set({ bgDim: +e.target.value })} /> <span>{prefs.bgDim}%</span></label>
+          <label>Blur <input type="range" min={0} max={24} value={prefs.bgBlur} onChange={(e) => set({ bgBlur: +e.target.value })} /> <span>{prefs.bgBlur}px</span></label>
+          <button className="link-btn" onClick={() => file.current?.click()}>Change picture</button>
+          <button className="link-btn" onClick={() => set({ customBg: null, bg: 'Chrome' })}>Remove</button>
+        </div>
+      )}
+      {saveError && <p className="form-error" role="alert">This browser couldn’t save your settings, so they’ll reset next visit. A smaller picture usually fixes it.</p>}
+      <p className="section-label">Ambient scene <span>· animated, for casual study only</span></p>
+      <div className="tiles five">
+        {scenes.map((s) => (
+          <button key={s} className={`tile-pick sct-${s.split(' ')[0].toLowerCase()} ${prefs.scene === s ? 'on' : ''}`} aria-pressed={prefs.scene === s} onClick={() => set({ scene: s as Scene })}>
+            <span>{s}</span>
+          </button>
+        ))}
+      </div>
+      <p className="section-label">Theme colour</p>
+      <div className="theme-pills">
+        {(Object.keys(themes) as Theme[]).map((t) => (
+          <button key={t} className={`pill ${prefs.theme === t ? 'on' : ''}`} aria-pressed={prefs.theme === t} onClick={() => set({ theme: t })}>
+            <span className="dot" style={{ background: themes[t].light }} />{t}
+          </button>
+        ))}
+      </div>
+      <div className="seg-row">
+        <Segmented label="Focus length" value={prefs.focusMin} set={(v) => set({ focusMin: v })}
+          options={[[15, '15 min'], [25, '25 min'], [45, '45 min'], [60, '60 min']]} />
+        <Segmented<CardTiming> label="Show study cards" value={prefs.cardTiming} set={(v) => set({ cardTiming: v })}
+          options={[['after', 'After focus'], ['now', 'Right away'], ['session', 'End of session']]} />
+      </div>
+      <div className="toggles">
+        <Toggle label="Reduce transparency" sub="Solid panels instead of glass, for easier reading" on={prefs.reduceTransparency} set={(v) => set({ reduceTransparency: v })} />
+        <Toggle label="Focus guard" sub="Restart the interval if you leave the study page" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />
+        <Toggle label="Music during breaks" sub="Keep focus sounds playing when the timer is on a break" on={prefs.musicInBreaks} set={(v) => set({ musicInBreaks: v })} />
+        <Toggle label="Splash screen" sub="Show Ivy growing in when DearIvy opens" on={prefs.splash} set={(v) => set({ splash: v })} />
+        <div className="toggle-row">
+          <div><span>Spotify</span><small>Play your own playlist inside DearIvy (Premium only) · coming soon</small></div>
+          <button className="btn btn-ghost sm" disabled>Connect</button>
+        </div>
+      </div>
+    </div>
+  )
+}
