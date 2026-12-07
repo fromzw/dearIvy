@@ -9,7 +9,7 @@ export function encodePair(p: PairPayload) {
 }
 
 /** Where phones open DearIvy. In a browser it is this site; the desktop app uses the published site. */
-export const DEFAULT_PHONE_SITE = 'https://dearivy.netlify.app/'
+export const DEFAULT_PHONE_SITE = 'https://dearivy.site/'
 export function phoneSite(custom?: string | null) {
   if (custom && /^https:\/\//.test(custom)) return custom.endsWith('/') ? custom : custom + '/'
   if (location.protocol === 'https:' || location.protocol === 'http:') return location.origin + location.pathname.replace(/[^/]*$/, '')
