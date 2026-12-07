@@ -7,7 +7,9 @@ import { extract, kindOf, MAX_BYTES, type Block, type Extracted, type FileKind, 
 import type { Note, StudyCard } from './mock'
 import type { ReviewCard } from './sample'
 
-export interface Section { title: string; paragraphs: string[] }
+// blocks holds the part in reading order with its subheadings, lists and pictures; paragraphs is its plain text,
+// for search and cards. Notes read before blocks existed have paragraphs only.
+export interface Section { title: string; paragraphs: string[]; blocks?: Block[] }
 export interface GenCard { id: number; tier: 1 | 2 | 3; question: string; answer: string; hint: string; section: number }
 
 export interface Material {
@@ -29,37 +31,95 @@ export interface Material {
   slides: SlideText[]
   cards: GenCard[]
   image?: string
+  /** Reader version. Notes read before parts and pictures were added have none. */
+  v?: number
 }
+
+const READER_V = 2
 
 // ---------- turning extracted text into parts and cards ----------
 
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length
-const PART_WORDS = 420
+// A picture takes about as long to look at as a short paragraph.
+const weight = (b: Block) => (b.image ? 40 : words(b.text))
+const sizeOf = (bs: Block[]) => bs.reduce((n, b) => n + weight(b), 0)
+const MIN_WORDS = 180 // smaller parts join the next one
+const AIM_WORDS = 250 // headings are used as part breaks at the deepest level that gives parts about this long
+const MAX_WORDS = 1800 // longer parts are cut at a subheading or paragraph
 
-/** Parts follow the file's headings; long stretches without one are split every ~400 words. */
-export function toSections(title: string, blocks: Block[]): Section[] {
-  const out: Section[] = []
-  let cur: Section | null = null
-  let count = 0
-  const start = (t: string) => { cur = { title: t, paragraphs: [] }; out.push(cur); count = 0 }
+interface Draft { title: string; blocks: Block[] }
+
+/**
+ * Splits a note into parts along its own structure. The heading level that becomes a part is the
+ * deepest one whose parts average a good reading length (about one sitting); deeper headings stay
+ * inside the part as subheadings. Tiny parts (a slide or two, a heading with one line) join the next,
+ * and very long ones are cut at a subheading.
+ */
+export function toSections(title: string, given: Block[]): Section[] {
+  // A biggest heading used only once, at the very top, is the document's title rather than a part.
+  const heads = given.filter((b) => b.heading && (b.level ?? 1) >= 1)
+  const top = Math.min(...heads.map((b) => b.level ?? 1))
+  const topOnes = heads.filter((b) => (b.level ?? 1) === top)
+  const blocks = topOnes.length === 1 && heads.length > 1 && given.findIndex((b) => b.heading) === given.indexOf(topOnes[0]) && !given.some((b) => b.level === 0)
+    ? given.map((b) => (b === topOnes[0] ? { ...b, level: 0 } : b)) : given
+  const total = sizeOf(blocks)
+  const levels = [...new Set(blocks.filter((b) => b.heading && (b.level ?? 1) >= 1).map((b) => b.level ?? 1))].sort((a, b) => a - b)
+  const count = (l: number) => 1 + blocks.filter((b) => b.heading && (b.level ?? 1) >= 1 && (b.level ?? 1) <= l).length
+  const fits = levels.filter((l) => total / count(l) >= AIM_WORDS && count(l) <= 40)
+  const split = fits.length ? fits[fits.length - 1] : levels[0]
+
+  // 1. Cut at the chosen headings. The document title (level 0) names the first part.
+  const docTitle = blocks.find((b) => b.heading && b.level === 0)?.text
+  let parts: Draft[] = [{ title: docTitle || title, blocks: [] }]
   for (const b of blocks) {
-    if (b.heading) {
-      // A run of headings (slide titles with nothing under them) joins the previous part instead of making empty ones.
-      if (!cur || count >= 60) start(b.text)
-      else (cur as Section).paragraphs.push(b.text)
+    const lvl = b.level ?? 1
+    if (b.heading && lvl === 0) continue
+    if (b.heading && split !== undefined && lvl <= split) {
+      const cur = parts[parts.length - 1]
+      if (!cur.blocks.length && parts.length > 1) cur.title = `${cur.title}: ${b.text}`
+      else if (!cur.blocks.length) cur.title = b.text
+      else parts.push({ title: b.text, blocks: [] })
       continue
     }
-    if (!cur || count >= PART_WORDS) start(cur ? `${title} · part ${out.length + 1}` : title)
-    ;(cur as unknown as Section).paragraphs.push(b.text)
-    count += words(b.text)
+    parts[parts.length - 1].blocks.push(b)
   }
-  // Merge tiny parts into the one before so the reader isn't clicking through single lines.
-  return out.filter((s) => s.paragraphs.length || s.title).reduce<Section[]>((acc, s) => {
-    const prev = acc[acc.length - 1]
-    if (prev && words(s.paragraphs.join(' ')) < 25 && words(prev.paragraphs.join(' ')) < PART_WORDS) prev.paragraphs.push(s.title, ...s.paragraphs)
-    else acc.push(s)
-    return acc
-  }, [])
+  parts = parts.filter((p) => p.blocks.length)
+
+  // 2. Join small parts to the next one; the joined part's title becomes a subheading.
+  const joined: Draft[] = []
+  for (const p of parts) {
+    const prev = joined[joined.length - 1]
+    if (prev && sizeOf(prev.blocks) < MIN_WORDS && sizeOf(prev.blocks) + sizeOf(p.blocks) <= MAX_WORDS) {
+      // A near-empty part (a title slide) hands its place to the part that follows.
+      if (sizeOf(prev.blocks) < 40) { prev.blocks.push(...p.blocks); prev.title = p.title }
+      else prev.blocks.push({ text: p.title, heading: true, level: 2 }, ...p.blocks)
+    } else joined.push({ title: p.title, blocks: [...p.blocks] })
+  }
+  const last = joined[joined.length - 1]
+  if (joined.length > 1 && sizeOf(last.blocks) < MIN_WORDS / 2) {
+    joined[joined.length - 2].blocks.push({ text: last.title, heading: true, level: 2 }, ...last.blocks)
+    joined.pop()
+  }
+
+  // 3. Cut very long parts, preferring a subheading as the place to cut.
+  const out: Draft[] = []
+  for (const p of joined) {
+    if (sizeOf(p.blocks) <= MAX_WORDS) { out.push(p); continue }
+    let cur: Draft = { title: p.title, blocks: [] }
+    for (const b of p.blocks) {
+      const n = sizeOf(cur.blocks)
+      if ((b.heading && n >= 600) || (!b.heading && n >= 1100)) {
+        out.push(cur)
+        cur = b.heading ? { title: b.text, blocks: [] } : { title: `${p.title} (continued)`, blocks: [] }
+        if (b.heading) continue
+      }
+      cur.blocks.push(b)
+    }
+    if (cur.blocks.length) out.push(cur)
+  }
+  if (!out.length) out.push({ title, blocks: blocks.filter((b) => b.level !== 0) })
+
+  return out.map((p) => ({ title: p.title, blocks: p.blocks, paragraphs: p.blocks.filter((b) => b.text && !b.heading).map((b) => b.text) }))
 }
 
 const sentences = (p: string) => p.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g)?.map((s) => s.trim()).filter(Boolean) ?? []
@@ -117,7 +177,7 @@ export function build(m: Pick<Material, 'num' | 'title'>, x: Extracted): Pick<Ma
 export function toNote(m: Material): Note {
   const byPart = (i: number): StudyCard[] => m.cards.filter((c) => c.section === i)
     .map((c) => ({ id: c.id, tier: c.tier, question: c.question, answer: c.answer, hint: c.hint, intervals: { again: '1d', hard: '2d', good: '3d', easy: '7d' } }))
-  return { id: m.num, topic: m.topic, title: m.title, subChapters: m.sections.map((s, i) => ({ id: m.num * 100 + i, title: s.title, paragraphs: s.paragraphs, cards: byPart(i) })) }
+  return { id: m.num, topic: m.topic, title: m.title, subChapters: m.sections.map((s, i) => ({ id: m.num * 100 + i, title: s.title, paragraphs: s.paragraphs, blocks: s.blocks, cards: byPart(i) })) }
 }
 
 export function toReview(ms: Material[]): ReviewCard[] {
@@ -165,7 +225,11 @@ export async function setLibraryOwner(id: string) {
   try {
     const xs = (await tx<Material[]>('readonly', (s) => s.getAll())) ?? []
     if (owner !== id) return
-    items = xs.filter((m) => m.owner === id).sort((a, b) => a.addedAt.localeCompare(b.addedAt))
+    // Notes read by the old reader are cleared so they can be added again with parts and pictures.
+    const old = xs.filter((m) => (m.v ?? 1) < READER_V)
+    if (old.length) await tx('readwrite', (s) => { old.forEach((m) => s.delete(m.id)) })
+    if (owner !== id) return
+    items = xs.filter((m) => m.owner === id && (m.v ?? 1) >= READER_V).sort((a, b) => a.addedAt.localeCompare(b.addedAt))
     // A file still being read when the page closed can't finish now.
     items = items.map((m) => (m.status === 'reading' ? { ...m, status: 'failed', error: 'Reading stopped when the page closed. Remove it and add it again.' } : m))
   } catch { items = [] }
@@ -217,7 +281,7 @@ export async function addMaterial(opts: {
   const m: Material = {
     id: Math.random().toString(36).slice(2, 12), num: newNum(), owner, title, topic: opts.topic || MY_NOTES, kind: kind ?? 'text',
     source: opts.source, origin: opts.origin, fileName: opts.name, size: opts.size, addedAt: new Date().toISOString(),
-    status: 'reading', step: 'Opening the file', sections: [], slides: [], cards: [],
+    v: READER_V, status: 'reading', step: 'Opening the file', sections: [], slides: [], cards: [],
   }
   items = [...items, m]
   emit()

@@ -58,6 +58,8 @@ export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, set
           onClose={() => setReading(false)}
           nextTitle={note.subChapters[subIdx + 1]?.title}
           onNext={() => setSubIdx(subIdx + 1)} onPart={setSubIdx}
+          prevTitle={subIdx > 0 ? note.subChapters[subIdx - 1]?.title : undefined}
+          onPrev={() => setSubIdx(subIdx - 1)}
           picker={<div className="picker-anchor">
             <button className="link-btn" data-picker-toggle aria-expanded={picker} onClick={() => setPicker(!picker)}>Choose notes <Chevron size={13} /></button>
             {pickerEl}
