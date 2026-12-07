@@ -1,11 +1,13 @@
-// Focus sounds, generated live with the Web Audio API so the app ships no audio files
-// and keeps working offline. Everything is instrumental or ambient (Section 4.2.5).
-// Students can also add their own tracks; those play from a local blob URL and never leave the device.
+// Study music, generated live with the Web Audio API: the app ships no audio files and keeps
+// working offline. Every track is an original instrumental, built from a small drum kit and a
+// few synth voices on a 16-step sequencer. Students can also add their own files, which play
+// from a local blob URL and never leave the device.
 
-export type SoundId = 'lofi' | 'piano' | 'rain' | 'waves' | 'fire' | 'cafe' | 'brown' | 'white'
+export type SoundId = 'lofi' | 'rnb' | 'boombap' | 'office' | 'trap' | 'jazzhop' | 'piano' | 'deep'
 
 let ctx: AudioContext | null = null
 let master: GainNode
+let glue: DynamicsCompressorNode
 let reverb: ConvolverNode
 let stopCurrent: (() => void) | null = null
 let volume = 0.6
@@ -15,12 +17,14 @@ function ac() {
     ctx = new AudioContext()
     master = ctx.createGain()
     master.gain.value = volume
-    master.connect(ctx.destination)
+    glue = ctx.createDynamicsCompressor()
+    glue.threshold.value = -14; glue.knee.value = 10; glue.ratio.value = 4; glue.attack.value = 0.004; glue.release.value = 0.2
+    glue.connect(master).connect(ctx.destination)
     reverb = ctx.createConvolver()
-    reverb.buffer = impulse(ctx, 3.2, 2.4)
+    reverb.buffer = impulse(ctx, 2.6, 2.8)
     const wet = ctx.createGain()
-    wet.gain.value = 0.35
-    reverb.connect(wet).connect(master)
+    wet.gain.value = 0.28
+    reverb.connect(wet).connect(glue)
   }
   if (ctx.state === 'suspended') void ctx.resume()
   return ctx
@@ -36,173 +40,347 @@ function impulse(c: AudioContext, seconds: number, decay: number) {
   return b
 }
 
-const noiseCache = new Map<string, AudioBuffer>()
-function noise(c: AudioContext, color: 'white' | 'pink' | 'brown') {
-  const hit = noiseCache.get(color)
-  if (hit) return hit
-  const len = c.sampleRate * 4
-  const b = c.createBuffer(2, len, c.sampleRate)
-  for (let ch = 0; ch < 2; ch++) {
-    const d = b.getChannelData(ch)
-    let last = 0, b0 = 0, b1 = 0, b2 = 0
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1
-      if (color === 'white') d[i] = w * 0.5
-      else if (color === 'brown') { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2 }
-      else { b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048; d[i] = (b0 + b1 + b2 + w * 0.02) * 0.9 }
-    }
-  }
-  noiseCache.set(color, b)
-  return b
+let noiseBuf: AudioBuffer | null = null
+function noise(c: AudioContext) {
+  if (noiseBuf) return noiseBuf
+  const len = c.sampleRate * 2
+  noiseBuf = c.createBuffer(1, len, c.sampleRate)
+  const d = noiseBuf.getChannelData(0)
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1
+  return noiseBuf
 }
 
-function loop(c: AudioContext, color: 'white' | 'pink' | 'brown', out: AudioNode, gain: number) {
-  const src = c.createBufferSource()
-  src.buffer = noise(c, color)
-  src.loop = true
-  src.loopStart = Math.random()
-  const g = c.createGain()
-  g.gain.value = gain
-  src.connect(g).connect(out)
-  src.start()
-  return { src, g }
-}
+const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12)
+const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)]
 
-function filter(c: AudioContext, type: BiquadFilterType, freq: number, q = 0.7) {
+function filt(c: AudioContext, type: BiquadFilterType, freq: number, q = 0.7) {
   const f = c.createBiquadFilter()
   f.type = type; f.frequency.value = freq; f.Q.value = q
   return f
 }
 
-/** A soft tone with a quick attack and long decay: the base of the piano and keys. */
-function tone(c: AudioContext, out: AudioNode, freq: number, t: number, dur: number, peak: number, wave: OscillatorType = 'triangle') {
-  const o = c.createOscillator(); o.type = wave; o.frequency.value = freq
-  const o2 = c.createOscillator(); o2.type = 'sine'; o2.frequency.value = freq * 2.001
-  const g = c.createGain(); const g2 = c.createGain(); g2.gain.value = 0.18
-  g.gain.setValueAtTime(0, t)
-  g.gain.linearRampToValueAtTime(peak, t + 0.012)
-  g.gain.exponentialRampToValueAtTime(0.0008, t + dur)
-  o.connect(g); o2.connect(g2).connect(g); g.connect(out)
-  o.start(t); o2.start(t); o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05)
+function env(g: GainNode, t: number, peak: number, attack: number, dur: number) {
+  g.gain.setValueAtTime(0.0001, t)
+  g.gain.linearRampToValueAtTime(peak, t + attack)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
 }
 
-function burst(c: AudioContext, out: AudioNode, t: number, dur: number, peak: number, f: BiquadFilterNode) {
-  const s = c.createBufferSource(); s.buffer = noise(c, 'white')
-  const g = c.createGain()
-  g.gain.setValueAtTime(peak, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur)
-  s.connect(f).connect(g).connect(out)
-  s.start(t, Math.random() * 3); s.stop(t + dur + 0.02)
+let satCurve: Float32Array<ArrayBuffer> | null = null
+function saturator(c: AudioContext, drive = 2.2) {
+  if (!satCurve) {
+    satCurve = new Float32Array(1024)
+    for (let i = 0; i < 1024; i++) { const x = (i / 1023) * 2 - 1; satCurve[i] = Math.tanh(x * drive) / Math.tanh(drive) }
+  }
+  const w = c.createWaveShaper(); w.curve = satCurve; w.oversample = '2x'
+  return w
 }
 
-const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12)
+/* ---------------- drum kit ---------------- */
 
-/** Runs fn every tick with a little lookahead, so scheduled notes stay in time. */
-function scheduler(fn: (now: number) => void, everyMs = 60) {
-  const id = window.setInterval(() => fn(ctx!.currentTime), everyMs)
+
+function kit(c: AudioContext, out: AudioNode) {
+  const hit = (t: number, dur: number, peak: number, f: BiquadFilterNode, offset = Math.random()) => {
+    const s = c.createBufferSource(); s.buffer = noise(c)
+    const g = c.createGain(); env(g, t, peak, 0.002, dur)
+    s.connect(f).connect(g).connect(out); s.start(t, offset); s.stop(t + dur + 0.05)
+  }
+  const kick = (t: number, gain = 1, punch = 1) => {
+    const o = c.createOscillator(); const g = c.createGain()
+    o.frequency.setValueAtTime(150 * punch, t); o.frequency.exponentialRampToValueAtTime(46, t + 0.12)
+    env(g, t, 0.9 * gain, 0.003, 0.42)
+    o.connect(g).connect(out); o.start(t); o.stop(t + 0.45)
+    hit(t, 0.012, 0.25 * gain, filt(c, 'highpass', 3000)) // beater click
+  }
+  const snare = (t: number, gain = 1) => {
+    const o = c.createOscillator(); const g = c.createGain(); o.type = 'triangle'
+    o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(160, t + 0.08)
+    env(g, t, 0.35 * gain, 0.002, 0.12); o.connect(g).connect(out); o.start(t); o.stop(t + 0.15)
+    hit(t, 0.2, 0.42 * gain, filt(c, 'bandpass', 2200, 0.6))
+  }
+  const clap = (t: number, gain = 1) => {
+    for (let i = 0; i < 3; i++) hit(t + i * 0.011, 0.02, 0.32 * gain, filt(c, 'bandpass', 1300, 1.2))
+    hit(t + 0.033, 0.22, 0.3 * gain, filt(c, 'bandpass', 1200, 0.9))
+  }
+  const snap = (t: number, gain = 1) => {
+    hit(t, 0.05, 0.45 * gain, filt(c, 'bandpass', 2600, 2.2))
+    const o = c.createOscillator(); const g = c.createGain(); o.frequency.value = 1900
+    env(g, t, 0.08 * gain, 0.001, 0.03); o.connect(g).connect(out); o.start(t); o.stop(t + 0.04)
+  }
+  const hat = (t: number, gain = 1, open = false) => hit(t, open ? 0.28 : 0.045, (open ? 0.12 : 0.13) * gain, filt(c, 'highpass', open ? 7500 : 8500))
+  const shaker = (t: number, gain = 1) => hit(t, 0.07, 0.07 * gain, filt(c, 'bandpass', 6500, 1.5))
+  const rim = (t: number, gain = 1) => {
+    const o = c.createOscillator(); const g = c.createGain(); o.type = 'square'; o.frequency.value = 820
+    env(g, t, 0.07 * gain, 0.001, 0.04); o.connect(filt(c, 'bandpass', 1700, 3)).connect(g).connect(out); o.start(t); o.stop(t + 0.06)
+  }
+  const brush = (t: number, gain = 1) => hit(t, 0.16, 0.06 * gain, filt(c, 'bandpass', 5000, 0.5))
+  const crackle = (t: number) => hit(t, 0.004, 0.06 + Math.random() * 0.06, filt(c, 'highpass', 2500))
+  return { kick, snare, clap, snap, hat, shaker, rim, brush, crackle }
+}
+
+/* ---------------- instruments ---------------- */
+
+function instruments(c: AudioContext, dry: AudioNode, wet: AudioNode) {
+  const both = (g: AudioNode, send = 0.5) => { g.connect(dry); const s = c.createGain(); s.gain.value = send; g.connect(s).connect(wet) }
+
+  /** Electric piano: two-operator FM with a bell that fades into a warm sine, plus slow tremolo. */
+  const epiano = (n: number, t: number, dur: number, peak = 0.08) => {
+    const f = midi(n)
+    const car = c.createOscillator(); car.frequency.value = f
+    const mod = c.createOscillator(); mod.frequency.value = f
+    const mi = c.createGain(); mi.gain.setValueAtTime(f * 1.6, t); mi.gain.exponentialRampToValueAtTime(f * 0.08, t + 0.6)
+    const bell = c.createOscillator(); bell.frequency.value = f * 4.01
+    const bg = c.createGain(); env(bg, t, peak * 0.15, 0.002, 0.35)
+    const g = c.createGain(); env(g, t, peak, 0.006, dur)
+    const trem = c.createOscillator(); trem.frequency.value = 4.6
+    const td = c.createGain(); td.gain.value = peak * 0.12
+    mod.connect(mi).connect(car.frequency); trem.connect(td).connect(g.gain)
+    car.connect(g); bell.connect(bg).connect(g)
+    both(g, 0.45)
+    for (const o of [car, mod, bell, trem]) { o.start(t); o.stop(t + dur + 0.1) }
+  }
+  /** Acoustic-ish piano: triangle with a quick bright partial. */
+  const piano = (n: number, t: number, dur: number, peak = 0.07) => {
+    const f = midi(n)
+    const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = f
+    const o2 = c.createOscillator(); o2.frequency.value = f * 2.002
+    const o3 = c.createOscillator(); o3.frequency.value = f * 3.003
+    const g = c.createGain(); env(g, t, peak, 0.004, dur)
+    const g2 = c.createGain(); env(g2, t, peak * 0.3, 0.002, dur * 0.4)
+    const g3 = c.createGain(); env(g3, t, peak * 0.1, 0.002, 0.25)
+    const lp = filt(c, 'lowpass', Math.min(9000, f * 9))
+    o.connect(g); o2.connect(g2).connect(g); o3.connect(g3).connect(g); g.connect(lp)
+    both(lp, 0.55)
+    for (const x of [o, o2, o3]) { x.start(t); x.stop(t + dur + 0.1) }
+  }
+  /** 808-style sub: sine with gentle drive and an optional glide to the next note. */
+  const sub = (n: number, t: number, dur: number, peak = 0.32, glideTo?: number) => {
+    const o = c.createOscillator(); o.frequency.setValueAtTime(midi(n), t)
+    if (glideTo !== undefined) o.frequency.exponentialRampToValueAtTime(midi(glideTo), t + Math.min(0.18, dur * 0.5))
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.008)
+    g.gain.setValueAtTime(peak, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    const sat = saturator(c, 1.8)
+    o.connect(sat).connect(g).connect(dry)
+    o.start(t); o.stop(t + dur + 0.05)
+  }
+  /** Round finger bass for boom-bap and jazz. */
+  const bass = (n: number, t: number, dur: number, peak = 0.3) => {
+    const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = midi(n)
+    const o2 = c.createOscillator(); o2.frequency.value = midi(n)
+    const lp = filt(c, 'lowpass', 700, 1)
+    lp.frequency.setValueAtTime(1400, t); lp.frequency.exponentialRampToValueAtTime(420, t + 0.15)
+    const g = c.createGain(); env(g, t, peak, 0.006, dur)
+    o.connect(lp); o2.connect(lp); lp.connect(g).connect(dry)
+    o.start(t); o2.start(t); o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05)
+  }
+  /** Plucked string: sawtooth through a closing filter. Bright enough to read as a guitar riff. */
+  const pluck = (n: number, t: number, dur: number, peak = 0.09, bright = 3200) => {
+    const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = midi(n)
+    const o2 = c.createOscillator(); o2.type = 'square'; o2.frequency.value = midi(n) * 1.003
+    const lp = filt(c, 'lowpass', bright, 4)
+    lp.frequency.setValueAtTime(bright, t); lp.frequency.exponentialRampToValueAtTime(380, t + dur * 0.8)
+    const g = c.createGain(); env(g, t, peak, 0.003, dur)
+    const g2 = c.createGain(); g2.gain.value = 0.35
+    o.connect(lp); o2.connect(g2).connect(lp); lp.connect(saturator(c, 2.6)).connect(g)
+    both(g, 0.3)
+    o.start(t); o2.start(t); o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05)
+  }
+  /** Bell / vibraphone: sine with an inharmonic partial and a soft tremolo. */
+  const bell = (n: number, t: number, dur: number, peak = 0.06, ratio = 3.5) => {
+    const f = midi(n)
+    const o = c.createOscillator(); o.frequency.value = f
+    const m = c.createOscillator(); m.frequency.value = f * ratio
+    const mi = c.createGain(); mi.gain.setValueAtTime(f * 1.2, t); mi.gain.exponentialRampToValueAtTime(1, t + dur)
+    const g = c.createGain(); env(g, t, peak, 0.003, dur)
+    m.connect(mi).connect(o.frequency); o.connect(g)
+    both(g, 0.7)
+    o.start(t); m.start(t); o.stop(t + dur + 0.05); m.stop(t + dur + 0.05)
+  }
+  /** Warm pad: three detuned saws under a low filter, slow in and out. */
+  const pad = (notes: number[], t: number, dur: number, peak = 0.025, cutoff = 1200) => {
+    const lp = filt(c, 'lowpass', cutoff, 0.5)
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t)
+    g.gain.linearRampToValueAtTime(peak, t + Math.min(1.5, dur * 0.35)); g.gain.setValueAtTime(peak, t + dur * 0.7)
+    g.gain.linearRampToValueAtTime(0.0001, t + dur)
+    lp.connect(g); both(g, 0.8)
+    for (const n of notes) for (const d of [-7, 0, 7]) {
+      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = midi(n); o.detune.value = d
+      o.connect(lp); o.start(t); o.stop(t + dur + 0.05)
+    }
+  }
+  return { epiano, piano, sub, bass, pluck, bell, pad }
+}
+
+/* ---------------- tracks ---------------- */
+
+type Kit = ReturnType<typeof kit>
+type Inst = ReturnType<typeof instruments>
+interface Track {
+  bpm: number
+  swing: number // 0 to 0.5 of a 16th, applied to off-beat 16ths
+  bars: number
+  lpf?: number // tone of the whole track, for dusty or warm mixes
+  gain?: number // evens out loudness between tracks
+  step: (s: number, bar: number, t: number, d: number, k: Kit, i: Inst) => void // d is one 16th in seconds
+}
+
+const chord = (root: number, shape: number[]) => shape.map((x) => root + x)
+const MAJ9 = [0, 4, 7, 11, 14], MIN9 = [0, 3, 7, 10, 14], MIN7 = [0, 3, 7, 10], DOM9 = [0, 4, 7, 10, 14], MAJ7 = [0, 4, 7, 11], MIN11 = [0, 3, 7, 10, 17]
+
+const tracks: Record<SoundId, Track> = {
+  // Warm seventh chords, soft kick and snare, lazy hats and vinyl crackle.
+  lofi: {
+    bpm: 76, swing: 0.22, bars: 4, lpf: 3200,
+    step(s, bar, t, d, k, i) {
+      const prog = [[53, MAJ9], [52, MIN7], [50, MIN9], [48, MAJ7]] as const
+      const [root, shape] = prog[bar]
+      if (s === 0) chord(root, shape).forEach((n, j) => i.epiano(n, t + j * 0.018, d * 15, 0.05))
+      if (s === 10 && Math.random() < 0.5) chord(root, shape).slice(1).forEach((n) => i.epiano(n + 12, t, d * 5, 0.025))
+      if (s === 0) i.bass(root - 24, t, d * 6, 0.26)
+      if (s === 10) i.bass(root - 24 + 7, t, d * 4, 0.2)
+      if (s === 0 || s === 7 || (s === 10 && bar % 2)) k.kick(t, 0.8)
+      if (s === 4 || s === 12) k.snare(t, 0.55)
+      if (s % 2 === 0) k.hat(t, s % 4 ? 0.5 : 0.8)
+      if (Math.random() < 0.5) k.crackle(t + Math.random() * d)
+    },
+  },
+  // Late-night R&B: lush ninth chords on electric piano, an 808 that slides, finger snaps, rolling hats.
+  rnb: {
+    bpm: 68, swing: 0.12, bars: 4, gain: 0.65,
+    step(s, bar, t, d, k, i) {
+      const prog = [[56, MAJ9], [55, MIN7], [53, MIN9], [58, DOM9]] as const
+      const [root, shape] = prog[bar]
+      if (s === 0) chord(root, shape).forEach((n, j) => i.epiano(n, t + j * 0.025, d * 14, 0.055))
+      if (s === 11) chord(root, shape).slice(2).forEach((n) => i.epiano(n, t, d * 4, 0.035))
+      if (s === 0) i.pad(chord(root, [0, 7, 16]), t, d * 16, 0.012, 900)
+      const next = prog[(bar + 1) % 4][0]
+      if (s === 0) i.sub(root - 24, t, d * 6, 0.26)
+      if (s === 7) i.sub(root - 24, t, d * 3, 0.22)
+      if (s === 13) i.sub(root - 24 + 12, t, d * 3, 0.24, next - 24)
+      if (s === 0 || s === 7 || s === 9) k.kick(t, 0.85)
+      if (s === 4 || s === 12) { k.snap(t, 0.9); k.clap(t, 0.35) }
+      if (s % 2 === 0) k.hat(t, 0.55)
+      if ((s === 14 || s === 6) && Math.random() < 0.5) for (let r = 0; r < 3; r++) k.hat(t + (r * d * 2) / 3, 0.35 + r * 0.1) // triplet roll
+      if (s === 15 && bar === 3) k.hat(t, 0.5, true)
+    },
+  },
+  // Head-nod boom-bap: chopped minor piano, hard kick and snare, swung hats, round bass.
+  boombap: {
+    bpm: 88, swing: 0.3, bars: 4, gain: 0.85, lpf: 5200,
+    step(s, bar, t, d, k, i) {
+      const prog = [[57, MIN9], [50, MIN9], [53, MAJ7], [52, DOM9]] as const
+      const [root, shape] = prog[bar]
+      const notes = chord(root, shape)
+      if (s === 0) notes.forEach((n) => i.piano(n, t, d * 5, 0.06))
+      if (s === 3 || s === 6) notes.slice(1, 4).forEach((n) => i.piano(n, t, d * 2.5, 0.05))
+      if (s === 10 && bar % 2) i.piano(notes[4] + 12, t, d * 4, 0.05)
+      if (s === 0) i.bass(root - 24, t, d * 3, 0.32)
+      if (s === 7) i.bass(root - 24, t, d * 2, 0.26)
+      if (s === 10) i.bass(root - 24 + 7, t, d * 3, 0.28)
+      if (s === 0 || s === 7 || s === 10) k.kick(t, 1, 1.1)
+      if (s === 4 || s === 12) k.snare(t, 0.95)
+      if (s % 2 === 0) k.hat(t, s % 4 ? 0.55 : 0.85)
+      if (s === 14 && bar === 3) k.hat(t, 0.6, true)
+      if (Math.random() < 0.25) k.crackle(t)
+    },
+  },
+  // A confident, bluesy stomp for getting work done: driving riff, claps on the backbeat, shaker.
+  office: {
+    bpm: 104, swing: 0.06, bars: 4, gain: 0.85,
+    step(s, bar, t, d, k, i) {
+      // E minor pentatonic riff over two bars, answered by a turnaround.
+      const riffA = [40, -1, 43, -1, 45, -1, 46, 47, -1, -1, 50, -1, 47, -1, 45, 43]
+      const riffB = [40, -1, 43, -1, 45, -1, 47, -1, 50, -1, 52, 50, 47, -1, 45, -1]
+      const riff = bar % 2 ? riffB : riffA
+      const n = riff[s]
+      if (n > 0) i.pluck(n + 12, t, d * 1.8, 0.075, 2800)
+      if (n > 0 && s % 4 === 0) i.bass(n - 12, t, d * 2, 0.26)
+      if (s === 0 && bar === 3) chord(52, [0, 7, 10, 15]).forEach((x) => i.epiano(x, t, d * 8, 0.04))
+      if (s % 4 === 0) k.kick(t, 0.95, 1.15)
+      if (s === 4 || s === 12) { k.clap(t, 1); k.snare(t, 0.35) }
+      if (s % 2 === 1) k.shaker(t, 1)
+      else k.shaker(t, 0.6)
+      if (s === 14) k.hat(t, 0.45, true)
+    },
+  },
+  // Chill trap: half-time drums, gliding 808, bell melody, hat rolls.
+  trap: {
+    bpm: 140, swing: 0, bars: 4, gain: 0.55,
+    step(s, bar, t, d, k, i) {
+      const prog = [[49, MIN9], [45, MAJ9], [52, MAJ7], [47, MIN7]] as const
+      const [root, shape] = prog[bar]
+      if (s === 0) i.pad(chord(root, shape).slice(0, 4), t, d * 16, 0.014, 1400)
+      const scale = [0, 3, 5, 7, 10, 12, 15]
+      if ((s === 0 || s === 3 || s === 6 || s === 10 || s === 12) && Math.random() < 0.75) i.bell(root + 12 + pick(scale), t, d * 4, 0.045)
+      const prev = prog[(bar + 3) % 4][0]
+      if (s === 0) i.sub(root - 24, t, d * 7, 0.36)
+      if (s === 10) i.sub(prev - 24, t, d * 5, 0.3, root - 24)
+      if (s === 0 || s === 10 || (s === 3 && bar % 2)) k.kick(t, 0.9)
+      if (s === 8) { k.clap(t, 0.9); k.snare(t, 0.4) }
+      if (s % 2 === 0) k.hat(t, 0.5)
+      if ((s === 6 || s === 14) && Math.random() < 0.6) for (let r = 0; r < 4; r++) k.hat(t + (r * d) / 2, 0.3 + r * 0.08)
+      if (s === 15 && bar === 3) k.hat(t, 0.5, true)
+    },
+  },
+  // Jazz-hop: walking bass, vibraphone, brushes and rim clicks.
+  jazzhop: {
+    bpm: 84, swing: 0.33, bars: 4, lpf: 6000,
+    step(s, bar, t, d, k, i) {
+      const prog = [[50, MIN11], [55, DOM9], [48, MAJ9], [57, DOM9]] as const
+      const [root, shape] = prog[bar]
+      if (s === 0 || s === 9) chord(root, shape).slice(1).forEach((n, j) => i.epiano(n, t + j * 0.02, d * (s ? 6 : 9), 0.04))
+      if (s % 4 === 0) { const walk = [0, 3, 5, 7]; i.bass(root - 24 + walk[s / 4], t, d * 3.6, 0.28) }
+      if ((s === 2 || s === 6 || s === 11 || s === 14) && Math.random() < 0.6) i.bell(root + 12 + pick([0, 2, 3, 7, 10, 14]), t, d * 6, 0.04, 4)
+      if (s === 0 || s === 10) k.kick(t, 0.7)
+      if (s === 4 || s === 12) k.rim(t, 1.2)
+      if (s % 2 === 0) k.brush(t, s % 4 ? 0.7 : 1)
+      if (s % 4 === 2) k.hat(t, 0.35)
+    },
+  },
+  // Soft generative piano: pentatonic, slow, never quite repeats.
+  piano: {
+    bpm: 66, swing: 0, bars: 4, gain: 4.5,
+    step(s, bar, t, d, _k, i) {
+      const roots = [57, 53, 60, 55]
+      const root = roots[bar]
+      if (s === 0) [0, 7, 16].forEach((iv) => i.piano(root - 12 + iv, t, d * 16, 0.04))
+      if (s % 2 === 0 && Math.random() < 0.45) i.piano(root + pick([0, 2, 4, 7, 9]) + (Math.random() < 0.35 ? 12 : 0), t, d * 10, 0.05 + Math.random() * 0.02)
+    },
+  },
+  // Deep focus: slow pads and a soft pulse, nothing that pulls attention.
+  deep: {
+    bpm: 60, swing: 0, bars: 4, gain: 1.3, lpf: 4000,
+    step(s, bar, t, d, k, i) {
+      const prog = [[48, MAJ9], [45, MIN9], [41, MAJ9], [43, DOM9]] as const
+      const [root, shape] = prog[bar]
+      if (s === 0) i.pad(chord(root, shape), t, d * 17, 0.02, 1000)
+      if (s === 0) i.sub(root - 12, t, d * 14, 0.14)
+      if (s % 4 === 0 && Math.random() < 0.6) i.bell(root + 24 + pick([0, 4, 7, 11, 14]), t, d * 10, 0.025, 2)
+      if (s === 0 || s === 8) k.kick(t, 0.35)
+    },
+  },
+}
+
+function runTrack(c: AudioContext, out: GainNode, tr: Track) {
+  const level = c.createGain(); level.gain.value = tr.gain ?? 1; level.connect(out)
+  const tone = filt(c, 'lowpass', tr.lpf ?? 16000, 0.5)
+  tone.connect(level)
+  const send = c.createGain(); send.gain.value = tr.gain ?? 1; send.connect(reverb)
+  const drums = c.createGain(); drums.gain.value = 0.9; drums.connect(tone)
+  const k = kit(c, drums)
+  const i = instruments(c, tone, send)
+  const d = 60 / tr.bpm / 4
+  let next = c.currentTime + 0.12, step = 0
+  const id = window.setInterval(() => {
+    while (next < c.currentTime + 0.25) {
+      const s = step % 16
+      const bar = Math.floor(step / 16) % tr.bars
+      const swing = s % 2 ? tr.swing * d : 0
+      tr.step(s, bar, next + swing, d, k, i)
+      next += d
+      step++
+    }
+  }, 50)
   return () => window.clearInterval(id)
-}
-
-const builders: Record<SoundId, (c: AudioContext, out: GainNode) => () => void> = {
-  white: (c, out) => { const lp = filter(c, 'lowpass', 7000); lp.connect(out); const n = loop(c, 'white', lp, 0.22); return () => n.src.stop() },
-  brown: (c, out) => { const n = loop(c, 'brown', out, 0.55); return () => n.src.stop() },
-  rain: (c, out) => {
-    const hp = filter(c, 'highpass', 400); const lp = filter(c, 'lowpass', 6500); hp.connect(lp).connect(out)
-    const a = loop(c, 'pink', hp, 0.5); const b = loop(c, 'brown', out, 0.25)
-    let next = c.currentTime
-    const stop = scheduler((now) => {
-      while (next < now + 0.2) { // individual drops on a window or leaf
-        burst(c, out, next, 0.03 + Math.random() * 0.04, 0.05 + Math.random() * 0.08, filter(c, 'bandpass', 2500 + Math.random() * 4000, 4))
-        next += 0.02 + Math.random() * 0.09
-      }
-    })
-    return () => { stop(); a.src.stop(); b.src.stop() }
-  },
-  waves: (c, out) => {
-    const lp = filter(c, 'lowpass', 900); const g = c.createGain(); g.gain.value = 0.2; lp.connect(g).connect(out)
-    const n = loop(c, 'pink', lp, 1)
-    const lfo = c.createOscillator(); lfo.frequency.value = 1 / 9
-    const depth = c.createGain(); depth.gain.value = 0.18; lfo.connect(depth).connect(g.gain)
-    const lfo2 = c.createOscillator(); lfo2.frequency.value = 1 / 9
-    const fd = c.createGain(); fd.gain.value = 600; lfo2.connect(fd).connect(lp.frequency)
-    lfo.start(); lfo2.start()
-    return () => { n.src.stop(); lfo.stop(); lfo2.stop() }
-  },
-  fire: (c, out) => {
-    const lp = filter(c, 'lowpass', 500); lp.connect(out)
-    const n = loop(c, 'brown', lp, 0.9)
-    let next = c.currentTime
-    const stop = scheduler((now) => {
-      while (next < now + 0.2) {
-        const big = Math.random() < 0.12
-        burst(c, out, next, big ? 0.06 : 0.015, big ? 0.35 : 0.08 + Math.random() * 0.1, filter(c, 'highpass', 1500 + Math.random() * 2500))
-        next += Math.random() * (Math.random() < 0.7 ? 0.08 : 0.5)
-      }
-    })
-    return () => { stop(); n.src.stop() }
-  },
-  cafe: (c, out) => {
-    const bp = filter(c, 'bandpass', 700, 0.6); const g = c.createGain(); g.gain.value = 0.9; bp.connect(g).connect(out)
-    const n = loop(c, 'pink', bp, 1)
-    const lfo = c.createOscillator(); lfo.frequency.value = 0.23
-    const d = c.createGain(); d.gain.value = 0.25; lfo.connect(d).connect(g.gain); lfo.start()
-    let next = c.currentTime + 1
-    const stop = scheduler((now) => {
-      while (next < now + 0.3) { // a cup or spoon somewhere in the room
-        const f = 2200 + Math.random() * 1800
-        tone(c, reverb, f, next, 0.5, 0.025, 'sine'); tone(c, out, f * 1.5, next, 0.25, 0.012, 'sine')
-        next += 2 + Math.random() * 6
-      }
-    })
-    return () => { stop(); n.src.stop(); lfo.stop() }
-  },
-  piano: (c, out) => {
-    // A slow, generative piece on a pentatonic scale: never repeats, never surprises.
-    const bus = c.createGain(); bus.gain.value = 0.9; bus.connect(out); bus.connect(reverb)
-    const scale = [0, 2, 4, 7, 9]
-    const roots = [57, 53, 60, 55]
-    let next = c.currentTime + 0.1, step = 0
-    const stop = scheduler((now) => {
-      while (next < now + 0.3) {
-        const root = roots[Math.floor(step / 8) % roots.length]
-        if (step % 8 === 0) [0, 7, 16].forEach((iv) => tone(c, bus, midi(root - 12 + iv), next, 5, 0.05))
-        if (Math.random() < 0.75) {
-          const n = root + scale[Math.floor(Math.random() * scale.length)] + (Math.random() < 0.4 ? 12 : 0)
-          tone(c, bus, midi(n), next, 3.5, 0.07 + Math.random() * 0.03)
-        }
-        next += [0.6, 0.9, 1.2][Math.floor(Math.random() * 3)]
-        step++
-      }
-    })
-    return () => stop()
-  },
-  lofi: (c, out) => {
-    // 72 bpm: warm seventh chords, a soft kick and snare, hats and a little vinyl crackle.
-    const warm = filter(c, 'lowpass', 2400); warm.connect(out)
-    const keys = c.createGain(); keys.gain.value = 0.8; keys.connect(warm); keys.connect(reverb)
-    const chords = [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]]
-    const beat = 60 / 72 / 2
-    let next = c.currentTime + 0.1, step = 0
-    const stop = scheduler((now) => {
-      while (next < now + 0.3) {
-        const bar = Math.floor(step / 8) % chords.length
-        const s = step % 8
-        if (s === 0) chords[bar].forEach((n, i) => tone(c, keys, midi(n), next + i * 0.015, beat * 7, 0.045, 'triangle'))
-        if (s === 0) tone(c, warm, midi(chords[bar][0] - 24), next, beat * 4, 0.12, 'sine')
-        if (s === 0 || s === 5) { // kick
-          const o = c.createOscillator(); const g = c.createGain()
-          o.frequency.setValueAtTime(110, next); o.frequency.exponentialRampToValueAtTime(42, next + 0.18)
-          g.gain.setValueAtTime(0.5, next); g.gain.exponentialRampToValueAtTime(0.001, next + 0.3)
-          o.connect(g).connect(warm); o.start(next); o.stop(next + 0.32)
-        }
-        if (s === 2 || s === 6) burst(c, warm, next + 0.02, 0.16, 0.22, filter(c, 'bandpass', 1800, 0.8)) // snare
-        burst(c, out, next + (s % 2 ? beat * 0.12 : 0), 0.04, s % 2 ? 0.025 : 0.04, filter(c, 'highpass', 7000)) // hat, lightly swung
-        if (Math.random() < 0.35) burst(c, out, next + Math.random() * beat, 0.006, 0.05, filter(c, 'highpass', 2500)) // crackle
-        next += beat
-        step++
-      }
-    })
-    return () => stop()
-  },
 }
 
 function fadeIn() {
@@ -210,7 +388,7 @@ function fadeIn() {
   const out = c.createGain()
   out.gain.setValueAtTime(0, c.currentTime)
   out.gain.linearRampToValueAtTime(1, c.currentTime + 1.2)
-  out.connect(master)
+  out.connect(glue)
   return out
 }
 
@@ -225,11 +403,12 @@ export function playSound(id: SoundId) {
   fadeOutAndStop()
   const c = ac()
   const out = fadeIn()
-  const stop = builders[id](c, out)
+  const stop = runTrack(c, out, tracks[id])
   stopCurrent = () => {
     const t = c.currentTime
+    stop()
     out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t); out.gain.linearRampToValueAtTime(0, t + 0.6)
-    window.setTimeout(() => { stop(); out.disconnect() }, 700)
+    window.setTimeout(() => out.disconnect(), 3000)
   }
 }
 
@@ -250,4 +429,27 @@ export function stopSound() { fadeOutAndStop() }
 export function setVolume(v: number) {
   volume = v
   if (ctx) master.gain.setTargetAtTime(v, ctx.currentTime, 0.1)
+}
+
+/** Renders a few seconds of a track offline, for tests and previews. */
+export async function renderPreview(id: SoundId, seconds = 8, sampleRate = 22050) {
+  const off = new OfflineAudioContext(2, sampleRate * seconds, sampleRate)
+  const out = off.createGain(); out.connect(off.destination)
+  const rv = off.createConvolver(); rv.buffer = impulse(off as unknown as AudioContext, 2.6, 2.8)
+  const wet = off.createGain(); wet.gain.value = 0.28; rv.connect(wet).connect(off.destination)
+  const prevRv = reverb; reverb = rv
+  const prevNoise = noiseBuf; noiseBuf = null
+  const c = off as unknown as AudioContext
+  const tr = tracks[id]
+  const level = c.createGain(); level.gain.value = tr.gain ?? 1; level.connect(out)
+  const tone = filt(c, 'lowpass', tr.lpf ?? 16000, 0.5); tone.connect(level)
+  const send = c.createGain(); send.gain.value = tr.gain ?? 1; send.connect(rv)
+  const k = kit(c, tone); const i = instruments(c, tone, send)
+  const d = 60 / tr.bpm / 4
+  for (let step = 0, t = 0.05; t < seconds; step++, t += d) {
+    const s = step % 16
+    tr.step(s, Math.floor(step / 16) % tr.bars, t + (s % 2 ? tr.swing * d : 0), d, k, i)
+  }
+  reverb = prevRv; noiseBuf = prevNoise
+  return off.startRendering()
 }

@@ -5,6 +5,10 @@ import { IvyMark } from '../components/IvyMark'
 import { fmt } from '../components/TimerRing'
 import { decodePair, type PairPayload } from './pairing'
 import { QrScanner } from './QrScanner'
+import { applyFont } from '../fonts'
+import { loadPrefs } from '../prefs'
+
+applyFont(loadPrefs().font)
 
 const query = new URLSearchParams(location.search)
 const noSplash = query.has('nosplash')

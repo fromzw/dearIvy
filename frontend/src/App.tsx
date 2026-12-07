@@ -13,6 +13,7 @@ import { StudyCardModal } from './components/StudyCardModal'
 import { note, type Rating } from './data/mock'
 import { rateCard, resetTopic, topicState, type SupportLevel } from './data/mockApi'
 import { QuoteCard } from './components/QuoteCard'
+import { applyFont } from './fonts'
 import { lecture, notes, reviewQueue, topics as sampleTopics, week } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
@@ -56,6 +57,7 @@ export default function App() {
   const [saveError, setSaveError] = useState(false)
   const installer = useInstallPrompt()
   useEffect(() => setSaveError(!savePrefs(prefs)), [prefs])
+  useEffect(() => applyFont(prefs.font), [prefs.font])
   const [splash, setSplash] = useState(() => prefs.splash && !noSplash)
   const endSplash = useCallback(() => setSplash(false), [])
 

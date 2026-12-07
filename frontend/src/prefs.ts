@@ -1,3 +1,5 @@
+import { fontPairs, type FontPair } from './fonts'
+
 // The student's appearance and study settings (STUDY_SETTINGS in the ERD).
 export const themes = {
   Ivy: { light: '#8fc4a2', deep: '#2f6b4a' },
@@ -39,12 +41,13 @@ export interface Prefs {
   bgDim: number // 0 to 70, percent darkening over a custom picture
   bgBlur: number // 0 to 24 px
   splash: boolean
+  font: FontPair
 }
 
 export const defaultPrefs: Prefs = {
   theme: 'Ivy', bg: 'Chrome', scene: 'Rain', focusMin: 25, cardTiming: 'after',
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false,
-  customBg: null, bgDim: 35, bgBlur: 6, splash: true,
+  customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic',
 }
 
 const KEY = 'dearivy.prefs.v1'
@@ -56,6 +59,7 @@ export function loadPrefs(): Prefs {
     if (!raw) return defaultPrefs
     const p = { ...defaultPrefs, ...JSON.parse(raw) } as Prefs
     if (!(p.theme in themes)) p.theme = defaultPrefs.theme
+    if (!(p.font in fontPairs)) p.font = defaultPrefs.font
     if (!backgrounds.includes(p.bg) || (p.bg === 'Custom' && !p.customBg)) p.bg = defaultPrefs.bg
     return p
   } catch { return defaultPrefs }

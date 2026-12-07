@@ -106,14 +106,14 @@ export const week = {
 }
 
 export const focusSounds = [
-  { id: 'lofi', name: 'Lo-fi beats', kind: 'Music · instrumental', tint: ['#6f8f7a', '#2d3b33'] },
-  { id: 'piano', name: 'Soft piano', kind: 'Music · generative', tint: ['#9aa6c4', '#3a3f55'] },
-  { id: 'rain', name: 'Rain on the window', kind: 'Nature', tint: ['#7f98a8', '#2a3640'] },
-  { id: 'waves', name: 'Ocean waves', kind: 'Nature', tint: ['#6fa8c9', '#1f3a4c'] },
-  { id: 'fire', name: 'Fireplace', kind: 'Cosy', tint: ['#d9925a', '#4a2a1c'] },
-  { id: 'cafe', name: 'Café ambience', kind: 'Cosy', tint: ['#c4a27f', '#4a3a2c'] },
-  { id: 'brown', name: 'Brown noise', kind: 'Noise · deep', tint: ['#9a7f6a', '#3a2e26'] },
-  { id: 'white', name: 'White noise', kind: 'Noise · bright', tint: ['#b7bcc2', '#3c4046'] },
+  { id: 'lofi', name: 'Lo-fi study', kind: 'Lo-fi · 76 bpm', tint: ['#7fb59a', '#25382f'] },
+  { id: 'rnb', name: 'Late-night R&B', kind: 'R&B · 68 bpm', tint: ['#c78bd6', '#33224a'] },
+  { id: 'boombap', name: 'Boom-bap focus', kind: 'Rap beat · 88 bpm', tint: ['#e0a96d', '#3d2a1c'] },
+  { id: 'office', name: 'Corner office', kind: 'Bluesy hip-hop · 104 bpm', tint: ['#7fa7d9', '#1f2d47'] },
+  { id: 'trap', name: 'Chill trap', kind: 'Trap · 140 bpm', tint: ['#ef8fa6', '#3e1d2c'] },
+  { id: 'jazzhop', name: 'Jazz-hop café', kind: 'Jazz-hop · 84 bpm', tint: ['#d8c37a', '#3a3320'] },
+  { id: 'piano', name: 'Soft piano', kind: 'Piano · calm', tint: ['#a7b3d4', '#2f3450'] },
+  { id: 'deep', name: 'Deep focus', kind: 'Ambient pads · 60 bpm', tint: ['#7fd0c4', '#183a38'] },
 ] as const
 
 export const ivyQuotes = [

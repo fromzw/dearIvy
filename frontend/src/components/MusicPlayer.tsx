@@ -66,8 +66,8 @@ export function MusicPlayer({ onBreak, musicInBreaks }: Props) {
   return (
     <div className="zone z-bl" ref={ref}>
       {open && (
-        <div className="glass music-list" role="menu" aria-label="Focus sounds">
-          <p className="list-label">Focus sounds · instrumental and ambient only</p>
+        <div className="glass music-list" role="menu" aria-label="Study music">
+          <p className="list-label">Study music · all instrumental</p>
           <div className="music-scroll">
             {list.map((s) => (
               <button key={s.id} role="menuitemradio" aria-checked={trackId === s.id} className={`music-item ${trackId === s.id ? 'on' : ''}`} onClick={() => pick(s.id)}>
@@ -95,7 +95,7 @@ export function MusicPlayer({ onBreak, musicInBreaks }: Props) {
           {sounding ? <span className="eq" aria-hidden="true"><i /><i /><i /></span> : <Note size={18} />}
         </button>
         <div className="music-text">
-          <strong>{current ? current.name : 'Focus sounds'}</strong>
+          <strong>{current ? current.name : 'Study music'}</strong>
           <small>{current ? (playing && held ? 'Paused for your break' : current.kind) : 'Off · tap to choose'}</small>
         </div>
         <button className="round-btn" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause size={16} /> : <Play size={16} />}</button>

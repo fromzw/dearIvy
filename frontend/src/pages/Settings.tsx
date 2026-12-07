@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Image as ImageIcon } from '../components/Icons'
 import { shrinkImage } from '../lib/image'
+import { fontPairs, type FontPair } from '../fonts'
 import { backgrounds, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
 
 const bgHint: Partial<Record<Background, string>> = { Chrome: 'default · animated', Aurora: 'animated', Sunset: 'animated' }
@@ -78,6 +79,16 @@ export function Settings({ prefs, set, saveError }: { prefs: Prefs; set: (p: Par
         {(Object.keys(themes) as Theme[]).map((t) => (
           <button key={t} className={`pill ${prefs.theme === t ? 'on' : ''}`} aria-pressed={prefs.theme === t} onClick={() => set({ theme: t })}>
             <span className="dot" style={{ background: themes[t].light }} />{t}
+          </button>
+        ))}
+      </div>
+      <p className="section-label">Font <span>· all built in, work offline</span></p>
+      <div className="font-picks" role="radiogroup" aria-label="Font">
+        {(Object.keys(fontPairs) as FontPair[]).map((f) => (
+          <button key={f} role="radio" aria-checked={prefs.font === f} className={`font-pick ${prefs.font === f ? 'on' : ''}`} onClick={() => set({ font: f })}>
+            <span className="fp-sample" style={{ fontFamily: fontPairs[f].display, fontWeight: fontPairs[f].weight }}>Aa</span>
+            <span className="fp-name" style={{ fontFamily: fontPairs[f].body }}>{f}</span>
+            <small style={{ fontFamily: fontPairs[f].body }}>{fontPairs[f].note}</small>
           </button>
         ))}
       </div>
