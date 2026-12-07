@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthScreen } from './components/AuthScreen'
-import { currentUser, updateUser, type User } from './data/authApi'
+import { currentUser, onSessionEnded, refreshMe, updateUser, type User } from './data/authApi'
 import { finishSpotifyLink, isSpotifyReturn } from './lib/spotifyAuth'
 import { useSpotifyFull } from './lib/spotifyPlayer'
 import { BackdropOverlay, ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
@@ -106,6 +106,11 @@ export default function App() {
     const id = currentUser()?.id
     if (id) setUserState(updateUser(id, { spotify: l }))
   }, []))
+  // The profile may have changed on another device, and the session may have ended there (a new password ends the others).
+  useEffect(() => {
+    void refreshMe().then((u) => { if (u) setUserState(u) })
+    return onSessionEnded(() => setUser(null))
+  }, [setUser])
   const lookAround = () => { setGuest(true); localStorage.setItem(GUEST, '1') }
   useEffect(() => {
     if (!spotifyReturn) return

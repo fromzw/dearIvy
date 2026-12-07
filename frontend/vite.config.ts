@@ -5,4 +5,6 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   base: './',
   plugins: [react()],
+  // The account server (functions/api) runs beside Vite in development: `npm run dev:api`.
+  server: { proxy: { '/api': 'http://127.0.0.1:8788' } },
 })

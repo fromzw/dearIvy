@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { ageFrom, birthdayProblem, emailOk, logIn, MIN_PASSWORD, passwordProblem, signUp, usernameProblem, type User } from '../data/authApi'
+import { accountToMove, ageFrom, birthdayProblem, emailOk, logIn, MIN_PASSWORD, passwordProblem, signUp, usernameProblem, type User } from '../data/authApi'
 import { squareImage } from '../lib/image'
 import { Image as ImageIcon, User as UserIcon } from './Icons'
 
@@ -45,7 +45,9 @@ const today = () => new Date().toISOString().slice(0, 10)
 export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => void; start?: 'login' | 'signup' }) {
   const [tab, setTab] = useState(start)
   const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
+  // A student signed in before accounts moved online logs in once more to move theirs; their details are filled in.
+  const [toMove] = useState(accountToMove)
+  const [email, setEmail] = useState(() => toMove?.username || toMove?.email || '')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -84,6 +86,7 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
         <button type="button" role="tab" aria-selected={tab === 'signup'} className={tab === 'signup' ? 'on' : ''} onClick={() => go('signup')}>Sign up</button>
       </div>
       <form className="auth-form" onSubmit={submit} noValidate>
+        {toMove && tab === 'login' && <p className="muted small auth-note">DearIvy now keeps accounts online, so you can log in on any device. Enter your password once to move your account over. Your notes and settings stay as they are.</p>}
         {tab === 'signup' && (
           <>
             <PhotoPicker name={name} photo={photo} set={setPhoto} />
@@ -129,7 +132,7 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
             <button type="button" className="link-btn" onClick={() => setForgot(!forgot)}>Forgot password?</button>
           </div>
         )}
-        {forgot && tab === 'login' && <p className="muted small auth-note">Accounts are kept on this device until DearIvy’s server is live, so there is no reset email yet. If you can’t remember your password, sign up again with a different email.</p>}
+        {forgot && tab === 'login' && <p className="muted small auth-note">Resetting a password by email isn’t available yet. If you’re still logged in on another device, you can change it there under Account. Otherwise, sign up again with a different email.</p>}
         {err && <p className="form-error" role="alert">{err}</p>}
         <button className="btn btn-accent auth-submit" disabled={busy}>{busy ? 'One moment…' : tab === 'signup' ? 'Create account' : 'Log in'}</button>
         <p className="muted small auth-switch">
