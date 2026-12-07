@@ -31,7 +31,7 @@ import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
-import { listenLink, newChannel, sendState, type LinkState } from './phone/link'
+import { listenLink, newChannel, sendPong, sendState, type LinkState } from './phone/link'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
 import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
@@ -173,6 +173,7 @@ export default function App() {
   const phoneState = (): LinkState => ({
     phase: timer.phase, running: timer.running, total: timer.total, label: phoneLabel,
     leftMs: timer.running && timer.endsAt ? Math.max(0, timer.endsAt - Date.now()) : timer.remaining * 1000,
+    endsAt: timer.running ? timer.endsAt : null,
   })
   const phoneRef = useRef({ timer, onLeave, lost, lostOnPhone, phoneState })
   phoneRef.current = { timer, onLeave, lost, lostOnPhone, phoneState }
@@ -184,7 +185,7 @@ export default function App() {
       const { timer: t, onLeave: leave } = phoneRef.current
       if (t.running && t.phase === 'focus') { setLostOnPhone(true); leave() }
     }
-    const stop = listenLink(phoneChannel, { event: (e) => {
+    const stop = listenLink(phoneChannel, { ping: (t) => sendPong(phoneChannel, t), event: (e) => {
       const r = phoneRef.current
       if (e === 'hello') { setPhonePaired(true); sendState(phoneChannel, r.phoneState()) }
       else if (e === 'unpair') setPhonePaired(false)

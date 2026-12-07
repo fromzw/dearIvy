@@ -5,7 +5,7 @@ import { IvyMark } from '../components/IvyMark'
 import { fmt } from '../components/TimerRing'
 import { decodePair, encodePair, type PairPayload } from './pairing'
 import { ResetNotice } from '../components/ResetNotice'
-import { listenLink, sendLink, type LinkPhase } from './link'
+import { listenLink, sendLink, sendPing, type LinkPhase, type LinkState } from './link'
 import { QrScanner } from './QrScanner'
 import { applyFont } from '../fonts'
 import { loadPrefs } from '../prefs'
@@ -162,7 +162,8 @@ function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: 
     return { phase: pair.phase === 'focus' ? 'focus' : 'short', running, end: Date.now() + left * 1000, left, total: left, label: pair.label }
   })
   const [now, setNow] = useState(Date.now())
-  const remaining = view.running ? Math.max(0, Math.ceil((view.end - now) / 1000)) : Math.round(view.left)
+  // Rounded the same way as the laptop, so both show the same second.
+  const remaining = view.running ? Math.max(0, Math.round((view.end - now) / 1000)) : Math.round(view.left)
   const onBreak = view.phase !== 'focus'
 
   useEffect(() => {
@@ -170,16 +171,35 @@ function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: 
     return () => window.clearInterval(id)
   }, [])
 
-  // Follow the laptop. Its message says how much time is left, so the two clocks don't have to agree.
+  // Follow the laptop. The relay takes a second or two, so the phone uses the laptop's end time rather than the
+  // time left on arrival. Phone clocks are normally set by the network and agree to well under a second; a few
+  // clock checks (like NTP) catch one that is off, and its offset is used only when it is bigger than the checks'
+  // own uncertainty. Until a state arrives the phone shows the code's own time.
   useEffect(() => {
     if (!ch) return
-    const stop = listenLink(ch, { state: (s) => {
-      const left = s.leftMs / 1000
-      setView({ phase: s.phase, running: s.running && s.leftMs > 0, end: Date.now() + s.leftMs, left, total: s.total, label: s.label })
+    let offset = 0 // laptop clock minus phone clock
+    let best = Infinity // round trip of the most precise check so far
+    let last: LinkState | null = null
+    const apply = (s: LinkState) => {
+      last = s
+      const end = s.running && s.endsAt ? s.endsAt - offset : Date.now() + s.leftMs
+      setView({ phase: s.phase, running: s.running && s.leftMs > 0, end, left: s.leftMs / 1000, total: s.total, label: s.label })
       if (s.running) { setLost(null); saveLeft(null) }
-    } })
+    }
+    const stop = listenLink(ch, {
+      state: apply,
+      pong: (sent, laptop) => {
+        const now = Date.now(), rtt = now - sent
+        if (rtt < 0 || rtt >= best) return
+        best = rtt
+        const measured = laptop - (sent + now) / 2
+        offset = Math.abs(measured) > rtt / 2 ? measured : 0
+        if (last) apply(last)
+      },
+    })
     sendLink(ch, 'hello')
-    return stop
+    const pings = [0, 1500, 4000, 9000].map((d) => window.setTimeout(() => sendPing(ch), d))
+    return () => { pings.forEach(window.clearTimeout); stop() }
   }, [ch])
 
   // Keep the screen awake and try for landscape (Android allows the lock in full screen; iPhone shows a rotate hint).

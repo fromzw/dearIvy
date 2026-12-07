@@ -12,13 +12,15 @@
  *   end     the student ended the session on the phone
  *   unpair  the phone left to pair again
  * Laptop to phone: S|{timer state}, whenever the timer starts, pauses, resets or changes phase.
+ * Clock check: the phone sends P|<its time> and the laptop answers Q|<phone time>|<laptop time>, so the phone can
+ * tell how far apart the two clocks are and show the laptop's end time exactly, whatever the relay's delay.
  */
 export type LinkEvent = 'hello' | 'away' | 'back' | 'reset' | 'restart' | 'end' | 'unpair'
 const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'reset', 'restart', 'end', 'unpair']
 
 export type LinkPhase = 'focus' | 'short' | 'long'
-/** The laptop's timer. leftMs is the time left when the message was sent, so the two clocks need not agree. */
-export interface LinkState { phase: LinkPhase; running: boolean; leftMs: number; total: number; label: string }
+/** The laptop's timer. endsAt is on the laptop's clock; leftMs is the time left when the message was sent. */
+export interface LinkState { phase: LinkPhase; running: boolean; leftMs: number; endsAt: number | null; total: number; label: string }
 
 const RELAY = 'https://ntfy.sh/'
 
@@ -44,8 +46,20 @@ export function sendState(channel: string, s: LinkState) {
   post(channel, 'S|' + JSON.stringify(s), false)
 }
 
-/** Calls onEvent or onState for each message on the channel until the returned function is called. */
-export function listenLink(channel: string, on: { event?: (e: LinkEvent) => void; state?: (s: LinkState) => void }) {
+/** Phone side: ask the laptop for its time. */
+export function sendPing(channel: string) {
+  post(channel, 'P|' + Date.now(), false)
+}
+/** Laptop side: answer a ping with the laptop's time. */
+export function sendPong(channel: string, phoneTime: number) {
+  post(channel, `Q|${phoneTime}|${Date.now()}`, false)
+}
+
+/** Calls the matching handler for each message on the channel until the returned function is called. */
+export function listenLink(channel: string, on: {
+  event?: (e: LinkEvent) => void; state?: (s: LinkState) => void
+  ping?: (phoneTime: number) => void; pong?: (phoneTime: number, laptopTime: number) => void
+}) {
   const es = new EventSource(`${RELAY}${channel}/sse`)
   es.onmessage = (m) => {
     try {
@@ -54,6 +68,12 @@ export function listenLink(channel: string, on: { event?: (e: LinkEvent) => void
       if (data.message.startsWith('S|')) {
         const s = JSON.parse(data.message.slice(2)) as LinkState
         if (['focus', 'short', 'long'].includes(s.phase) && Number.isFinite(s.leftMs) && s.total > 0) on.state?.(s)
+      } else if (data.message.startsWith('P|')) {
+        const t = Number(data.message.slice(2))
+        if (Number.isFinite(t)) on.ping?.(t)
+      } else if (data.message.startsWith('Q|')) {
+        const [, a, b] = data.message.split('|').map(Number)
+        if (Number.isFinite(a) && Number.isFinite(b)) on.pong?.(a, b)
       } else if (EVENTS.includes(data.message as LinkEvent)) on.event?.(data.message as LinkEvent)
     } catch { /* not ours */ }
   }
