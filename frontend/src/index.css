@@ -1164,11 +1164,15 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
   .auth-card { padding: 24px 20px 18px; }
 }
 
-/* Splash shows the app icon itself: the rounded tile pops in, then the mark animates inside it */
-.splash-tile { width: 170px; height: 170px; border-radius: 38px; display: grid; place-items: center;
-  background: radial-gradient(78% 78% at 50% 40%, #26302b 0%, #121714 60%, #0a0d0b 100%);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  animation: tileIn 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
-@keyframes tileIn { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
-.splash-tile + .splash-word { margin-top: 16px; }
-@media (prefers-reduced-motion: reduce) { .splash-tile { animation: none; } }
+/* Splash: the top-bar sprout grows (stem, then leaves one by one), then sways gently */
+.sprout-mark { color: var(--accent); overflow: visible; filter: drop-shadow(0 10px 30px color-mix(in srgb, var(--accent) 30%, transparent)); }
+.sprout-mark .sm-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: smDraw 0.55s cubic-bezier(0.65, 0, 0.35, 1) both; }
+@keyframes smDraw { 0% { stroke-dashoffset: 1; opacity: 0; } 2% { opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 1; } }
+.sprout-mark .sm-stem { animation-duration: 1s; animation-delay: 0.2s; }
+.sprout-mark .sm-leaf { fill: currentColor; fill-opacity: 0; animation-name: smDraw, leafFill; animation-duration: 0.55s, 0.5s; animation-fill-mode: both, forwards; }
+.sprout-mark .sm-l1 { animation-delay: 0.85s, 1.25s; } .sprout-mark .sm-l2 { animation-delay: 1.1s, 1.5s; } .sprout-mark .sm-l3 { animation-delay: 1.35s, 1.75s; }
+@keyframes leafFill { to { fill-opacity: 0.22; } }
+.sprout-mark .sm-sway { transform-box: view-box; transform-origin: 9px 29.5px; animation: smSway 3.4s 2s ease-in-out infinite; }
+@keyframes smSway { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(3deg); } }
+.sprout-mark + .splash-word { margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .sprout-mark .sm-draw, .sprout-mark .sm-sway { animation: none; stroke-dashoffset: 0; opacity: 1; } .sprout-mark .sm-leaf { fill-opacity: 0.22; } }
