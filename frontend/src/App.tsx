@@ -9,6 +9,7 @@ import { CornerStat } from './components/CornerStat'
 import { Dock } from './components/Dock'
 import { IvyMark, type IvyMood } from './components/IvyMark'
 import { Menu } from './components/Menu'
+import { Lock } from './components/Icons'
 import { MusicPlayer } from './components/MusicPlayer'
 import { Panel } from './components/Panel'
 import { ResetNotice } from './components/ResetNotice'
@@ -282,6 +283,12 @@ export default function App() {
     setActiveNote(toNote(m)); setSubIdx(0); setFinished(new Set()); setPendingCards(null); setShowCards(null)
     setMode('focus'); setPage(null); setReading(true)
   }
+  // Choosing notes during focus: the same file carries on where the student was; another one starts at its first part.
+  const pickNote = (m: Material | null) => {
+    const next = m ? toNote(m) : note
+    if (next.id !== activeNote.id) { setActiveNote(next); setSubIdx(0); setFinished(new Set()); setPendingCards(null) }
+    setReading(true)
+  }
   const lectureMaterial = (m: Material) => { setDeckId(m.id); setSlide(0); setMode('lecture'); setPage(null) }
 
   const goMode = (m: Mode) => {
@@ -291,6 +298,11 @@ export default function App() {
     if (m !== 'focus' && mood === 'rest') setMood('welcome')
   }
   const openPage = (p: Page) => { setPage(p); setMenuOpen(false) }
+  // Settings stay locked for the whole focus interval, paused or not, so the look and timer can't become a distraction.
+  // They open again on a break, or after the interval is reset.
+  const settingsLocked = timer.phase === 'focus' && (timer.running || timer.progress > 0)
+  const hasFiles = library.some((m) => m.status === 'ready')
+  const [useSample, setUseSample] = useState(false)
   const closeMenuCb = useCallback(() => setMenuOpen(false), [])
 
   const topics = sampleTopics.map((t) => (t.name === note.topic ? { ...t, mastery, level } : t))
@@ -301,6 +313,7 @@ export default function App() {
   if (mode === 'ivy') hint = null
   else if (alert) hint = moodHints.alert!
   else if (mode === 'focus' && pendingCards !== null) hint = 'nice work. Your study cards will pop up when this focus interval ends.'
+  else if (mode === 'focus' && !hasFiles && !useSample && !reading && !timer.running && timer.progress === 0 && timer.completed === 0) hint = 'upload your notes first, so you can open them while you focus.'
   else if (mode === 'focus' && moodHints[mood]) hint = moodHints[mood]!
   else if (mode === 'focus') hint = reading ? 'mark the part as finished when you’re done, and I’ll check in.' : 'one sub-chapter at a time. I’ll hold your cards until the break.'
   else if (mode === 'lecture') hint = 'highlight anything that looks unfamiliar.'
@@ -341,11 +354,12 @@ export default function App() {
         <span className="brand display"><IvyMark mood={effMood} size={22} /> DearIvy</span>
         {menuOpen && <Menu page={page} onPick={openPage} onClose={closeMenuCb}
           notes={{ notes: `${notes.length + library.length} notes`, phone: 'Pair', reports: 'Weekly', account: user ? user.name.split(/\s+/)[0] : 'Log in' }}
+          locked={settingsLocked ? ['settings'] : []}
           onInstall={installer.canInstall ? () => { setMenuOpen(false); void installer.install() } : undefined} />}
       </div>
 
       {/* Zone 2: Ivy's motivation quote */}
-      <QuoteCard compact={!!page || gated || mode === 'lecture' || mode === 'ivy'} />
+      <QuoteCard compact={!!page || gated || mode === 'lecture' || mode === 'ivy' || (mode === 'focus' && reading)} />
 
       {/* Zone 3: the centre holds only the current task */}
       <main className={`centre ${page || gated ? 'has-panel' : ''}`}>
@@ -357,7 +371,14 @@ export default function App() {
             {page === 'reports' && <Reports extraRatings={ratings} />}
             {page === 'phone' && phoneChannel && <PhoneFocus channel={phoneChannel} paired={phonePaired}
               onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />}
-            {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
+            {page === 'settings' && (settingsLocked ? (
+              <div className="settings-locked" role="status">
+                <Lock size={34} />
+                <h3 className="display">Settings are locked while you focus</h3>
+                <p>Stay with your notes for now. Settings open again on your next break, or if you reset this focus interval.</p>
+                <div className="panel-actions" style={{ justifyContent: 'center' }}><button className="btn btn-accent" onClick={() => goMode('focus')}>Back to focus</button></div>
+              </div>
+            ) : <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />)}
             {page === 'account' && <Account user={user} setUser={setUser} onAlert={setAlert} spotifyNotice={spotifyNotice}
               onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }}
               spotifyUrl={prefs.spotifyUrl} onPlaySpotify={(spotifyUrl) => { spotifyFull.activate(); setPrefs({ spotifyUrl }) }} spotifyFull={spotifyFull}
@@ -372,7 +393,9 @@ export default function App() {
           </Panel>
         ) : mode === 'focus' ? (
           <FocusMode note={activeNote} clock={prefs.clock} timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
-            subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish} />
+            subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish}
+            sample={note} files={library} onPickNote={pickNote} onAllNotes={() => openPage('notes')}
+            useSample={useSample} onUseSample={() => setUseSample(true)} />
         ) : mode === 'lecture' ? (
           <LectureMode slide={slide} setSlide={setSlide} deck={deck} decks={decks} onDeck={(id) => { setDeckId(id); setSlide(id === 'sample' ? 1 : 0) }} />
         ) : mode === 'review' ? (

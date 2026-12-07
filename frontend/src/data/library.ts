@@ -3,7 +3,7 @@
 // kept in this browser's IndexedDB, one library per account (or one for guests). The original file is
 // not kept, only its text, its slides and, for pictures, a small copy of the picture.
 import { useSyncExternalStore } from 'react'
-import { extract, kindOf, type Block, type Extracted, type FileKind, type SlideText } from '../lib/extract'
+import { extract, kindOf, MAX_BYTES, type Block, type Extracted, type FileKind, type SlideText } from '../lib/extract'
 import type { Note, StudyCard } from './mock'
 import type { ReviewCard } from './sample'
 
@@ -258,4 +258,12 @@ export function dropCard(id: string, cardId: number) {
   if (!m) return
   const next = patch(id, { cards: m.cards.filter((c) => c.id !== cardId) })
   if (next) void persist(next)
+}
+
+/** Adds the files a student picked or dropped. Returns a warning for files that are too big, or null. */
+export function uploadFiles(files: FileList | File[]): string | null {
+  const xs = [...files]
+  const big = xs.filter((f) => f.size > MAX_BYTES)
+  xs.filter((f) => f.size <= MAX_BYTES).forEach((f) => void addMaterial({ name: f.name, size: f.size, mime: f.type, source: 'upload', load: f }))
+  return big.length ? `${big.map((f) => f.name).join(', ')} ${big.length > 1 ? 'are' : 'is'} over 40 MB. Try splitting ${big.length > 1 ? 'them' : 'it'} into smaller files.` : null
 }
