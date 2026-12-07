@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { AuthForms, Avatar, PhotoPicker } from '../components/AuthForms'
 import { IvyMark } from '../components/IvyMark'
-import { ageFrom, changePassword, deleteAccount, exportData, logOut, passwordProblem, updateUser, type User } from '../data/authApi'
+import { ageFrom, changePassword, deleteAccount, exportData, logOut, passwordProblem, saveProfile, updateUser, type User } from '../data/authApi'
 import { freshLink, myPlaylists, spotifyAvailability, startSpotifyLink, type SpotifyPlaylist } from '../lib/spotifyAuth'
 import type { SpotifyFull } from '../lib/spotifyPlayer'
 import { ClassroomBrowser, GoogleLogo } from '../components/ClassroomBrowser'
@@ -60,11 +60,14 @@ function Profile({ user, setUser }: { user: User; setUser: (u: User) => void }) 
   const [photo, setPhoto] = useState(user.photo)
   const [consent, setConsent] = useState(user.guardianConsent)
   const [err, setErr] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const open = () => { setName(user.name); setUsername(user.username); setBirthday(user.birthday); setPhoto(user.photo); setConsent(user.guardianConsent); setErr(null); setEditing(true) }
   const minor = /^\d{4}-\d{2}-\d{2}$/.test(birthday) && ageFrom(birthday) < 18
-  const save = (e: FormEvent) => {
+  const save = async (e: FormEvent) => {
     e.preventDefault()
-    try { setUser(updateUser(user.id, { name, username, birthday, photo, guardianConsent: consent })); setEditing(false) } catch (x) { setErr((x as Error).message) }
+    setErr(null)
+    setSaving(true)
+    try { setUser(await saveProfile({ name, username, birthday, photo, guardianConsent: consent })); setEditing(false) } catch (x) { setErr((x as Error).message) } finally { setSaving(false) }
   }
 
   if (editing) {
@@ -87,7 +90,7 @@ function Profile({ user, setUser }: { user: User; setUser: (u: User) => void }) 
         )}
         {err && <p className="form-error" role="alert">{err}</p>}
         <div className="panel-actions">
-          <button className="btn btn-accent sm">Save changes</button>
+          <button className="btn btn-accent sm" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
           <button type="button" className="btn btn-ghost sm" onClick={() => setEditing(false)}>Cancel</button>
         </div>
       </form>
