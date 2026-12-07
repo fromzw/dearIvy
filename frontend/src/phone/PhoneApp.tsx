@@ -5,6 +5,7 @@ import { IvyMark } from '../components/IvyMark'
 import { fmt } from '../components/TimerRing'
 import { decodePair, encodePair, type PairPayload } from './pairing'
 import { ResetNotice } from '../components/ResetNotice'
+import { sendLink } from './link'
 import { QrScanner } from './QrScanner'
 import { applyFont } from '../fonts'
 import { loadPrefs } from '../prefs'
@@ -63,41 +64,39 @@ function saveLeft(r: LeftRecord | null) {
  * closing the tab during a focus interval resets it. A phone often freezes the page while it is away, so the time
  * away is measured when the page comes back instead of relying on a timer firing in the background.
  */
-function usePhoneGuard(active: boolean, onLeave: () => void, onClose: () => void, onStay: () => void, graceMs = 2000) {
-  const leave = useRef(onLeave)
-  leave.current = onLeave
-  const close = useRef(onClose)
-  close.current = onClose
-  const stay = useRef(onStay)
-  stay.current = onStay
+function usePhoneGuard(active: boolean, h: { leave: () => void; away: (closing: boolean) => void; close: () => void; stay: () => void }, graceMs = 2000) {
+  const cb = useRef(h)
+  cb.current = h
 
   useEffect(() => {
     if (!active) return
     let leftAt: number | null = null
     let timer: number | undefined
-    const fire = () => { window.clearTimeout(timer); leftAt = null; leave.current() }
-    const away = () => {
+    const fire = () => { window.clearTimeout(timer); leftAt = null; cb.current.leave() }
+    const away = (closing = false) => {
       if (leftAt !== null) return
       leftAt = Date.now()
+      cb.current.away(closing)
       timer = window.setTimeout(fire, graceMs) // runs if the page stays awake, e.g. split screen or a pulled-down shade
     }
     const back = () => {
       if (leftAt === null) return
       if (Date.now() - leftAt >= graceMs) fire()
-      else { window.clearTimeout(timer); leftAt = null; stay.current() }
+      else { window.clearTimeout(timer); leftAt = null; cb.current.stay() }
     }
     const onVisibility = () => (document.hidden ? away() : back())
-    const onPageHide = () => { close.current(); away() } // the tab is closing, reloading or being put away
+    const onBlur = () => away()
+    const onPageHide = () => { cb.current.close(); away(true) } // the tab is closing, reloading or being put away
 
     document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('blur', away)
+    window.addEventListener('blur', onBlur)
     window.addEventListener('focus', back)
     window.addEventListener('pageshow', back)
     window.addEventListener('pagehide', onPageHide)
     return () => {
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('blur', away)
+      window.removeEventListener('blur', onBlur)
       window.removeEventListener('focus', back)
       window.removeEventListener('pageshow', back)
       window.removeEventListener('pagehide', onPageHide)
@@ -133,15 +132,24 @@ function PhoneTimer({ pair, onExit }: { pair: PairPayload; onExit: () => void })
   // Focus guard: leaving during a running focus interval throws away the unfinished part and stops the timer.
   const running = end !== null && remaining > 0
   const spent = () => (end === null ? 0 : length - Math.max(0, Math.ceil((end - Date.now()) / 1000)))
-  usePhoneGuard(pair.phase === 'focus' && running, () => {
-    setLost(spent())
-    setEnd(null)
-    saveLeft({ code, lost: spent() })
-    navigator.vibrate?.([60, 80, 60])
-  }, () => saveLeft({ code, lost: spent() }), () => saveLeft(null))
+  // Each step is also sent to the laptop, so its timer resets along with this one.
+  const ch = pair.channel
+  usePhoneGuard(pair.phase === 'focus' && running, {
+    leave: () => {
+      setLost(spent())
+      setEnd(null)
+      saveLeft({ code, lost: spent() })
+      sendLink(ch, 'reset')
+      navigator.vibrate?.([60, 80, 60])
+    },
+    away: (closing) => sendLink(ch, 'away', closing || document.hidden),
+    close: () => saveLeft({ code, lost: spent() }),
+    stay: () => { saveLeft(null); sendLink(ch, 'back') },
+  })
+  useEffect(() => { sendLink(ch, 'hello') }, [ch])
 
-  const restart = () => { saveLeft(null); setLost(null); setEnd(Date.now() + length * 1000) }
-  const endSession = () => { saveLeft(null); onExit() }
+  const restart = () => { saveLeft(null); setLost(null); setEnd(Date.now() + length * 1000); sendLink(ch, 'restart') }
+  const endSession = () => { saveLeft(null); sendLink(ch, 'end'); onExit() }
 
   const progress = 1 - remaining / length
   return (

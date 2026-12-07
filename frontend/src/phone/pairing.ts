@@ -1,11 +1,13 @@
 /**
  * Pairing without a server: the laptop's QR code carries the timer itself, so the phone can
- * count down on its own, offline. Format: DEARIVY1|<phase>|<end ms, or 0 if paused>|<seconds left>|<label>
+ * count down on its own. It also names the channel the phone uses to tell the laptop when the student leaves.
+ * Format: DEARIVY2|<phase>|<end ms, or 0 if paused>|<seconds left>|<channel>|<label>
+ * (older DEARIVY1 codes have no channel and are still read).
  */
-export type PairPayload = { phase: 'focus' | 'break'; end: number; seconds: number; label: string }
+export type PairPayload = { phase: 'focus' | 'break'; end: number; seconds: number; label: string; channel: string | null }
 
 export function encodePair(p: PairPayload) {
-  return ['DEARIVY1', p.phase, Math.round(p.end), Math.round(p.seconds), p.label.replace(/\|/g, ' ')].join('|')
+  return ['DEARIVY2', p.phase, Math.round(p.end), Math.round(p.seconds), p.channel ?? '', p.label.replace(/\|/g, ' ')].join('|')
 }
 
 /** Where phones open DearIvy. In a browser it is this site; the desktop app uses the published site. */
@@ -27,11 +29,13 @@ export function decodePair(text: string): PairPayload | null {
     try { const inner = new URL(text).searchParams.get('pair'); if (inner) text = inner } catch { return null }
   }
   const parts = text.split('|')
-  if (parts[0] !== 'DEARIVY1' || parts.length < 5) return null
+  const v2 = parts[0] === 'DEARIVY2'
+  if (!(v2 || parts[0] === 'DEARIVY1') || parts.length < (v2 ? 6 : 5)) return null
   const seconds = Number(parts[3])
   const end = Number(parts[2])
   if (!Number.isFinite(seconds) || seconds <= 0 || !Number.isFinite(end)) return null
-  return { phase: parts[1] === 'break' ? 'break' : 'focus', end, seconds, label: parts.slice(4).join(' ') }
+  const channel = v2 && /^dearivy-[0-9a-f]{16,64}$/.test(parts[4]) ? parts[4] : null
+  return { phase: parts[1] === 'break' ? 'break' : 'focus', end, seconds, channel, label: parts.slice(v2 ? 5 : 4).join(' ') }
 }
 
 /** Phones get the phone app: a coarse pointer and a short side under 500px. ?phone and ?desktop override. */

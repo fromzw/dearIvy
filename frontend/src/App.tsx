@@ -31,6 +31,7 @@ import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
+import { listenLink, newChannel } from './phone/link'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
 import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
@@ -115,6 +116,7 @@ export default function App() {
   const [pendingCards, setPendingCards] = useState<number | null>(null) // sub-chapter waiting for its pop-up
   const [showCards, setShowCards] = useState<number | null>(null)
   const [lost, setLost] = useState<number | null>(null)
+  const [lostOnPhone, setLostOnPhone] = useState(false)
   const [mood, setMood] = useState<IvyMood>('welcome')
   const [alert, setAlert] = useState(false)
   const [mastery, setMastery] = useState(topicState().mastery)
@@ -160,6 +162,36 @@ export default function App() {
     setMood('playful')
   }, [timer])
   useFocusGuard(guardActive, onLeave)
+
+  // Phone link: once the phone page has been opened, listen for the paired phone, so leaving the phone's
+  // focus screen resets this timer too. The phone already waited out its own grace period before 'reset';
+  // after 'away' the phone may be frozen, so the grace period is counted here.
+  const [phoneChannel, setPhoneChannel] = useState<string | null>(null)
+  const [phonePaired, setPhonePaired] = useState(false)
+  useEffect(() => { if (page === 'phone' && !phoneChannel) setPhoneChannel(newChannel()) }, [page, phoneChannel])
+  const phoneRef = useRef({ timer, onLeave, lost, lostOnPhone })
+  phoneRef.current = { timer, onLeave, lost, lostOnPhone }
+  useEffect(() => {
+    if (!phoneChannel) return
+    let away: number | undefined
+    const resetHere = () => {
+      window.clearTimeout(away)
+      const { timer: t, onLeave: leave } = phoneRef.current
+      if (t.running && t.phase === 'focus') { setLostOnPhone(true); leave() }
+    }
+    const stop = listenLink(phoneChannel, (e) => {
+      if (e === 'hello') setPhonePaired(true)
+      else if (e === 'away') { window.clearTimeout(away); away = window.setTimeout(resetHere, 2500) }
+      else if (e === 'back') window.clearTimeout(away)
+      else if (e === 'reset') resetHere()
+      else if (phoneRef.current.lost !== null && phoneRef.current.lostOnPhone) {
+        // The student answered the reset notice on the phone: do the same here.
+        setLost(null); setLostOnPhone(false); setMood('welcome')
+        if (e === 'restart') phoneRef.current.timer.start()
+      }
+    })
+    return () => { window.clearTimeout(away); stop() }
+  }, [phoneChannel])
   // Quiet mode: the computer's notification pop-ups stay muted while a focus interval runs.
   const quiet = useQuietMode(prefs.muteNotifs && timer.running && timer.phase === 'focus' && mode !== 'ambient')
 
@@ -237,7 +269,8 @@ export default function App() {
             {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={reviewQueue.length - reviewed} onReview={() => goMode('review')} />}
             {page === 'notes' && <NotesCards onOpenNote={() => { goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
-            {page === 'phone' && <PhoneFocus site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : 'Break'} />}
+            {page === 'phone' && phoneChannel && <PhoneFocus channel={phoneChannel} paired={phonePaired} setPaired={setPhonePaired}
+              onUnpair={() => { setPhonePaired(false); setPhoneChannel(newChannel()) }} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : 'Break'} />}
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account user={user} setUser={setUser} onAlert={setAlert} spotifyNotice={spotifyNotice}
               onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }}
@@ -292,8 +325,9 @@ export default function App() {
       {!splash && !user && !guest && <AuthScreen onDone={setUser} onGuest={lookAround} />}
       {splash && <Splash onDone={endSplash} />}
       {lost !== null && (
-        <ResetNotice lostSeconds={lost} onRestart={() => { setLost(null); setMood('welcome'); timer.start() }}
-          onEnd={() => { setLost(null); setMood('welcome') }} />
+        <ResetNotice lostSeconds={lost} where={lostOnPhone ? 'the focus screen on your phone' : 'DearIvy'}
+          onRestart={() => { setLost(null); setLostOnPhone(false); setMood('welcome'); timer.start() }}
+          onEnd={() => { setLost(null); setLostOnPhone(false); setMood('welcome') }} />
       )}
     </div>
   )
