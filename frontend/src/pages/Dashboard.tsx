@@ -8,9 +8,9 @@ function hm(min: number) {
   return h ? `${h} h ${min % 60} m` : `${min} m`
 }
 
-export function dashboardTitle(hour: number) {
+export function dashboardTitle(hour: number, name = student.name) {
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
-  return `${hello}, ${student.name}`
+  return `${hello}, ${name}`
 }
 
 /** Dashboard (Figure 4.6): today at a glance and every topic's mastery with its support level in words. */
