@@ -3,10 +3,11 @@ import { fmt, TimerRing } from '../components/TimerRing'
 import type { ClockStyle } from '../prefs'
 import { ReadingSheet } from '../components/ReadingSheet'
 import { Book, Pause, Play, Shield } from '../components/Icons'
-import { note } from '../data/mock'
+import type { Note } from '../data/mock'
 import type { usePomodoro } from '../hooks/usePomodoro'
 
 interface Props {
+  note: Note
   timer: ReturnType<typeof usePomodoro>
   longEvery: number
   guardOn: boolean
@@ -21,8 +22,8 @@ interface Props {
 }
 
 /** Focus mode (Figure 4.1 and 4.2): the Pomodoro ring, or the reading sheet with a small timer. */
-export function FocusMode({ timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, clock }: Props) {
-  const sub = note.subChapters[subIdx]
+export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, clock }: Props) {
+  const sub = note.subChapters[subIdx] ?? note.subChapters[0]
   // After a long break the dots start again; during the long break all four stay lit.
   const done = timer.phase === 'long' ? longEvery : timer.completed % longEvery
   const fitRef = useFitToParent(reading, clock)
