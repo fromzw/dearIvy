@@ -1,0 +1,201 @@
+"""Train the recall models on review logs and compare them on held-out users.
+
+    python -m recall.train --data <root> --users 100 --out results/
+
+<root> holds revlogs/user_id=<id>/data.parquet (the anki-revlogs-10k layout).
+Users are split into train / validation / test, so every score is on
+students the models have never seen, like a new DearIvy student.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from . import data, metrics
+from .models import BKT, FSRS6, HLR, SM2, Average, GRURecall
+
+
+def load(root, users, max_len):
+    out = {}
+    for u in users:
+        seqs = data.card_sequences(data.load_user(root, u), max_len)
+        if seqs:
+            out[u] = seqs
+    return out
+
+
+@torch.no_grad()
+def predict(model, seqs, device, batch_size=1024):
+    model.eval()
+    ys, ps = [], []
+    for b in data.batches(seqs, batch_size):
+        b = b.to(device)
+        p = model(b.t, b.r)
+        ys.append(b.y[b.mask].cpu().numpy())
+        ps.append(p[b.mask].cpu().numpy())
+    if not ys:
+        return np.zeros(0), np.zeros(0)
+    return np.concatenate(ys), np.concatenate(ps)
+
+
+def fit(model, train_seqs, val_seqs, device, epochs, lr, batch_size, log):
+    """Adam on binary cross-entropy; keeps the epoch with the best validation loss."""
+    model.to(device)
+    opt = torch.optim.Adam(model.parameters(), lr=lr)
+    best, best_state = float("inf"), copy.deepcopy(model.state_dict())
+    for epoch in range(epochs):
+        model.train()
+        for b in data.batches(train_seqs, batch_size, shuffle=True, seed=epoch):
+            b = b.to(device)
+            if not b.mask.any():
+                continue
+            p = model(b.t, b.r)
+            loss = torch.nn.functional.binary_cross_entropy(p[b.mask], b.y[b.mask])
+            opt.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
+            opt.step()
+            if hasattr(model, "clamp_"):
+                model.clamp_()
+        y, p = predict(model, val_seqs, device)
+        val = metrics.log_loss(y, p)
+        log(f"  {model.name} epoch {epoch + 1}/{epochs}: validation log loss {val:.4f}")
+        if val < best:
+            best, best_state = val, copy.deepcopy(model.state_dict())
+    model.load_state_dict(best_state)
+    return model
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True)
+    ap.add_argument("--users", type=int, default=100, help="how many users to use (first N by id)")
+    ap.add_argument("--out", default="results")
+    ap.add_argument("--epochs", type=int, default=8)
+    ap.add_argument("--hidden", type=int, default=32)
+    ap.add_argument("--max-len", type=int, default=data.MAX_LEN)
+    ap.add_argument("--batch-size", type=int, default=512)
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--skip", nargs="*", default=[], help="model names to skip, e.g. BKT")
+    args = ap.parse_args(argv)
+
+    torch.manual_seed(args.seed)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    log_file = open(out / "train.log", "w")
+
+    def log(msg):
+        print(msg, flush=True)
+        log_file.write(msg + "\n")
+
+    users = data.list_users(args.data)[: args.users]
+    rest, test_users = data.split_users(users, 0.2, args.seed)
+    train_users, val_users = data.split_users(rest, 0.125, args.seed + 1)
+    log(f"{len(train_users)} train, {len(val_users)} validation, {len(test_users)} test users on {device}")
+
+    t0 = time.time()
+    train = load(args.data, train_users, args.max_len)
+    val = load(args.data, val_users, args.max_len)
+    test = load(args.data, test_users, args.max_len)
+    flat = lambda d: [s for seqs in d.values() for s in seqs]
+    train_seqs, val_seqs = flat(train), flat(val)
+    log(f"loaded {len(train_seqs)} train cards in {time.time() - t0:.0f}s")
+
+    # (model, trained?, learning rate)
+    candidates = [
+        (Average(), True, 0.05),
+        (SM2(), False, 0),
+        (HLR(), True, 0.05),
+        (BKT(), False, 0),
+        (BKT(), True, 0.05),
+        (FSRS6(), False, 0),
+        (FSRS6(), True, 0.02),
+        (GRURecall(args.hidden, curve=False), True, 0.005),
+        (GRURecall(args.hidden, curve=True), True, 0.005),
+    ]
+    results, per_user, curves = {}, {}, {}
+    for model, trained, lr in candidates:
+        label = model.name + (" (fitted)" if trained and model.name in ("BKT", "FSRS-6") else "")
+        if model.name == "BKT" and not trained:
+            label = "BKT (report parameters)"
+        if model.name == "FSRS-6" and not trained:
+            label = "FSRS-6 (default weights)"
+        if model.name in args.skip or label in args.skip:
+            continue
+        log(f"{label}")
+        t1 = time.time()
+        model.to(device)
+        if trained:
+            fit(model, train_seqs, val_seqs, device, args.epochs, lr, args.batch_size, log)
+        ys, ps = [], []
+        per_user[label] = {}
+        for u, seqs in test.items():
+            y, p = predict(model, seqs, device)
+            if len(y):
+                per_user[label][u] = metrics.log_loss(y, p)
+                ys.append(y)
+                ps.append(p)
+        y, p = np.concatenate(ys), np.concatenate(ps)
+        results[label] = metrics.summary(y, p)
+        results[label]["seconds"] = round(time.time() - t1, 1)
+        curves[label] = metrics.calibration_curve(y, p)
+        log(f"  test: {json.dumps(results[label])}")
+        if isinstance(model, GRURecall) and model.curve:
+            torch.save(model.state_dict(), out / "gru_recall.pt")
+            log(f"  learned forgetting-curve decay d = {model.decay().item():.4f}")
+        if label == "FSRS-6 (fitted)":
+            (out / "fsrs6_fitted_weights.json").write_text(json.dumps([round(x, 4) for x in model.w.tolist()]))
+
+    ours = "GRU (ours)"
+    if ours in per_user:
+        for other in per_user:
+            if other == ours:
+                continue
+            common = [u for u in per_user[ours] if u in per_user[other]]
+            if common:
+                wins = sum(per_user[ours][u] < per_user[other][u] for u in common)
+                results[other]["gru_better_for_users"] = f"{wins}/{len(common)}"
+
+    (out / "metrics.json").write_text(json.dumps(results, indent=2))
+    write_table(results, out / "results.md", len(train_users), len(test_users))
+    plot_calibration(curves, out / "calibration.png")
+    log((out / "results.md").read_text())
+
+
+def write_table(results, path, n_train, n_test):
+    lines = [f"Test set: {n_test} unseen users ({n_train} used for training). Lower log loss and RMSE are better; higher AUC is better.", "",
+             "| Model | Log loss | RMSE (bins) | AUC | GRU better for |", "|---|---|---|---|---|"]
+    for name, m in sorted(results.items(), key=lambda kv: kv[1]["log_loss"]):
+        lines.append(f"| {name} | {m['log_loss']:.4f} | {m['rmse_bins']:.4f} | {m['auc']:.4f} | {m.get('gru_better_for_users', '')} |")
+    path.write_text("\n".join(lines) + "\n")
+
+
+def plot_calibration(curves, path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(6, 6))
+    ax.plot([0, 1], [0, 1], color="#999", linestyle="--", linewidth=1, label="perfect")
+    for name in ("SM-2", "BKT (report parameters)", "FSRS-6 (default weights)", "FSRS-6 (fitted)", "GRU (ours)"):
+        if name in curves:
+            pred, obs, _ = curves[name]
+            ax.plot(pred, obs, marker="o", markersize=3, linewidth=1.5, label=name)
+    ax.set_xlabel("Predicted recall")
+    ax.set_ylabel("Observed recall")
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.legend(frameon=False)
+    ax.set_title("Calibration on unseen users")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+
+
+if __name__ == "__main__":
+    main()
