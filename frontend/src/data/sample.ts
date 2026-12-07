@@ -106,14 +106,22 @@ export const week = {
 }
 
 export const focusSounds = [
-  { id: 'lofi', name: 'Lo-fi beats', kind: 'Music · instrumental', tint: ['#6f8f7a', '#2d3b33'] },
-  { id: 'piano', name: 'Soft piano', kind: 'Music · generative', tint: ['#9aa6c4', '#3a3f55'] },
-  { id: 'rain', name: 'Rain on the window', kind: 'Nature', tint: ['#7f98a8', '#2a3640'] },
-  { id: 'waves', name: 'Ocean waves', kind: 'Nature', tint: ['#6fa8c9', '#1f3a4c'] },
-  { id: 'fire', name: 'Fireplace', kind: 'Cosy', tint: ['#d9925a', '#4a2a1c'] },
-  { id: 'cafe', name: 'Café ambience', kind: 'Cosy', tint: ['#c4a27f', '#4a3a2c'] },
-  { id: 'brown', name: 'Brown noise', kind: 'Noise · deep', tint: ['#9a7f6a', '#3a2e26'] },
-  { id: 'white', name: 'White noise', kind: 'Noise · bright', tint: ['#b7bcc2', '#3c4046'] },
+  { id: 'lofi', name: 'Lo-fi study', kind: 'Lo-fi · 76 bpm', tint: ['#7fb59a', '#25382f'] },
+  { id: 'rnb', name: 'Late-night R&B', kind: 'R&B · 68 bpm', tint: ['#c78bd6', '#33224a'] },
+  { id: 'boombap', name: 'Boom-bap focus', kind: 'Rap beat · 88 bpm', tint: ['#e0a96d', '#3d2a1c'] },
+  { id: 'office', name: 'Corner office', kind: 'Bluesy hip-hop · 104 bpm', tint: ['#7fa7d9', '#1f2d47'] },
+  { id: 'trap', name: 'Chill trap', kind: 'Trap · 140 bpm', tint: ['#ef8fa6', '#3e1d2c'] },
+  { id: 'jazzhop', name: 'Jazz-hop café', kind: 'Jazz-hop · 84 bpm', tint: ['#d8c37a', '#3a3320'] },
+  { id: 'piano', name: 'Soft piano', kind: 'Piano · calm', tint: ['#a7b3d4', '#2f3450'] },
+  { id: 'deep', name: 'Deep focus', kind: 'Ambient pads · 60 bpm', tint: ['#7fd0c4', '#183a38'] },
+  { id: 'neosoul', name: 'Neo-soul keys', kind: 'Neo-soul · 82 bpm', tint: ['#d6a07f', '#3a2618'] },
+  { id: 'gfunk', name: 'West-coast cruise', kind: 'G-funk rap beat · 92 bpm', tint: ['#f2c46b', '#3b2a12'] },
+  { id: 'citypop', name: 'City pop evening', kind: 'City pop · 104 bpm', tint: ['#f59ad8', '#3a1d38'] },
+  { id: 'synthwave', name: 'Night drive', kind: 'Synthwave · 96 bpm', tint: ['#b08cff', '#1d1a44'] },
+  { id: 'chillwave', name: 'Hazy chillwave', kind: 'Chillwave · 84 bpm', tint: ['#8fd0ff', '#1b2f45'] },
+  { id: 'bossa', name: 'Bossa study', kind: 'Bossa nova · 120 bpm', tint: ['#b5d98a', '#23361a'] },
+  { id: 'guitar', name: 'Acoustic morning', kind: 'Fingerpicked guitar · calm', tint: ['#e8c9a0', '#3a2d1f'] },
+  { id: 'strings', name: 'Quiet strings', kind: 'Strings and piano · 60 bpm', tint: ['#c7d3e8', '#262d3d'] },
 ] as const
 
 export const ivyQuotes = [
@@ -122,4 +130,17 @@ export const ivyQuotes = [
   'One focused session today is a stronger root tomorrow.',
   'You do not have to know it yet. You only have to keep going.',
   'Rest is part of growing, too.',
+  'Progress hides in the pages you almost skipped.',
+  'Start messy. Clarity grows while you work.',
+  'Twenty-five minutes is small enough to begin and big enough to matter.',
+  'Every card you get wrong is one you will remember better.',
+  'Be the student your future self thanks.',
+  'Confusion is just understanding that hasn’t finished loading.',
+  'Your pace is still progress.',
+  'Show up for the next ten minutes. That is the whole plan.',
+  'Hard topics bend for people who keep returning to them.',
+  'Today’s effort is tomorrow’s easy question.',
+  'You have finished hard things before. This is one more.',
+  'Climb one leaf at a time.',
+  'Focus is a muscle. Every session makes it stronger.',
 ]
