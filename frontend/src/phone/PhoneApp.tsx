@@ -185,6 +185,8 @@ function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: 
       const end = s.running && s.endsAt ? s.endsAt - offset : Date.now() + s.leftMs
       setView({ phase: s.phase, running: s.running && s.leftMs > 0, end, left: s.leftMs / 1000, total: s.total, label: s.label })
       if (s.running) { setLost(null); saveLeft(null) }
+      else if (s.reset != null) setLost(s.reset) // the laptop reset focus because this phone was away
+      else { setLost(null); saveLeft(null) } // the notice was answered on the laptop
     }
     const stop = listenLink(ch, {
       state: apply,
@@ -224,10 +226,27 @@ function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: 
       sendLink(ch, 'reset')
       navigator.vibrate?.([60, 80, 60])
     },
-    away: (closing) => sendLink(ch, 'away', closing || document.hidden),
+    away: () => {},
     close: () => saveLeft({ code, lost: spent() }),
-    stay: () => { saveLeft(null); sendLink(ch, 'back') },
+    stay: () => saveLeft(null),
   })
+
+  // Tell the laptop whenever this page is hidden or shown, in focus and in breaks alike, so it can't count focus
+  // while the timer isn't on screen. A beacon is used on the way out, since the page may be frozen right after.
+  useEffect(() => {
+    if (!ch) return
+    const onVisibility = () => sendLink(ch, document.hidden ? 'away' : 'back', document.hidden)
+    const onPageHide = () => sendLink(ch, 'away', true)
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) sendLink(ch, 'back') }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('pageshow', onPageShow)
+    }
+  }, [ch])
 
   // Break: 30 s before focus, chime, buzz and show a note (and a notification if the phone is in another app).
   const [warned, setWarned] = useState<number | null>(null) // the end time of the break already warned about

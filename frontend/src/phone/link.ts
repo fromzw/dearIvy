@@ -20,7 +20,10 @@ const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'reset', 'restart', 'end',
 
 export type LinkPhase = 'focus' | 'short' | 'long'
 /** The laptop's timer. endsAt is on the laptop's clock; leftMs is the time left when the message was sent. */
-export interface LinkState { phase: LinkPhase; running: boolean; leftMs: number; endsAt: number | null; total: number; label: string }
+export interface LinkState {
+  phase: LinkPhase; running: boolean; leftMs: number; endsAt: number | null; total: number; label: string
+  reset?: number | null // seconds lost, while the laptop shows a reset caused by the phone
+}
 
 const RELAY = 'https://ntfy.sh/'
 

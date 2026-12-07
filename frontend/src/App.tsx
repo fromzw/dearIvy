@@ -164,34 +164,38 @@ export default function App() {
   useFocusGuard(guardActive, onLeave)
 
   // Phone link: once the phone page has been opened, the laptop listens for the paired phone and sends it the
-  // timer's state, so the phone shows the same countdown. Leaving the phone's focus screen resets this timer too.
-  // The phone waits out its own grace period before 'reset'; after 'away' it may be frozen, so it is counted here.
+  // timer's state, so the phone shows the same countdown. The phone also says whenever its timer page is hidden
+  // ('away') or shown again ('back'). Focus can't run while the phone is away: after a 2.5 s grace period the
+  // interval resets, whether focus was already running, was restarted here, or began after a break.
   const [phoneChannel, setPhoneChannel] = useState<string | null>(null)
   const [phonePaired, setPhonePaired] = useState(false)
+  const [phoneAway, setPhoneAway] = useState(false)
   useEffect(() => { if (page === 'phone' && !phoneChannel) setPhoneChannel(newChannel()) }, [page, phoneChannel])
   const phoneLabel = timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : timer.phase === 'long' ? 'Long break' : 'Break'
   const phoneState = (): LinkState => ({
     phase: timer.phase, running: timer.running, total: timer.total, label: phoneLabel,
     leftMs: timer.running && timer.endsAt ? Math.max(0, timer.endsAt - Date.now()) : timer.remaining * 1000,
     endsAt: timer.running ? timer.endsAt : null,
+    reset: lostOnPhone ? lost : null,
   })
   const phoneRef = useRef({ timer, onLeave, lost, lostOnPhone, phoneState })
   phoneRef.current = { timer, onLeave, lost, lostOnPhone, phoneState }
+  const resetForPhone = useCallback(() => {
+    const { timer: t, onLeave: leave } = phoneRef.current
+    if (t.running && t.phase === 'focus') { setLostOnPhone(true); leave() }
+  }, [])
+  const unpairPhone = useCallback(() => {
+    setPhonePaired(false); setPhoneAway(false); setPhoneChannel(newChannel())
+  }, [])
   useEffect(() => {
     if (!phoneChannel) return
-    let away: number | undefined
-    const resetHere = () => {
-      window.clearTimeout(away)
-      const { timer: t, onLeave: leave } = phoneRef.current
-      if (t.running && t.phase === 'focus') { setLostOnPhone(true); leave() }
-    }
     const stop = listenLink(phoneChannel, { ping: (t) => sendPong(phoneChannel, t), event: (e) => {
       const r = phoneRef.current
-      if (e === 'hello') { setPhonePaired(true); sendState(phoneChannel, r.phoneState()) }
-      else if (e === 'unpair') setPhonePaired(false)
-      else if (e === 'away') { window.clearTimeout(away); away = window.setTimeout(resetHere, 2500) }
-      else if (e === 'back') window.clearTimeout(away)
-      else if (e === 'reset') resetHere()
+      if (e === 'hello') { setPhonePaired(true); setPhoneAway(false); sendState(phoneChannel, r.phoneState()) }
+      else if (e === 'unpair') { setPhonePaired(false); setPhoneAway(false) }
+      else if (e === 'away') setPhoneAway(true)
+      else if (e === 'back') setPhoneAway(false)
+      else if (e === 'reset') resetForPhone()
       else {
         // Restart or End on the phone: answer the reset notice here the same way.
         if (r.lost !== null && r.lostOnPhone) { setLost(null); setLostOnPhone(false); setMood('welcome') }
@@ -199,13 +203,19 @@ export default function App() {
         if (e === 'end' && r.timer.running) r.timer.pause()
       }
     } })
-    return () => { window.clearTimeout(away); stop() }
-  }, [phoneChannel])
+    return stop
+  }, [phoneChannel, resetForPhone])
+  const focusRunning = timer.running && timer.phase === 'focus'
+  useEffect(() => {
+    if (!phonePaired || !phoneAway || !focusRunning) return
+    const t = window.setTimeout(resetForPhone, 2500)
+    return () => window.clearTimeout(t)
+  }, [phonePaired, phoneAway, focusRunning, resetForPhone])
   // Send the phone every start, pause, reset and change of phase.
   const pausedLeft = timer.running ? null : timer.remaining
   useEffect(() => {
     if (phoneChannel && phonePaired) sendState(phoneChannel, phoneRef.current.phoneState())
-  }, [phoneChannel, phonePaired, timer.phase, timer.running, timer.endsAt, pausedLeft])
+  }, [phoneChannel, phonePaired, timer.phase, timer.running, timer.endsAt, pausedLeft, lost, lostOnPhone])
   // With a phone paired the cycle runs by itself, so the break and the next focus start without a click.
   const lastPhase = useRef(timer.phase)
   useEffect(() => {
@@ -292,7 +302,7 @@ export default function App() {
             {page === 'notes' && <NotesCards onOpenNote={() => { goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
             {page === 'phone' && phoneChannel && <PhoneFocus channel={phoneChannel} paired={phonePaired} setPaired={setPhonePaired}
-              onUnpair={() => { setPhonePaired(false); setPhoneChannel(newChannel()) }} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />}
+              onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />}
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account user={user} setUser={setUser} onAlert={setAlert} spotifyNotice={spotifyNotice}
               onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }}
@@ -348,6 +358,8 @@ export default function App() {
       {splash && <Splash onDone={endSplash} />}
       {lost !== null && (
         <ResetNotice lostSeconds={lost} where={lostOnPhone ? 'the focus screen on your phone' : 'DearIvy'}
+          blocked={phonePaired && phoneAway ? 'Open the DearIvy timer on your phone again to restart. Focus only counts while it’s on screen.' : undefined}
+          onUnpair={() => { unpairPhone(); setLost(null); setLostOnPhone(false); setMood('welcome') }}
           onRestart={() => { setLost(null); setLostOnPhone(false); setMood('welcome'); timer.start() }}
           onEnd={() => { setLost(null); setLostOnPhone(false); setMood('welcome') }} />
       )}
