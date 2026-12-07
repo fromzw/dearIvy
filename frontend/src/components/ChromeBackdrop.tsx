@@ -41,7 +41,7 @@ export function BackdropOverlay({ kind }: { kind: Overlay }) {
   if (kind === 'Pulse') return <MusicPulse />
   const n = kind === 'Waves' ? 3 : 28
   return (
-    <div className={`overlay ov-${kind.toLowerCase()}`} aria-hidden="true">
+    <div className={`bg-overlay ov-${kind.toLowerCase()}`} aria-hidden="true">
       {Array.from({ length: n }, (_, i) => {
         const r = (k: number) => { const x = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x) }
         const style = kind === 'Waves' ? { ['--i' as string]: i } : {
@@ -88,7 +88,7 @@ function MusicPulse() {
     return () => cancelAnimationFrame(raf)
   }, [])
   return (
-    <div className="overlay ov-pulse" ref={root} aria-hidden="true">
+    <div className="bg-overlay ov-pulse" ref={root} aria-hidden="true">
       <span className="pulse-glow" />
       <div className="pulse-bars">{Array.from({ length: BARS }, (_, i) => <i key={i} className="pulse-bar" />)}</div>
     </div>

@@ -41,7 +41,7 @@ function SpotifyRow({ url, set }: { url: string | null; set: (v: string | null) 
       <div>
         <span>Spotify</span>
         <small>{url ? 'Connected · choose Spotify in the music player. Works with free accounts.'
-          : 'Paste a playlist, album or song link from Spotify. Works with free accounts: sign in to Spotify in this browser for full songs, otherwise it plays 30-second previews.'}</small>
+          : 'Paste a playlist, album or song link from Spotify. Works with free accounts: sign in to Spotify in this browser for full songs, otherwise it plays 30-second previews. Or connect your Spotify account under Account to pick from your playlists.'}</small>
         {bad && <small className="form-error">That doesn’t look like a Spotify link. In Spotify, choose Share › Copy link.</small>}
       </div>
       {url ? <button className="btn btn-ghost sm" onClick={() => { set(null); setDraft('') }}>Disconnect</button> : (

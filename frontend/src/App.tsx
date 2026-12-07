@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AmbientScene } from './components/AmbientScene'
+import { AuthScreen } from './components/AuthScreen'
+import { currentUser, updateUser, type User } from './data/authApi'
+import { finishSpotifyLink, isSpotifyReturn } from './lib/spotifyAuth'
 import { BackdropOverlay, ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
 import { Splash } from './components/Splash'
 import { CornerStat } from './components/CornerStat'
@@ -35,8 +38,13 @@ import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type P
 const params = new URLSearchParams(location.search)
 const fast = params.has('fast')
 const startMode = (params.get('mode') as Mode | null) ?? 'focus'
-const startPage = params.get('page') as Page | null
-const noSplash = params.has('nosplash')
+// Coming back from Spotify's consent page lands on Account, without the splash.
+const spotifyReturn = isSpotifyReturn()
+const startPage = spotifyReturn ? 'account' : params.get('page') as Page | null
+const noSplash = params.has('nosplash') || spotifyReturn
+// Demo shortcuts skip the welcome screen so screenshots open straight on the screen asked for.
+const demoLink = ['page', 'mode', 'nosplash', 'fast'].some((k) => params.has(k))
+const GUEST = 'dearivy.guest'
 
 const moodHints: Partial<Record<IvyMood, string>> = {
   playful: 'back again? Let’s give it another go.',
@@ -82,6 +90,20 @@ export default function App() {
   const [mode, setMode] = useState<Mode>(startMode)
   const [menuOpen, setMenuOpen] = useState(false)
   const [page, setPage] = useState<Page | null>(startPage)
+  const [user, setUserState] = useState<User | null>(currentUser)
+  const [guest, setGuest] = useState(() => demoLink || localStorage.getItem(GUEST) === '1')
+  const [spotifyNotice, setSpotifyNotice] = useState<string | null>(null)
+  const setUser = useCallback((u: User | null) => {
+    setUserState(u)
+    if (u) { setGuest(false); localStorage.removeItem(GUEST) } else setPage(null) // logging out goes back to the welcome screen
+  }, [])
+  const lookAround = () => { setGuest(true); localStorage.setItem(GUEST, '1') }
+  useEffect(() => {
+    if (!spotifyReturn) return
+    finishSpotifyLink()
+      .then(({ userId, link }) => { const u = updateUser(userId, { spotify: link }); if (currentUser()?.id === u.id) setUserState(u) })
+      .catch((e: Error) => setSpotifyNotice(e.message))
+  }, [])
   const [reading, setReading] = useState(false)
   const [subIdx, setSubIdx] = useState(0)
   const [finished, setFinished] = useState<Set<number>>(new Set())
@@ -196,7 +218,7 @@ export default function App() {
         </button>
         <span className="brand display"><IvyMark mood={effMood} size={22} /> DearIvy</span>
         {menuOpen && <Menu page={page} onPick={openPage} onClose={closeMenuCb}
-          notes={{ notes: `${notes.length} notes`, phone: 'Pair', reports: 'Weekly' }}
+          notes={{ notes: `${notes.length} notes`, phone: 'Pair', reports: 'Weekly', account: user ? user.name.split(/\s+/)[0] : 'Log in' }}
           onInstall={installer.canInstall ? () => { setMenuOpen(false); void installer.install() } : undefined} />}
       </div>
 
@@ -206,13 +228,16 @@ export default function App() {
       {/* Zone 3: the centre holds only the current task */}
       <main className={`centre ${page ? 'has-panel' : ''}`}>
         {page ? (
-          <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours()) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
+          <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours(), user?.name) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
             {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={reviewQueue.length - reviewed} onReview={() => goMode('review')} />}
             {page === 'notes' && <NotesCards onOpenNote={() => { goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
             {page === 'phone' && <PhoneFocus site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : 'Break'} />}
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
-            {page === 'account' && <Account onAlert={setAlert} onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }} />}
+            {page === 'account' && <Account user={user} setUser={setUser} onAlert={setAlert} spotifyNotice={spotifyNotice}
+              onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }}
+              spotifyUrl={prefs.spotifyUrl} onPlaySpotify={(spotifyUrl) => setPrefs({ spotifyUrl })}
+              exportExtra={() => ({ settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, cardRatings: ratings, focusMinutesThisVisit: focusedMin })} />}
           </Panel>
         ) : mode === 'focus' ? (
           <FocusMode clock={prefs.clock} timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
@@ -259,6 +284,7 @@ export default function App() {
           }}
           onDone={() => setShowCards(null)} />
       )}
+      {!splash && !user && !guest && <AuthScreen onDone={setUser} onGuest={lookAround} />}
       {splash && <Splash onDone={endSplash} />}
       {lost !== null && (
         <ResetNotice lostSeconds={lost} onRestart={() => { setLost(null); setMood('welcome'); timer.start() }}
