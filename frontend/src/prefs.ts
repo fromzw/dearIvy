@@ -37,17 +37,16 @@ export const clockStyles = ['Ring', 'Digital', 'Flip', 'Analog', 'Dots', 'Minima
 export type ClockStyle = (typeof clockStyles)[number]
 export type Background = (typeof backgrounds)[number]
 
-export const scenes = ['Rain', 'Starry night', 'Fireflies', 'Snow', 'Plain'] as const
-export type Scene = (typeof scenes)[number]
-
 export type CardTiming = 'after' | 'now' | 'session'
-export type Mode = 'focus' | 'lecture' | 'review' | 'ambient'
+export type Mode = 'focus' | 'lecture' | 'review' | 'ivy'
+// The modes a student can give their look to. Modes left out use a plain dark background (Lecture stays light).
+export const modeNames: [Mode, string][] = [['focus', 'Focus'], ['lecture', 'Lecture'], ['review', 'Review'], ['ivy', 'Ivy']]
 export type Page = 'dashboard' | 'notes' | 'reports' | 'phone' | 'settings' | 'account'
 
 export interface Prefs {
   theme: Theme
   bg: Background
-  scene: Scene
+  styleModes: Mode[] // which modes show the background and appearance settings below
   focusMin: number
   cardTiming: CardTiming
   reduceTransparency: boolean
@@ -73,7 +72,7 @@ export interface Prefs {
 }
 
 export const defaultPrefs: Prefs = {
-  theme: 'Ivy', bg: 'Chrome', scene: 'Rain', focusMin: 25, cardTiming: 'after',
+  theme: 'Ivy', bg: 'Chrome', styleModes: ['focus', 'review', 'ivy'], focusMin: 25, cardTiming: 'after',
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
   motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', clock: 'Ring', accentShift: false,
@@ -87,6 +86,8 @@ export function loadPrefs(): Prefs {
     const raw = localStorage.getItem(KEY)
     if (!raw) return defaultPrefs
     const p = { ...defaultPrefs, ...JSON.parse(raw) } as Prefs
+    delete (p as Partial<Prefs> & { scene?: string }).scene // the old Ambient scenes are gone; Ivy mode uses the look below
+    p.styleModes = Array.isArray(p.styleModes) ? p.styleModes.filter((m) => modeNames.some(([k]) => k === m)) : defaultPrefs.styleModes
     if (!(p.theme in themes)) p.theme = defaultPrefs.theme
     if (!(p.font in fontPairs)) p.font = defaultPrefs.font
     if (!motions.includes(p.motion)) p.motion = defaultPrefs.motion

@@ -3,7 +3,7 @@
 An AI-driven study companion for active learning: Pomodoro focus sessions, study cards that pop up after each sub-chapter, and FSRS + BKT adaptive review.
 Final year project, Adaptive Learning & Knowledge Tracing Module.
 
-- `frontend/`: React + TypeScript (Vite). The full IvyDesk client from Chapter 4.2 on sample data: Focus, Lecture, Review and Ambient modes, the fixed corner zones (menu, quote, music, dock, progress ring, Ivy hint), and the menu pages (Dashboard, Notes & cards, weekly report, Phone focus mode, Settings, Account). All data comes from `frontend/src/data/` until the FastAPI endpoints exist; Ivy's chat replies are canned in `chatApi.ts` until the chat module is connected.
+- `frontend/`: React + TypeScript (Vite). The full IvyDesk client from Chapter 4.2 on sample data: Focus, Lecture, Review and Ivy modes, the fixed corner zones (menu, quote, music, dock, progress ring, Ivy hint), and the menu pages (Dashboard, Notes & cards, weekly report, Phone focus mode, Settings, Account). All data comes from `frontend/src/data/` until the FastAPI endpoints exist; Ivy's chat replies are worked out on the device in `chatApi.ts` (simple rules plus a keyword search over the sample notes, slides and cards, with the source shown) until the chat module is connected.
 - `backend/`: Python. Adaptive engines (FSRS, BKT, support levels, review queue). FastAPI and PostgreSQL arrive in Sprint 1.
 
 ## Run
@@ -24,7 +24,7 @@ DearIvy installs as an app (Chrome, Edge or Android: the menu shows **Install De
 
 With Spotify Premium, picked playlists play full songs inside DearIvy (Web Playback SDK): the tab shows up in Spotify as a device called DearIvy, and the music bar plays, pauses, skips and pauses for breaks. Free accounts, and the desktop app, use Spotify's embed player instead. While a Spotify song plays in DearIvy, the Pulse background moves at that song's tempo. Spotify's audio can't be measured, so `src/lib/tempo.ts` looks the song up by name and artist in Deezer's public catalogue; if it has no BPM, DearIvy measures the tempo from Deezer's 30-second preview (onset detection and autocorrelation); if neither is available, it estimates from the artist's genres. The tempo matches the song, but the beat can drift slightly out of line. Pasting a playlist link in Settings still works without any of this.
 
-URL shortcuts for demos and screenshots: `?mode=lecture|review|ambient`, `?page=dashboard|notes|reports|phone|settings|account`, `?fast`, `?nosplash`. Any of them also skips the welcome screen.
+URL shortcuts for demos and screenshots: `?mode=lecture|review|ivy`, `?page=dashboard|notes|reports|phone|settings|account`, `?fast`, `?nosplash`. Any of them also skips the welcome screen.
 
 ```bash
 cd backend && pip install -r requirements.txt && python -m pytest -q
