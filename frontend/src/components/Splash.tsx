@@ -18,7 +18,7 @@ export function Splash({ onDone }: { onDone: () => void }) {
     <div className="splash" onClick={onDone} role="presentation">
       <div className="splash-glow" />
       <div className="splash-mark">
-        <SproutMark size={170} />
+        <SproutMark />
         <h1 className="display splash-word">DearIvy</h1>
         <p className="splash-tag">Your mind, in full bloom.</p>
       </div>
