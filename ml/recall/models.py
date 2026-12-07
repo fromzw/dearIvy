@@ -98,7 +98,7 @@ class BKT(nn.Module):
         self.raw = nn.Parameter(torch.tensor([logit(p_l0), logit(p_t), logit(p_g), logit(p_s)]))
 
     def forward(self, t, r):
-        l0, pt, g, s = torch.sigmoid(self.raw)
+        l0, pt, g, s = torch.sigmoid(self.raw).clamp(1e-4, 1 - 1e-4)
         B, T = t.shape
         L = l0.expand(B).clone()
         outs = [torch.full((B,), 0.5, device=t.device)]
@@ -106,10 +106,10 @@ class BKT(nn.Module):
             if i > 0:
                 outs.append(L * (1 - s) + (1 - L) * g)
             correct = r[:, i] > 1
-            post_c = L * (1 - s) / (L * (1 - s) + (1 - L) * g)
-            post_w = L * s / (L * s + (1 - L) * (1 - g))
+            post_c = L * (1 - s) / (L * (1 - s) + (1 - L) * g + 1e-8)
+            post_w = L * s / (L * s + (1 - L) * (1 - g) + 1e-8)
             post = torch.where(correct, post_c, post_w)
-            new_L = post + (1 - post) * pt
+            new_L = (post + (1 - post) * pt).clamp(0, 1)
             L = torch.where(r[:, i] > 0, new_L, L)
         return _clip(torch.stack(outs, dim=1))
 
