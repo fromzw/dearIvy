@@ -1347,3 +1347,4 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .settings-locked > svg { color: var(--accent); }
 .settings-locked h3 { margin: 10px 0 6px; }
 .settings-locked p { color: var(--ink-soft); line-height: 1.55; margin: 0 auto; max-width: 420px; }
+.classes-toggle { padding: 10px 0; }
