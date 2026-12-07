@@ -1,0 +1,46 @@
+"""Tunable parameters (NFR9). Change these in Sprint 6 without touching the engines."""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class BKTParams:
+    """Table 4.14: initial BKT parameters."""
+    p_l0: float = 0.30  # prior knowledge
+    p_t: float = 0.15   # learn rate
+    p_g: float = 0.20   # guess
+    p_s: float = 0.10   # slip
+    floor: float = 0.001  # NFR6: clamp so one rating can always move mastery
+    ceil: float = 0.999
+
+
+@dataclass(frozen=True)
+class SupportParams:
+    """Tables 3.8 and 4.15."""
+    struggling_below: float = 0.40
+    mastered_at: float = 0.95
+    again_window: int = 3        # look at the last 3 ratings of the topic
+    again_trigger: int = 2       # ... Again on at least 2 of them => Struggling
+    min_tier: int = 1
+    max_tier: int = 5
+    tier_cooldown: int = 3       # tier changes at most once every 3 ratings
+
+
+@dataclass(frozen=True)
+class FSRSParams:
+    """Section 4.8.3. Weights default to the fsrs library's FSRS-6 defaults."""
+    desired_retention: float = 0.9
+    maximum_interval_days: int = 36500
+    enable_fuzzing: bool = True
+
+
+@dataclass(frozen=True)
+class QueueParams:
+    """Section 4.8.6."""
+    struggling_bonus: float = 0.2
+    daily_target: int = 50
+
+
+BKT = BKTParams()
+SUPPORT = SupportParams()
+FSRS = FSRSParams()
+QUEUE = QueueParams()
