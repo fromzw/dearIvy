@@ -33,6 +33,8 @@ export const overlays = ['None', 'Bokeh', 'Sparkle', 'Waves'] as const
 export type Overlay = (typeof overlays)[number]
 export const ringStyles = ['Gradient', 'Solid', 'Thin', 'Bold'] as const
 export type RingStyle = (typeof ringStyles)[number]
+export const clockStyles = ['Ring', 'Digital', 'Flip', 'Analog', 'Dots', 'Minimal'] as const
+export type ClockStyle = (typeof clockStyles)[number]
 export type Background = (typeof backgrounds)[number]
 
 export const scenes = ['Rain', 'Starry night', 'Fireflies', 'Snow', 'Plain'] as const
@@ -65,6 +67,7 @@ export interface Prefs {
   glow: Glow
   overlay: Overlay
   ring: RingStyle
+  clock: ClockStyle
   accentShift: boolean // let the accent colour slowly cycle through neighbouring hues
 }
 
@@ -72,7 +75,7 @@ export const defaultPrefs: Prefs = {
   theme: 'Ivy', bg: 'Chrome', scene: 'Rain', focusMin: 25, cardTiming: 'after',
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
-  motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', accentShift: false,
+  motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', clock: 'Ring', accentShift: false,
 }
 
 const KEY = 'dearivy.prefs.v1'
@@ -91,6 +94,7 @@ export function loadPrefs(): Prefs {
     if (!glows.includes(p.glow)) p.glow = defaultPrefs.glow
     if (!overlays.includes(p.overlay)) p.overlay = defaultPrefs.overlay
     if (!ringStyles.includes(p.ring)) p.ring = defaultPrefs.ring
+    if (!clockStyles.includes(p.clock)) p.clock = defaultPrefs.clock
     if (p.reduceTransparency) { p.glass = 'Solid'; p.reduceTransparency = false }
     if (!backgrounds.includes(p.bg) || (p.bg === 'Custom' && !p.customBg)) p.bg = defaultPrefs.bg
     return p

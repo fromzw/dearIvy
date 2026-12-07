@@ -4,7 +4,7 @@ import { shrinkImage } from '../lib/image'
 import { fontPairs, type FontPair } from '../fonts'
 import { isMac, type QuietState } from '../hooks/useQuietMode'
 import { phoneSite } from '../phone/pairing'
-import { animatedBgs, backgrounds, cornerStyles, glassStyles, glows, motions, overlays, ringStyles, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
+import { animatedBgs, backgrounds, clockStyles, cornerStyles, glassStyles, glows, motions, overlays, ringStyles, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
 
 const bgHint = (b: Background) => (b === 'Chrome' ? 'default · animated' : animatedBgs.includes(b) ? 'animated' : '')
 const opts = <T extends string>(xs: readonly T[]): [T, string][] => xs.map((x) => [x, x])
@@ -89,6 +89,15 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         <input type="checkbox" checked={prefs.accentShift} onChange={(e) => set({ accentShift: e.target.checked })} />
         <span>Colour drift</span><small>the theme colour slowly shifts through neighbouring hues</small>
       </label>
+      <p className="section-label appearance-head">Clock</p>
+      <div className="clock-picks" role="radiogroup" aria-label="Clock style">
+        {clockStyles.map((c) => (
+          <button key={c} role="radio" aria-checked={prefs.clock === c} className={`clock-pick cp-${c.toLowerCase()} ${prefs.clock === c ? 'on' : ''}`} onClick={() => set({ clock: c })}>
+            <span className="cp-art" aria-hidden="true"><i /><b>25:00</b></span>
+            <span>{c}</span>
+          </button>
+        ))}
+      </div>
       <p className="section-label appearance-head">Appearance</p>
       <div className="seg-row appearance">
         <Segmented label="Motion" value={prefs.motion} set={(v) => set({ motion: v })} options={opts(motions)} />
@@ -96,7 +105,7 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         <Segmented label="Corners" value={prefs.corners} set={(v) => set({ corners: v })} options={opts(cornerStyles)} />
         <Segmented label="Glow" value={prefs.glow} set={(v) => set({ glow: v })} options={opts(glows)} />
         <Segmented label="Floating light" value={prefs.overlay} set={(v) => set({ overlay: v })} options={opts(overlays)} />
-        <Segmented label="Timer ring" value={prefs.ring} set={(v) => set({ ring: v })} options={opts(ringStyles)} />
+        <Segmented label="Ring and dial" value={prefs.ring} set={(v) => set({ ring: v })} options={opts(ringStyles)} />
       </div>
       <p className="section-label">Font <span>· all built in, work offline</span></p>
       <div className="font-picks" role="radiogroup" aria-label="Font">

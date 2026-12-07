@@ -214,7 +214,7 @@ export default function App() {
             {page === 'account' && <Account onAlert={setAlert} onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }} />}
           </Panel>
         ) : mode === 'focus' ? (
-          <FocusMode timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
+          <FocusMode clock={prefs.clock} timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
             subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish} />
         ) : mode === 'lecture' ? (
           <LectureMode slide={slide} setSlide={setSlide} />

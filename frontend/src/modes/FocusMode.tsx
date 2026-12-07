@@ -1,4 +1,6 @@
+import { useLayoutEffect, useRef } from 'react'
 import { fmt, TimerRing } from '../components/TimerRing'
+import type { ClockStyle } from '../prefs'
 import { ReadingSheet } from '../components/ReadingSheet'
 import { Book, Pause, Play, Shield } from '../components/Icons'
 import { note } from '../data/mock'
@@ -15,13 +17,15 @@ interface Props {
   setSubIdx: (i: number) => void
   finished: Set<number>
   onFinish: () => void
+  clock?: ClockStyle
 }
 
 /** Focus mode (Figure 4.1 and 4.2): the Pomodoro ring, or the reading sheet with a small timer. */
-export function FocusMode({ timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish }: Props) {
+export function FocusMode({ timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, clock }: Props) {
   const sub = note.subChapters[subIdx]
   // After a long break the dots start again; during the long break all four stay lit.
   const done = timer.phase === 'long' ? longEvery : timer.completed % longEvery
+  const fitRef = useFitToParent(reading, clock)
 
   if (reading) {
     return (
@@ -40,8 +44,8 @@ export function FocusMode({ timer, longEvery, guardOn, muted, reading, setReadin
   }
 
   return (
-    <div className="focus">
-      <TimerRing remaining={timer.remaining} progress={timer.progress} phase={timer.phase} running={timer.running} done={done} cycle={longEvery} />
+    <div className="focus" ref={fitRef}>
+      <TimerRing remaining={timer.remaining} progress={timer.progress} phase={timer.phase} running={timer.running} done={done} cycle={longEvery} clock={clock} />
       <p className="studying">{timer.phase === 'focus' ? 'Studying' : 'Up next'} <strong>{sub.title}</strong> · {note.title}</p>
       <div className="controls">
         <button className="btn btn-accent" onClick={timer.running ? timer.pause : timer.start}>
@@ -53,4 +57,31 @@ export function FocusMode({ timer, longEvery, guardOn, muted, reading, setReadin
       <p className="guard"><Shield size={14} /> {guardOn ? 'Focus guard on · leaving this page restarts the interval' : 'Focus guard is off'}{muted ? ' · notifications muted' : ''}</p>
     </div>
   )
+}
+
+/**
+ * Shrinks the focus block (clock, buttons and guard line) just enough to fit the space between the
+ * top and bottom zones, so nothing overlaps in a small window. It never grows past its natural size.
+ */
+function useFitToParent(...deps: unknown[]) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    const box = el?.parentElement
+    if (!el || !box) return
+    const fit = () => {
+      el.style.zoom = '1'
+      const cs = getComputedStyle(box)
+      const availH = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
+      const availW = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      const z = Math.min(1, availH / el.scrollHeight, availW / el.scrollWidth)
+      el.style.zoom = z < 1 ? String(Math.max(0.4, Math.floor(z * 100) / 100)) : ''
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(box)
+    return () => ro.disconnect()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+  return ref
 }
