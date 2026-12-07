@@ -95,6 +95,7 @@ def test_backend_numpy_model_matches_torch(tmp_path):
 
     torch.manual_seed(2)
     m = GRURecall(16)
+    m.set_calibration(1.3, -0.2)
     export_json(m, tmp_path / "m.json")
     rm = RecallModel.load(tmp_path / "m.json")
     ts, rs = [0, 0, 2, 5, 1], [1, 3, 3, 2, 4]

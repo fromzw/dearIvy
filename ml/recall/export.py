@@ -23,6 +23,7 @@ def export_json(model: GRURecall, path: str | Path) -> None:
                 "b_ih": sd["gru.bias_ih_l0"], "b_hh": sd["gru.bias_hh_l0"]},
         "head": {"w1": sd["head.0.weight"], "b1": sd["head.0.bias"],
                  "w2": sd["head.2.weight"], "b2": sd["head.2.bias"]},
+        "calibration": {"scale": sd["calib"][0], "bias": sd["calib"][1]},
     }
     Path(path).write_text(json.dumps(payload))
 

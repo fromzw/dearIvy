@@ -57,6 +57,8 @@ class RecallModel:
         self.b_ih, self.b_hh = np.asarray(g["b_ih"]), np.asarray(g["b_hh"])
         self.w1, self.b1 = np.asarray(h["w1"]), np.asarray(h["b1"])
         self.w2, self.b2 = np.asarray(h["w2"]), np.asarray(h["b2"])
+        cal = payload.get("calibration", {"scale": 1.0, "bias": 0.0})
+        self.cal_scale, self.cal_bias = float(cal["scale"]), float(cal["bias"])
 
     @classmethod
     def load(cls, path: str | Path) -> "RecallModel":
@@ -84,7 +86,9 @@ class RecallModel:
                 raise ValueError(f"rating must be 1-4, got {rating}")
             h = self._step(h, gap, rating)
         out = self.w2 @ np.maximum(self.w1 @ h + self.b1, 0.0) + self.b2
-        return CurveParams(float(out[0]), float(_softplus(float(out[1])) + 1e-3))
+        a = self.cal_scale * float(out[0]) + self.cal_bias
+        b = self.cal_scale * (float(_softplus(float(out[1]))) + 1e-3)
+        return CurveParams(a, b)
 
     def recall(self, history: Sequence[Review], gap_days: float) -> float:
         return self.curve(history).recall(gap_days)

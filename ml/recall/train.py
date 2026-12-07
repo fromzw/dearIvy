@@ -11,6 +11,8 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
+import random
 import time
 from pathlib import Path
 
@@ -30,11 +32,16 @@ def load(root, users, max_len):
     return out
 
 
+def prepare(seqs, batch_size):
+    """Pad every batch once; epochs then reuse the tensors (padding in Python was most of the run time)."""
+    return list(data.batches(seqs, batch_size))
+
+
 @torch.no_grad()
-def predict(model, seqs, device, batch_size=1024):
+def predict(model, batches, device):
     model.eval()
     ys, ps = [], []
-    for b in data.batches(seqs, batch_size):
+    for b in batches:
         b = b.to(device)
         p = model(b.t, b.r)
         ys.append(b.y[b.mask].cpu().numpy())
@@ -44,15 +51,17 @@ def predict(model, seqs, device, batch_size=1024):
     return np.concatenate(ys), np.concatenate(ps)
 
 
-def fit(model, train_seqs, val_seqs, device, epochs, lr, batch_size, log):
+def fit(model, train_batches, val_batches, device, epochs, lr, log, seed=0):
     """Adam on binary cross-entropy; keeps the epoch with the best validation loss."""
     model.to(device)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     best, best_state = float("inf"), copy.deepcopy(model.state_dict())
+    order = list(range(len(train_batches)))
     for epoch in range(epochs):
         model.train()
-        for b in data.batches(train_seqs, batch_size, shuffle=True, seed=epoch):
-            b = b.to(device)
+        random.Random(seed * 1000 + epoch).shuffle(order)
+        for i in order:
+            b = train_batches[i].to(device)
             if not b.mask.any():
                 continue
             p = model(b.t, b.r)
@@ -63,13 +72,36 @@ def fit(model, train_seqs, val_seqs, device, epochs, lr, batch_size, log):
             opt.step()
             if hasattr(model, "clamp_"):
                 model.clamp_()
-        y, p = predict(model, val_seqs, device)
+        y, p = predict(model, val_batches, device)
         val = metrics.log_loss(y, p)
         log(f"  {model.name} epoch {epoch + 1}/{epochs}: validation log loss {val:.4f}")
         if val < best:
             best, best_state = val, copy.deepcopy(model.state_dict())
     model.load_state_dict(best_state)
     return model
+
+
+def calibrate(model, val_batches, device, log):
+    """Platt scaling on the validation students: p = sigmoid(s * logit(p_raw) + c), s > 0.
+    Keeps recall monotone in time and the interval in closed form."""
+    y, p = predict(model, val_batches, device)
+    z = torch.logit(torch.tensor(p, dtype=torch.float64))
+    yt = torch.tensor(y, dtype=torch.float64)
+    raw_s = torch.zeros(1, dtype=torch.float64, requires_grad=True)
+    c = torch.zeros(1, dtype=torch.float64, requires_grad=True)
+    opt = torch.optim.LBFGS([raw_s, c], max_iter=100)
+
+    def closure():
+        opt.zero_grad()
+        s = torch.nn.functional.softplus(raw_s) / math.log(2)  # starts at 1
+        loss = torch.nn.functional.binary_cross_entropy_with_logits(s * z + c, yt)
+        loss.backward()
+        return loss
+
+    opt.step(closure)
+    s = (torch.nn.functional.softplus(raw_s) / math.log(2)).item()
+    model.set_calibration(s, c.item())
+    log(f"  calibration on validation students: scale {s:.4f}, bias {c.item():.4f}")
 
 
 MODEL_NAMES = ["AVG", "SM-2", "HLR", "BKT (report parameters)", "BKT (fitted)",
@@ -117,6 +149,8 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--device", default="auto", help="auto, cpu, cuda or mps (neural models only)")
     ap.add_argument("--models", nargs="*", default=MODEL_NAMES, help="labels to run (default: all)")
+    ap.add_argument("--test-fraction", type=float, default=0.2, help="share of students held out for testing")
+    ap.add_argument("--no-calibration", action="store_true", help="skip Platt scaling of GRU (ours)")
     args = ap.parse_args(argv)
 
     torch.manual_seed(args.seed)
@@ -130,7 +164,7 @@ def main(argv=None):
         log_file.write(msg + "\n")
 
     users = data.list_users(args.data)[: args.users]
-    rest, test_users = data.split_users(users, 0.2, args.seed)
+    rest, test_users = data.split_users(users, args.test_fraction, args.seed)
     train_users, val_users = data.split_users(rest, 0.125, args.seed + 1)
     log(f"{len(train_users)} train, {len(val_users)} validation, {len(test_users)} test users; neural models on {neural_device}")
 
@@ -141,7 +175,10 @@ def main(argv=None):
     flat = lambda d: [s for seqs in d.values() for s in seqs]
     train_seqs, val_seqs = flat(train), flat(val)
     n_reviews = sum(len(s[0]) for s in train_seqs)
-    log(f"loaded {len(train_seqs)} train cards ({n_reviews} reviews) in {time.time() - t0:.0f}s")
+    train_batches = prepare(train_seqs, args.batch_size)
+    val_batches = prepare(val_seqs, 1024)
+    test_batches = {u: prepare(seqs, 1024) for u, seqs in test.items()}
+    log(f"loaded and padded {len(train_seqs)} train cards ({n_reviews} reviews) in {time.time() - t0:.0f}s")
 
     results, per_user, curves = {}, {}, {}
     for label in [m for m in MODEL_NAMES if m in args.models]:
@@ -153,11 +190,13 @@ def main(argv=None):
         model.to(device)
         if trained:
             epochs = args.epochs if neural else args.baseline_epochs
-            fit(model, train_seqs, val_seqs, device, epochs, lr, args.batch_size, log)
+            fit(model, train_batches, val_batches, device, epochs, lr, log, args.seed)
+            if isinstance(model, GRURecall) and model.head_type == "monotone" and not args.no_calibration:
+                calibrate(model, val_batches, device, log)
         ys, ps = [], []
         per_user[label] = {}
-        for u, seqs in test.items():
-            y, p = predict(model, seqs, device)
+        for u, batches in test_batches.items():
+            y, p = predict(model, batches, device)
             if len(y):
                 per_user[label][u] = metrics.log_loss(y, p)
                 ys.append(y)

@@ -11,16 +11,22 @@ target retention (90%), and a topic's mastery is the average predicted recall
 of its cards.
 
 **Model** (`recall/models.py`, `GRURecall`). A one-layer GRU reads each review
-as `[log(1 + gap), one-hot rating]`. Its hidden state is mapped to a memory
-stability `S` in days, and recall follows a power forgetting curve with a
-learned decay `d`:
+as `[log(1 + gap), one-hot rating]`. From its hidden state a small head gives
+two numbers `a` and `b > 0`, and recall after a gap of `t` days is
 
-    p = (1 + f * t / S) ** (-d),   f = 0.9 ** (-1/d) - 1
+    p = sigmoid(a - b * log(1 + t))
 
-so `S` is the gap at which recall is 90%, and the interval for any target
-retention has a closed form. The curve keeps predictions monotone in time and
-the stability readable, unlike a network that outputs `p` directly (kept as
-the ablation `GRU, no curve`).
+so recall always falls as the gap grows, each card gets its own curve shape,
+and the interval for a target retention `r` has a closed form,
+`t = exp((a - logit r) / b) - 1`. After training, Platt scaling on the
+validation students recalibrates the probabilities (it keeps both
+properties). Two ablations are trained alongside: an FSRS-style power curve
+with one shared decay (`GRU, power curve`) and an unconstrained head
+(`GRU, unconstrained`).
+
+The trained model is exported to JSON (`recall/export.py`) and run in the
+backend with numpy only (`backend/app/engines/recall_model.py`,
+`memory.py`), with FSRS-6 as the fallback when no model file is present.
 
 **Baselines.** Constant average (AVG), SM-2, half-life regression (HLR,
 Settles & Meeder 2016), BKT per card with the report's parameters and fitted,
@@ -53,5 +59,8 @@ The synthetic logs come from simulated students whose memory follows FSRS-6,
 so on them FSRS-6 is close to the true model; they only check that the
 pipeline works.
 
-Outputs in `--out`: `results.md` (table), `metrics.json`, `calibration.png`,
-`gru_recall.pt` (model weights), `fsrs6_fitted_weights.json` and `train.log`.
+Outputs in `--out`: `results.md` (table, with a Wilcoxon signed-rank test per
+student against GRU (ours)), `metrics.json`, `per_user_log_loss.json`,
+`calibration.png`, `gru_recall.pt` and `gru_recall.json` (the exported model),
+`fsrs6_fitted_weights.json` and `train.log`. Combine runs on different splits
+with `python -m recall.aggregate results_seed1 results_seed2 ... --out summary.md`.

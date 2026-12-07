@@ -202,6 +202,12 @@ class GRURecall(nn.Module):
         self.head = nn.Sequential(nn.Linear(n_in, hidden), nn.ReLU(), nn.Linear(hidden, n_out))
         if head == "power":
             self.raw_decay = nn.Parameter(torch.tensor(-1.5))
+        # Platt scaling fitted after training (monotone head): logit p -> scale * logit p + bias
+        self.register_buffer("calib", torch.tensor([1.0, 0.0]))
+
+    def set_calibration(self, scale: float, bias: float):
+        assert scale > 0
+        self.calib.copy_(torch.tensor([scale, bias]))
 
     @staticmethod
     def features(t, r):
@@ -219,7 +225,8 @@ class GRURecall(nn.Module):
         """monotone: (a, b); power: stability S."""
         out = self.head(h)
         if self.head_type == "monotone":
-            return out[..., 0], torch.nn.functional.softplus(out[..., 1]) + 1e-3
+            s, c = self.calib[0], self.calib[1]
+            return s * out[..., 0] + c, s * (torch.nn.functional.softplus(out[..., 1]) + 1e-3)
         return torch.exp(out.squeeze(-1).clamp(-7, 10.5))
 
     def recall(self, h, t):
