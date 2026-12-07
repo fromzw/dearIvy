@@ -213,6 +213,9 @@ export function GoogleConnection({ user, setUser }: { user: User; setUser: (u: U
   const avail = googleAvailability()
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // The class list can get long, so students can fold it away; the choice is remembered on this device.
+  const [showClasses, setShowClasses] = useState(() => localStorage.getItem('dearivy.showClasses') !== '0')
+  const pickShow = (on: boolean) => { setShowClasses(on); localStorage.setItem('dearivy.showClasses', on ? '1' : '0') }
   useEffect(preloadGoogle, [])
 
   const connect = async () => {
@@ -235,7 +238,13 @@ export function GoogleConnection({ user, setUser }: { user: User; setUser: (u: U
           : <button className="btn btn-google sm" disabled={avail !== 'ready' || busy} onClick={() => void connect()}>{busy ? 'Waiting for Google…' : 'Connect'}</button>}
       </div>
       {err && <p className="form-error" role="alert">{err}</p>}
-      {link && <ClassroomBrowser user={user} setUser={setUser} />}
+      {link && (
+        <div className="toggle-row classes-toggle">
+          <div><span>Show classes</span><small>{showClasses ? 'Your classes and their files are listed below.' : 'Your classes are hidden. Turn this on to browse and import files.'}</small></div>
+          <button className={`toggle ${showClasses ? 'on' : ''}`} role="switch" aria-checked={showClasses} aria-label="Show classes" onClick={() => pickShow(!showClasses)}><span /></button>
+        </div>
+      )}
+      {link && showClasses && <ClassroomBrowser user={user} setUser={setUser} />}
     </div>
   )
 }
