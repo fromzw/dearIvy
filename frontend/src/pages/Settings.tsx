@@ -5,7 +5,7 @@ import { fontPairs, type FontPair } from '../fonts'
 import { isMac, type QuietState } from '../hooks/useQuietMode'
 import { phoneSite } from '../phone/pairing'
 import { spotifyEmbed } from '../lib/spotify'
-import { animatedBgs, backgrounds, clockStyles, cornerStyles, glassStyles, glows, motions, overlays, ringStyles, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
+import { animatedBgs, backgrounds, clockStyles, glassStyles, glows, motions, overlays, ringStyles, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
 
 const bgHint = (b: Background) => (b === 'Chrome' ? 'default · animated' : animatedBgs.includes(b) ? 'animated' : '')
 const opts = <T extends string>(xs: readonly T[]): [T, string][] => xs.map((x) => [x, x])
@@ -126,7 +126,6 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
       <div className="seg-row appearance">
         <Segmented label="Motion" value={prefs.motion} set={(v) => set({ motion: v })} options={opts(motions)} />
         <Segmented label="Panels" value={prefs.glass} set={(v) => set({ glass: v })} options={opts(glassStyles)} />
-        <Segmented label="Corners" value={prefs.corners} set={(v) => set({ corners: v })} options={opts(cornerStyles)} />
         <Segmented label="Glow" value={prefs.glow} set={(v) => set({ glow: v })} options={opts(glows)} />
         <Segmented label="Floating light" value={prefs.overlay} set={(v) => set({ overlay: v })} options={opts(overlays)} />
         <Segmented label="Ring and dial" value={prefs.ring} set={(v) => set({ ring: v })} options={opts(ringStyles)} />

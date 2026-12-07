@@ -91,7 +91,7 @@ export function loadPrefs(): Prefs {
     if (!(p.font in fontPairs)) p.font = defaultPrefs.font
     if (!motions.includes(p.motion)) p.motion = defaultPrefs.motion
     if (!glassStyles.includes(p.glass)) p.glass = defaultPrefs.glass
-    if (!cornerStyles.includes(p.corners)) p.corners = defaultPrefs.corners
+    p.corners = 'Soft' // corners are always soft; the old Sharp and Round choices are no longer offered
     if (!glows.includes(p.glow)) p.glow = defaultPrefs.glow
     if ((p.overlay as string) === 'Bokeh') p.overlay = 'Pulse'
     if (!overlays.includes(p.overlay)) p.overlay = defaultPrefs.overlay
