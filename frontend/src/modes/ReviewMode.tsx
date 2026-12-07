@@ -58,7 +58,10 @@ export function ReviewMode({ queue, done, onRate, onRevealChange, onBack }: Prop
         <span>Daily review</span>
         <span>{total - done} of {total} due</span>
       </div>
-      <article className="glass review-card" aria-live="polite">
+      <div className="review-track" aria-hidden="true">
+        {queue.map((q, i) => <i key={q.id} className={i < done ? 'on' : i === done ? 'now' : ''} />)}
+      </div>
+      <article key={card.id} className="glass review-card" aria-live="polite">
         <p className="review-meta">{card.topic} · Tier {card.tier}</p>
         <h2 className="display review-q">{card.question}</h2>
         {revealed ? (
@@ -68,7 +71,7 @@ export function ReviewMode({ queue, done, onRate, onRevealChange, onBack }: Prop
           </>
         ) : (
           <div className="review-reveal">
-            <span className="muted small">Try to recall it first</span>
+            <span className="muted small">Try to recall it first · <kbd>Space</kbd> to reveal</span>
             <button className="btn btn-accent" onClick={() => reveal(true)} autoFocus>Show answer</button>
           </div>
         )}
@@ -76,7 +79,8 @@ export function ReviewMode({ queue, done, onRate, onRevealChange, onBack }: Prop
       {revealed && (
         <div className="rating-row review-rates">
           {ratings.map((r, i) => (
-            <button key={r.key} className="rate glass" onClick={() => rate(r.key)} aria-keyshortcuts={String(i + 1)}>
+            <button key={r.key} className={`rate glass rate-${r.key}`} onClick={() => rate(r.key)} aria-keyshortcuts={String(i + 1)}>
+              <kbd>{i + 1}</kbd>
               <span>{r.label}</span>
               <small>{card.intervals[r.key]}</small>
             </button>

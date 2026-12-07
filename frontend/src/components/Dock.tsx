@@ -12,6 +12,7 @@ const items: { mode: Mode; label: string; Icon: typeof Clock }[] = [
 export function Dock({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void }) {
   return (
     <nav className="zone z-bc glass dock" aria-label="Study modes">
+      <span className="dock-pill" aria-hidden="true" style={{ opacity: items.some((i) => i.mode === mode) ? 1 : 0, transform: `translateX(${Math.max(0, items.findIndex((i) => i.mode === mode)) * 74}px)` }} />
       {items.map(({ mode: m, label, Icon }) => (
         <button key={m} className={`dock-item ${m === mode ? 'on' : ''}`} aria-current={m === mode ? 'page' : undefined} onClick={() => onChange(m)}>
           <Icon size={18} />

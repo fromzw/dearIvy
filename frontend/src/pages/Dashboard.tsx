@@ -20,19 +20,20 @@ export function Dashboard({ topics, focusMin, reviewsDue, onReview }: { topics: 
     <>
       <div className="stats">
         <div className="stat"><small>Focus today</small><strong className="display">{hm(today.focusMin + focusMin)}</strong></div>
-        <div className="stat"><small>Study streak</small><strong className="display">{today.streakDays} days</strong></div>
+        <div className="stat"><small>Study streak</small><strong className="display">{today.streakDays} days</strong>
+          <span className="streak" aria-hidden="true">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <i key={i} className={i >= 7 - today.streakDays ? 'on' : ''}>{d}</i>)}</span></div>
         <button className="stat" onClick={onReview}><small>Reviews due</small><strong className="display">{reviewsDue}</strong></button>
         <div className="stat"><small>Cards this week</small><strong className="display">{today.cardsThisWeek}</strong></div>
       </div>
       <p className="section-label">Topics</p>
       <ul className="topics">
         {topics.map((t) => (
-          <li key={t.id} className={`lvl-${t.level}`}>
+          <li key={t.id} className={`t-${t.level}`}>
             <span>{t.name}</span>
             <span className="bar" role="meter" aria-valuenow={Math.round(t.mastery * 100)} aria-valuemin={0} aria-valuemax={100} aria-label={`${t.name} mastery`}>
               <span style={{ width: `${t.mastery * 100}%` }} />
             </span>
-            <span className="muted small">{Math.round(t.mastery * 100)}% · {levelText[t.level]}</span>
+            <span className="small topic-val"><b>{Math.round(t.mastery * 100)}%</b> <span className={`lvl lvl-${t.level}`}>{levelText[t.level]}</span></span>
           </li>
         ))}
       </ul>

@@ -32,5 +32,6 @@ export const Send = (p: P) => <Icon {...p}><path d="M5 12h14M13 6l6 6-6 6" /></I
 export const Minus = (p: P) => <Icon {...p}><path d="M6 12h12" /></Icon>
 export const Upload = (p: P) => <Icon {...p}><path d="M12 15.5V4.5M7.5 9L12 4.5 16.5 9M5 15v4.5h14V15" /></Icon>
 export const Flag = (p: P) => <Icon {...p}><path d="M6 20.5V4.5M6 5h10l-2 3.5 2 3.5H6" /></Icon>
+export const Note = (p: P) => <Icon {...p}><path d="M9.5 17.5V5.5l10-2v12" /><circle cx="7" cy="17.5" r="2.5" /><circle cx="17" cy="15.5" r="2.5" /></Icon>
 export const Back = (p: P) => <Icon {...p}><path d="M14.5 6l-6 6 6 6" /></Icon>
 export const Chevron = (p: P) => <Icon {...p}><path d="M9.5 6l6 6-6 6" /></Icon>

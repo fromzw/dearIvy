@@ -176,7 +176,7 @@ export default function App() {
       {/* Zone 3: the centre holds only the current task */}
       <main className={`centre ${page ? 'has-panel' : ''}`}>
         {page ? (
-          <Panel title={page === 'dashboard' ? dashboardTitle(new Date().getHours()) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
+          <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours()) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
             {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={reviewQueue.length - reviewed} onReview={() => goMode('review')} />}
             {page === 'notes' && <NotesCards onOpenNote={() => { goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
@@ -206,7 +206,7 @@ export default function App() {
 
       {/* Zone 7: Ivy hint above the dock */}
       {hint && !page && (
-        <div className="ivy-hint glass" role="status"><IvyMark mood={effMood} size={16} /> Ivy: {hint}</div>
+        <div key={hint} className="ivy-hint glass" role="status"><IvyMark mood={effMood} size={16} /> <span><b>Ivy</b> · {hint[0].toUpperCase() + hint.slice(1)}</span></div>
       )}
 
       {/* Zone 4: music */}

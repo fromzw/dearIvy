@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { focusSounds } from '../data/sample'
-import { Pause, Play, Skip, Volume } from './Icons'
+import { Note, Pause, Play, Skip, Volume } from './Icons'
 
 const spotifyTracks = [
   { name: 'Weightless', by: 'Instrumental Study' },
@@ -66,7 +66,7 @@ export function MusicPlayer({ spotify, onBreak, musicInBreaks }: Props) {
       <div className="glass music">
         <button className={`art ${sounding ? 'playing' : ''}`} aria-label="Choose a focus sound" aria-expanded={open} onClick={() => setOpen(!open)}
           style={{ background: current ? `linear-gradient(135deg, ${current.tint[0]}, ${current.tint[1]})` : undefined }}>
-          {sounding && <span className="eq" aria-hidden="true"><i /><i /><i /></span>}
+          {sounding ? <span className="eq" aria-hidden="true"><i /><i /><i /></span> : !current && <Note size={18} />}
         </button>
         <div className="music-text">
           <strong>{current ? current.name : 'Focus sounds'}</strong>
