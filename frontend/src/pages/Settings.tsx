@@ -5,9 +5,14 @@ import { fontPairs, type FontPair } from '../fonts'
 import { isMac, type QuietState } from '../hooks/useQuietMode'
 import { phoneSite } from '../phone/pairing'
 import { spotifyEmbed } from '../lib/spotify'
-import { animatedBgs, backgrounds, clockStyles, glassStyles, glows, motions, overlays, ringStyles, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
+import { animatedBgs, backgrounds, clockStyles, glassStyles, glows, modeNames, motions, overlays, ringStyles, themes, type Background, type CardTiming, type Mode, type Prefs, type Theme } from '../prefs'
 
 const bgHint = (b: Background) => (b === 'Chrome' ? 'default · animated' : animatedBgs.includes(b) ? 'animated' : '')
+const lookNote = (ms: Mode[]) => {
+  const off = modeNames.filter(([m]) => !ms.includes(m)).map(([, l]) => l)
+  if (!off.length) return 'Every mode uses your look.'
+  return `${off.join(', ')} ${off.length === 1 ? 'keeps' : 'keep'} a plain background${off.includes('Lecture') ? ' (Lecture stays light for slides)' : ''}. Theme colour and font apply everywhere.`
+}
 const opts = <T extends string>(xs: readonly T[]): [T, string][] => xs.map((x) => [x, x])
 
 function Toggle({ label, sub, on, set }: { label: string; sub: string; on: boolean; set: (v: boolean) => void }) {
@@ -55,7 +60,7 @@ function SpotifyRow({ url, set }: { url: string | null; set: (v: string | null) 
   )
 }
 
-/** Settings (Figure 4.8): backgrounds, scenes, theme colours, timer, card timing and switches. */
+/** Settings (Figure 4.8): backgrounds and where they show, theme colours, timer, card timing and switches. */
 export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Prefs; set: (p: Partial<Prefs>) => void; saveError: boolean; quiet?: QuietState }) {
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -68,7 +73,21 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
   }
   return (
     <div className="settings">
-      <p className="section-label">Focus background <span>· for Focus and Review · animated ones drift slowly</span></p>
+      <p className="section-label">Your look <span>· the background, floating light, panels, glow, motion and colour drift below</span></p>
+      <div className="look-modes" role="group" aria-label="Use your look in these modes">
+        <span className="muted small">Use it in</span>
+        {modeNames.map(([m, label]) => {
+          const on = prefs.styleModes.includes(m)
+          return (
+            <button key={m} role="switch" aria-checked={on} className={`chip look-chip ${on ? 'on' : ''}`}
+              onClick={() => set({ styleModes: on ? prefs.styleModes.filter((x) => x !== m) : [...prefs.styleModes, m] as Mode[] })}>
+              <span className="look-tick" aria-hidden="true" />{label}
+            </button>
+          )
+        })}
+        <small className="muted look-note">{lookNote(prefs.styleModes)}</small>
+      </div>
+      <p className="section-label">Background <span>· animated ones drift slowly</span></p>
       <div className="tiles">
         {backgrounds.filter((b) => b !== 'Custom').map((b) => (
           <button key={b} className={`tile-pick bgt-${b.toLowerCase()} ${animatedBgs.includes(b) ? 'anim' : ''} ${prefs.bg === b ? 'on' : ''}`} aria-pressed={prefs.bg === b} onClick={() => set({ bg: b as Background })}>
@@ -93,14 +112,6 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         </div>
       )}
       {saveError && <p className="form-error" role="alert">This browser couldn’t save your settings, so they’ll reset next visit. A smaller picture usually fixes it.</p>}
-      <p className="section-label">Ambient scene <span>· animated, for casual study only</span></p>
-      <div className="tiles five">
-        {scenes.map((s) => (
-          <button key={s} className={`tile-pick sct-${s.split(' ')[0].toLowerCase()} ${prefs.scene === s ? 'on' : ''}`} aria-pressed={prefs.scene === s} onClick={() => set({ scene: s as Scene })}>
-            <span>{s}</span>
-          </button>
-        ))}
-      </div>
       <p className="section-label">Theme colour</p>
       <div className="theme-pills">
         {(Object.keys(themes) as Theme[]).map((t) => (

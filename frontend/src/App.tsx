@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AmbientScene } from './components/AmbientScene'
 import { AuthScreen } from './components/AuthScreen'
 import { currentUser, updateUser, type User } from './data/authApi'
 import { finishSpotifyLink, isSpotifyReturn } from './lib/spotifyAuth'
@@ -23,8 +22,8 @@ import { lecture, notes, reviewQueue, topics as sampleTopics, week } from './dat
 import { useFocusGuard } from './hooks/useFocusGuard'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
-import { AmbientMode } from './modes/AmbientMode'
 import { FocusMode } from './modes/FocusMode'
+import { IvyMode } from './modes/IvyMode'
 import { LectureMode } from './modes/LectureMode'
 import { ReviewMode } from './modes/ReviewMode'
 import { Account } from './pages/Account'
@@ -34,12 +33,13 @@ import { PhoneFocus } from './pages/PhoneFocus'
 import { listenLink, newChannel, sendPong, sendState, type LinkState } from './phone/link'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
-import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
+import { animatedBgs, defaultPrefs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
 
 // ?fast makes a focus interval 30 s, for demos and screenshots.
 const params = new URLSearchParams(location.search)
 const fast = params.has('fast')
-const startMode = (params.get('mode') as Mode | null) ?? 'focus'
+// ?mode=ambient still works for older links: Ambient mode is now Ivy mode.
+const startMode = (params.get('mode') === 'ambient' ? 'ivy' : params.get('mode') as Mode | null) ?? 'focus'
 // Coming back from Spotify's consent page lands on Account, without the splash.
 const spotifyReturn = isSpotifyReturn()
 const startPage = spotifyReturn ? 'account' : params.get('page') as Page | null
@@ -155,8 +155,8 @@ export default function App() {
     }
   }, [pendingCards, prefs.cardTiming, timer.phase, timer.running])
 
-  // The guard is off in Ambient mode (Section 4.2.3).
-  const guardActive = prefs.guardOn && mode !== 'ambient' && timer.running && timer.phase === 'focus'
+  // The guard is off in Ivy mode, the relaxed one (Section 4.2.3).
+  const guardActive = prefs.guardOn && mode !== 'ivy' && timer.running && timer.phase === 'focus'
   const onLeave = useCallback(() => {
     setLost(timer.total - timer.remaining)
     timer.reset()
@@ -168,7 +168,7 @@ export default function App() {
   // timer's state, so the phone shows the same countdown. The phone also says whenever its timer page is hidden
   // ('away') or shown again ('back'). Focus can't run while the phone is away: after a 2.5 s grace period the
   // interval resets, whether focus was already running, was restarted here, or began after a break.
-  // Pairing is required for Focus, Lecture and Review; Ambient mode (Ivy) works without a phone.
+  // Pairing is required for Focus, Lecture and Review; Ivy mode works without a phone.
   // The link is kept for this browser tab, so reloading the laptop page doesn't drop the phone.
   const savedLink = useMemo(() => {
     try { return JSON.parse(sessionStorage.getItem(PHONE_LINK) ?? 'null') as { channel: string; paired: boolean } | null } catch { return null }
@@ -176,7 +176,7 @@ export default function App() {
   const [phoneChannel, setPhoneChannel] = useState<string | null>(savedLink?.channel ?? null)
   const [phonePaired, setPhonePaired] = useState(savedLink?.paired ?? false)
   const [phoneAway, setPhoneAway] = useState(false)
-  const needPhone = mode !== 'ambient' && !phonePaired
+  const needPhone = mode !== 'ivy' && !phonePaired
   useEffect(() => { if ((page === 'phone' || needPhone) && !phoneChannel) setPhoneChannel(newChannel()) }, [page, needPhone, phoneChannel])
   useEffect(() => {
     try { if (phoneChannel) sessionStorage.setItem(PHONE_LINK, JSON.stringify({ channel: phoneChannel, paired: phonePaired })) } catch { /* private mode */ }
@@ -246,7 +246,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timer.phase])
   // Quiet mode: the computer's notification pop-ups stay muted while a focus interval runs.
-  const quiet = useQuietMode(prefs.muteNotifs && timer.running && timer.phase === 'focus' && mode !== 'ambient')
+  const quiet = useQuietMode(prefs.muteNotifs && timer.running && timer.phase === 'focus' && mode !== 'ivy')
 
   const sub = note.subChapters[subIdx]
   const finish = () => {
@@ -271,7 +271,7 @@ export default function App() {
 
   // Zone 7: Ivy's one-line hint, worded for the mode and her current state (Table 4.3).
   let hint: string | null = null
-  if (mode === 'ambient') hint = null
+  if (mode === 'ivy') hint = null
   else if (alert) hint = moodHints.alert!
   else if (mode === 'focus' && pendingCards !== null) hint = 'nice work. Your study cards will pop up when this focus interval ends.'
   else if (mode === 'focus' && moodHints[mood]) hint = moodHints[mood]!
@@ -285,22 +285,24 @@ export default function App() {
     ? { value: (lecture.start + slide) / lecture.total, title: lecture.title, sub: `Slides covered · ${lecture.start + slide} of ${lecture.total}` }
     : mode === 'review'
       ? { value: Math.min(1, reviewed / reviewQueue.length), title: 'Today’s reviews', sub: `${Math.min(reviewed, reviewQueue.length)} of ${reviewQueue.length} done` }
-      : mode === 'ambient'
+      : mode === 'ivy'
         ? { value: Math.min(1, weekMin / 600), title: 'This week', sub: `${Math.floor(weekMin / 60)} h ${weekMin % 60} m focused`, hint: 'Weekly goal: 10 hours' }
         : { value: mastery, title: note.topic, sub: `Topic mastery · ${levelText(level)}`, hint: 'Topic mastery (BKT)' }
 
   const theme = themes[prefs.theme]
+  // The student picks which modes get their background and appearance; the rest stay plain and calm.
+  const styled = prefs.styleModes.includes(mode)
   const gated = !page && needPhone && !!phoneChannel // the pairing panel stands in for the mode
-  const light = mode === 'lecture' && !page && !gated
-  const bgClass = light ? 'bg-light' : mode === 'ambient' ? `scene-${prefs.scene.split(' ')[0].toLowerCase()}` : `bg-${prefs.bg.toLowerCase()}`
+  const light = mode === 'lecture' && !page && !styled && !gated
+  const look = styled ? prefs : defaultPrefs
+  const bgClass = light ? 'bg-light' : styled ? `bg-${prefs.bg.toLowerCase()}` : 'bg-plain'
 
   return (
-    <div ref={appRef} className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.glass === 'Solid' ? 'solid' : ''} glass-${prefs.glass.toLowerCase()} motion-${prefs.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${prefs.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${prefs.accentShift ? 'accent-shift' : ''} ${entered ? 'entered' : ''}`}
+    <div ref={appRef} className={`app mode-${mode} ${bgClass} ${light ? 'light' : ''} ${look.glass === 'Solid' ? 'solid' : ''} glass-${look.glass.toLowerCase()} motion-${look.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${look.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${look.accentShift ? 'accent-shift' : ''} ${entered ? 'entered' : ''}`}
       style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--base-accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
-      {!light && mode !== 'ambient' && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
-      {!light && mode !== 'ambient' && <BackdropOverlay kind={prefs.overlay} />}
-      {!light && mode !== 'ambient' && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
-      {mode === 'ambient' && !page && <AmbientScene scene={prefs.scene} />}
+      {styled && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
+      {styled && <BackdropOverlay kind={prefs.overlay} />}
+      {styled && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
 
       {/* Zone 1: menu and brand */}
       <div className="zone z-tl">
@@ -314,7 +316,7 @@ export default function App() {
       </div>
 
       {/* Zone 2: Ivy's motivation quote */}
-      <QuoteCard compact={!!page || gated || mode === 'lecture'} />
+      <QuoteCard compact={!!page || gated || mode === 'lecture' || mode === 'ivy'} />
 
       {/* Zone 3: the centre holds only the current task */}
       <main className={`centre ${page || gated ? 'has-panel' : ''}`}>
@@ -332,11 +334,11 @@ export default function App() {
               exportExtra={() => ({ settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, cardRatings: ratings, focusMinutesThisVisit: focusedMin })} />}
           </Panel>
         ) : needPhone && phoneChannel ? (
-          <Panel title="Pair your phone to begin" onClose={() => goMode('ambient')} wide>
-            <p className="pair-gate">Focus, Lecture and Review need your phone on the DearIvy timer, so it stays out of reach while you study. Ambient mode with Ivy works without it.</p>
+          <Panel title="Pair your phone to begin" onClose={() => goMode('ivy')} wide>
+            <p className="pair-gate">Focus, Lecture and Review need your phone on the DearIvy timer, so it stays out of reach while you study. Ivy mode works without it.</p>
             <PhoneFocus channel={phoneChannel} paired={false} onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining}
               running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />
-            <div className="panel-actions"><button className="btn btn-ghost" onClick={() => goMode('ambient')}>Go to Ambient mode</button></div>
+            <div className="panel-actions"><button className="btn btn-ghost" onClick={() => goMode('ivy')}>Go to Ivy mode</button></div>
           </Panel>
         ) : mode === 'focus' ? (
           <FocusMode clock={prefs.clock} timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
@@ -351,10 +353,13 @@ export default function App() {
               setMood(reviewed + 1 >= reviewQueue.length ? 'celebrate' : 'welcome')
             }} />
         ) : (
-          <AmbientMode scene={prefs.scene} setScene={(s) => setPrefs({ scene: s })}
+          <IvyMode name={user?.name} reviewsDue={reviewQueue.length - reviewed} topics={topics} focusMin={weekMin}
             nextPart={note.subChapters[nextUnread === -1 ? 0 : nextUnread].title}
-            onSkim={() => { setSubIdx(nextUnread === -1 ? 0 : nextUnread); setReading(true); goMode('focus') }}
-            onCards={() => goMode('review')} />
+            onAction={(a) => {
+              if (a === 'read') { setSubIdx(nextUnread === -1 ? 0 : nextUnread); setReading(true); goMode('focus') }
+              else if (a === 'focus') { setReading(false); goMode('focus'); if (!timer.running) timer.start() }
+              else goMode(a)
+            }} />
         )}
       </main>
 
@@ -393,7 +398,7 @@ export default function App() {
             <p>You left the DearIvy screen on your phone, so {mode === 'lecture' ? 'the lecture' : 'your review'} is on hold.</p>
             <p className="reset-blocked" role="status">Open DearIvy on your phone again to carry on. This closes by itself.</p>
             <div className="controls">
-              <button className="btn btn-ghost" onClick={() => { unpairPhone(); goMode('ambient') }}>Unpair and go to Ambient</button>
+              <button className="btn btn-ghost" onClick={() => { unpairPhone(); goMode('ivy') }}>Unpair and go to Ivy mode</button>
             </div>
           </div>
         </div>

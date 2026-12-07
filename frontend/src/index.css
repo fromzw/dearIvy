@@ -36,13 +36,6 @@ input, textarea { font: inherit; color: inherit; }
 .bg-light { background-image: linear-gradient(130deg, #e9efe9, #f4f3ee, #e3ebe5, #f1ece4); }
 @keyframes drift { from { background-position: 0% 30%; } to { background-position: 100% 70%; } }
 
-/* Ambient scenes: dark bases under the particle canvas */
-.scene-rain { background: radial-gradient(ellipse at 30% 20%, #1f2e36, #0f1619 70%); animation: none; }
-.scene-starry { background: linear-gradient(180deg, #121633, #1e2246 55%, #2a2a4a); animation: none; }
-.scene-fireflies { background: radial-gradient(ellipse at 50% 90%, #1d2e1f, #0d150f 70%); animation: none; }
-.scene-snow { background: linear-gradient(180deg, #1c2638, #2c3850 70%, #3a4660); animation: none; }
-.scene-plain { background: linear-gradient(160deg, #1a201d, #121614); animation: none; }
-.scene-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 
 .glass {
   background: var(--glass);
@@ -244,37 +237,88 @@ input, textarea { font: inherit; color: inherit; }
 .typing i:nth-child(2) { animation-delay: 0.2s; } .typing i:nth-child(3) { animation-delay: 0.4s; }
 @keyframes blink { 40% { opacity: 1; transform: translateY(-2px); } }
 
-/* Ambient mode (Figure 4.5) */
-.ambient { display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; }
+/* Ivy mode: the time right now beside the chat with Ivy */
+.ivy-mode { width: min(1080px, 100%); height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 480px); gap: 44px; align-items: center; }
+.ivy-side { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
 .clock { font-size: clamp(5rem, 13vw, 9.5rem); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.ivy-side .clock { display: flex; align-items: flex-start; gap: 0.12em; font-size: calc(clamp(4.6rem, 9vw, 8.6rem) * var(--timer-scale, 1)); }
+.clock-secs { font-size: 0.26em; line-height: 1.2; margin-top: 0.22em; opacity: 0.55; font-variant-numeric: tabular-nums; min-width: 1.3em; }
+.ivy-date { margin: 4px 0 0; font-size: 0.82rem; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 600; color: var(--ink-soft); }
 .greeting { margin: 0 0 8px; font-size: 1.5rem; font-style: italic; font-weight: 600; color: var(--ink); }
-.ambient-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-.ambient-actions .ivy-mark { color: var(--on-accent); }
-.scene-picker { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
-.scene-picker .muted { margin-right: 4px; }
-.ambient.chatting { gap: 16px; width: min(560px, 100%); height: 100%; }
-.clock-line { display: flex; align-items: baseline; gap: 10px; }
-.clock-line .display { font-size: 2.3rem; }
-.clock-line em { font-size: 1.05rem; font-weight: 600; color: var(--ink-soft); }
-.chat { width: 100%; flex: 1; min-height: 0; max-height: 520px; display: flex; flex-direction: column; text-align: left; overflow: hidden; border-radius: 22px; }
-.chat-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--glass-border); }
-.chat-head div { flex: 1; display: flex; flex-direction: column; }
+.ivy-quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.btn.sm { padding: 9px 16px; font-size: 0.88rem; }
+.ivy-relaxed { margin: 6px 0 0; }
+
+.chat { width: 100%; height: min(600px, 100%); min-height: 0; display: flex; flex-direction: column; text-align: left; overflow: hidden; border-radius: 24px; }
+.chat-head { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 16px; border-bottom: 1px solid var(--glass-border); }
+.chat-head > div { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .chat-head strong { font-size: 1.15rem; }
-.chat-head small { color: var(--ink-soft); font-size: 0.75rem; }
-.ivy-badge { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--tile); color: var(--accent); }
-.chat-list { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: none; }
+.chat-head small { color: var(--ink-soft); font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-clock { font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-soft); padding: 5px 10px; border-radius: 999px; background: var(--tile); display: none; }
+.chat-head .icon-btn { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-soft); }
+.chat-head .icon-btn:hover:not(:disabled) { background: var(--tile); color: var(--ink); }
+.chat-head .icon-btn:disabled { opacity: 0.4; }
+.ivy-badge { position: relative; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--tile); color: var(--accent); flex: none; }
+.ivy-badge::after { content: ''; position: absolute; right: 1px; bottom: 1px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px rgba(20, 28, 24, 0.9), 0 0 8px var(--accent); }
+.chat-list { flex: 1; overflow-y: auto; padding: 14px 16px 8px; display: flex; flex-direction: column; gap: 3px; scrollbar-width: none; overscroll-behavior: contain; }
 .chat-list::-webkit-scrollbar { display: none; }
-.bubble { margin: 0; max-width: 82%; padding: 11px 14px; line-height: 1.5; font-size: 0.93rem; border-radius: 16px; }
-.bubble.ivy { align-self: flex-start; background: var(--glass-strong); border-bottom-left-radius: 6px; }
-.bubble.me { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 6px; }
-.bubble.typing { padding: 14px 16px; }
-.chat-suggest { display: flex; gap: 6px; padding: 0 16px 12px; flex-wrap: wrap; }
-.chat-suggest .chip { background: transparent; }
-.chat-input { display: flex; gap: 10px; padding: 12px 14px 14px; border-top: 1px solid var(--glass-border); }
-.chat-input input { flex: 1; border-radius: 999px; border: 1px solid var(--glass-border); background: var(--tile); padding: 12px 16px; outline: none; }
-.chat-input input:focus { border-color: var(--accent); }
-.send { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; flex: none; }
-.send:disabled { opacity: 0.5; }
+.chat-day { display: flex; justify-content: center; margin: 6px 0 10px; }
+.chat-day span { font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; color: var(--ink-soft); padding: 4px 10px; border-radius: 999px; background: var(--tile); }
+.msg { display: flex; flex-direction: column; animation: msgIn 0.35s var(--ease, ease) both; }
+.msg.first { margin-top: 9px; }
+.msg-row { display: flex; align-items: flex-end; gap: 8px; }
+.msg.me .msg-row { justify-content: flex-end; }
+.msg-avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--accent); align-self: flex-start; }
+.msg.ivy.first .msg-avatar { background: var(--tile); }
+.msg-body { display: flex; flex-direction: column; gap: 5px; max-width: 84%; min-width: 0; }
+.msg.me .msg-body { align-items: flex-end; }
+.msg.ivy .msg-body { align-items: flex-start; }
+.bubble { margin: 0; padding: 10px 14px; line-height: 1.5; font-size: 0.93rem; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble.ivy { background: var(--glass-strong); border: 1px solid var(--glass-border); }
+.bubble.me { background: var(--accent); color: var(--on-accent); }
+.msg.ivy:not(.first) .bubble { border-top-left-radius: 6px; } .msg.ivy:not(.last) .bubble { border-bottom-left-radius: 6px; }
+.msg.ivy.first.last .bubble, .msg.ivy.last .bubble { border-bottom-left-radius: 6px; }
+.msg.me:not(.first) .bubble { border-top-right-radius: 6px; } .msg.me .bubble { border-bottom-right-radius: 6px; }
+.bubble.typing { padding: 13px 16px; color: var(--ink-soft); }
+.caret { display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: -2px; border-radius: 2px; background: var(--accent); opacity: 0.7; animation: blink 1s infinite; }
+.msg-source { font-size: 0.72rem; color: var(--ink-soft); padding: 0 6px; }
+.msg-source::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.msg-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.msg-actions .chip { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--ink); font-weight: 600; }
+.msg-actions .chip:hover { background: var(--accent); color: var(--on-accent); }
+.msg-time { font-size: 0.68rem; color: var(--ink-soft); padding: 0 6px; font-variant-numeric: tabular-nums; }
+@keyframes msgIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.chat-suggest { display: flex; gap: 6px; padding: 8px 16px 10px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 88%, transparent); }
+.chat-suggest::-webkit-scrollbar { display: none; }
+.chat-suggest .chip { background: transparent; white-space: nowrap; flex: none; }
+.chat-suggest .chip:hover:not(:disabled) { background: var(--tile); }
+.chat-suggest .chip:disabled { opacity: 0.5; }
+.chat-input { display: flex; align-items: flex-end; gap: 10px; padding: 12px 14px 14px; border-top: 1px solid var(--glass-border); }
+.chat-input textarea { flex: 1; resize: none; border-radius: 22px; border: 1px solid var(--glass-border); background: var(--tile); padding: 11px 16px; outline: none; line-height: 1.4; max-height: 132px; scrollbar-width: thin; }
+.chat-input textarea:focus { border-color: var(--accent); }
+.send { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; flex: none; transition: transform 0.2s, opacity 0.2s; }
+.send:not(:disabled):hover { transform: scale(1.06); }
+.send:disabled { opacity: 0.45; }
+@media (max-width: 960px) {
+  .ivy-mode { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px; width: min(560px, 100%); justify-items: stretch; align-items: stretch; }
+  .ivy-side { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .ivy-side .clock { font-size: 2.4rem; }
+  .ivy-side .greeting { font-size: 1.05rem; margin: 0; color: var(--ink-soft); }
+  .ivy-date, .ivy-quick, .ivy-relaxed { display: none; }
+  .chat { height: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .msg, .caret { animation: none; } }
+
+/* Settings: which modes use the student's look */
+.look-modes { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.look-modes > .muted:first-child { margin-right: 4px; }
+.look-chip { display: inline-flex; align-items: center; gap: 7px; }
+.look-tick { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.6; display: grid; place-items: center; }
+.look-chip.on .look-tick { opacity: 1; background: currentColor; box-shadow: inset 0 0 0 2.5px var(--accent); }
+.look-note { flex-basis: 100%; font-size: 0.78rem; }
+
+/* Modes left out of the student's look */
+.bg-plain { background: linear-gradient(160deg, #1d2420, #121614); animation: none; }
 
 /* Menu pages (Section 4.2.4) */
 .panel { width: min(820px, 100%); max-height: calc(100vh - 218px); display: flex; flex-direction: column; padding: 28px 32px 30px; border-radius: 26px; background: var(--glass-strong); }
@@ -334,7 +378,6 @@ button.stat:hover { background: var(--glass-strong); }
 
 .settings .section-label:first-child { margin-top: 4px; }
 .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
-.tiles.five { grid-template-columns: repeat(5, 1fr); }
 .tile-pick { height: 76px; border-radius: 14px; border: 2px solid transparent; padding: 10px 12px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start;
   color: #fff; font-weight: 600; font-size: 0.88rem; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08); text-shadow: 0 1px 4px rgba(0,0,0,0.4); }
 .tile-pick small { font-weight: 400; font-size: 0.7rem; opacity: 0.8; }
@@ -345,14 +388,6 @@ button.stat:hover { background: var(--glass-strong); }
 .bgt-dusk { background: linear-gradient(135deg, #2a2030, #5a3a52); }
 .bgt-lavender { background: linear-gradient(135deg, #221f38, #4a4078); }
 .bgt-graphite { background: linear-gradient(135deg, #1b1d20, #3a3d41); }
-.sct-rain { background: repeating-linear-gradient(100deg, transparent 0 14px, rgba(190,215,230,0.18) 14px 15px), radial-gradient(ellipse at 30% 20%, #2a3e48, #0f1619 80%); }
-.sct-starry { background: radial-gradient(circle at 20% 30%, #fff 0 1px, transparent 2px), radial-gradient(circle at 70% 20%, #fff 0 1px, transparent 2px),
-  radial-gradient(circle at 55% 60%, #fff 0 1px, transparent 2px), linear-gradient(180deg, #121633, #2a2a4a); }
-.sct-fireflies { background: radial-gradient(circle at 30% 45%, rgba(236,240,160,0.8) 0 2px, transparent 8px), radial-gradient(circle at 70% 30%, rgba(236,240,160,0.7) 0 2px, transparent 8px),
-  radial-gradient(ellipse at 50% 90%, #24392a, #0d150f 80%); }
-.sct-snow { background: radial-gradient(circle at 25% 30%, #fff 0 2px, transparent 3px), radial-gradient(circle at 65% 50%, #fff 0 2px, transparent 3px),
-  radial-gradient(circle at 45% 20%, #fff 0 1.5px, transparent 3px), linear-gradient(180deg, #1c2638, #3a4660); }
-.sct-plain { background: linear-gradient(160deg, #222a26, #121614); }
 .theme-pills { display: flex; gap: 10px; flex-wrap: wrap; }
 .pill { display: inline-flex; align-items: center; gap: 10px; padding: 7px 16px 7px 8px; border-radius: 999px; background: var(--tile); border: 2px solid transparent; font-size: 0.92rem; }
 .pill.on { border-color: var(--accent); }
@@ -501,8 +536,9 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 
 .dock-pill { position: absolute; top: 7px; left: 7px; width: 70px; height: calc(100% - 14px); border-radius: 16px; background: var(--accent);
   box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 40%, transparent), inset 0 1px 0 rgba(255,255,255,0.35);
-  transition: transform 0.5s var(--ease), opacity 0.3s; }
+  transform: translateX(calc(var(--i, 0) * 74px)); transition: transform 0.5s var(--ease), opacity 0.3s; }
 .dock-item { position: relative; z-index: 1; }
+@media (max-width: 720px) { .dock-pill { width: 62px; transform: translateX(calc(var(--i, 0) * 66px)); } }
 .dock-item.on { background: none; }
 
 /* Ivy hint */
@@ -1224,3 +1260,6 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .reset { --ink: #eef3ef; --ink-soft: rgba(238, 243, 239, 0.72); color: var(--ink); background: rgba(24, 32, 28, 0.96); }
 .reset .muted { color: var(--ink-soft); }
 .reset .btn-ghost { color: var(--ink); background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.18); }
+
+/* Slides and their explanations are paper-white, so they keep dark ink when Lecture uses the student's look */
+.app:not(.light) .slide, .app:not(.light) .explain { --ink: #22302a; --ink-soft: #4f5c55; --accent: var(--accent-deep); color: var(--ink); }
