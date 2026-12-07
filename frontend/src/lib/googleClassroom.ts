@@ -18,7 +18,7 @@ export interface GoogleLink {
 }
 
 // The DearIvy app's Client ID. It is public by design (there is no secret); VITE_GOOGLE_CLIENT_ID overrides it.
-export const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || ''
+export const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || '54285931591-6dc02b7vblk39k4pbaf71nga2545ga5j.apps.googleusercontent.com'
 
 const S = 'https://www.googleapis.com/auth/'
 export const GOOGLE_SCOPES = [
