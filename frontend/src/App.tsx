@@ -60,7 +60,8 @@ export default function App() {
   useEffect(() => setSaveError(!savePrefs(prefs)), [prefs])
   useEffect(() => applyFont(prefs.font), [prefs.font])
   const [splash, setSplash] = useState(() => prefs.splash && !noSplash)
-  const endSplash = useCallback(() => setSplash(false), [])
+  const [entered, setEntered] = useState(false)
+  const endSplash = useCallback(() => { setSplash(false); setEntered(true) }, [])
 
   // Animated backgrounds lean a little away from the pointer, eased by CSS.
   const appRef = useRef<HTMLDivElement>(null)
@@ -181,7 +182,7 @@ export default function App() {
   const bgClass = light ? 'bg-light' : mode === 'ambient' ? `scene-${prefs.scene.split(' ')[0].toLowerCase()}` : `bg-${prefs.bg.toLowerCase()}`
 
   return (
-    <div ref={appRef} className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.glass === 'Solid' ? 'solid' : ''} glass-${prefs.glass.toLowerCase()} motion-${prefs.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${prefs.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${prefs.accentShift ? 'accent-shift' : ''}`}
+    <div ref={appRef} className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.glass === 'Solid' ? 'solid' : ''} glass-${prefs.glass.toLowerCase()} motion-${prefs.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${prefs.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${prefs.accentShift ? 'accent-shift' : ''} ${entered ? 'entered' : ''}`}
       style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--base-accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
       {!light && mode !== 'ambient' && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
       {!light && mode !== 'ambient' && <BackdropOverlay kind={prefs.overlay} />}
