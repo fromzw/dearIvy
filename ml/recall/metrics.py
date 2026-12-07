@@ -42,3 +42,11 @@ def calibration_curve(y: np.ndarray, p: np.ndarray, n_bins: int = 20):
 def summary(y: np.ndarray, p: np.ndarray) -> dict:
     return {"log_loss": log_loss(y, p), "rmse_bins": rmse_bins(y, p), "auc": auc(y, p),
             "reviews": int(len(y)), "observed_recall": float(np.mean(y)) if len(y) else float("nan")}
+
+
+def wilcoxon_p(a: np.ndarray, b: np.ndarray) -> float:
+    """Two-sided Wilcoxon signed-rank test on paired per-student log losses."""
+    from scipy.stats import wilcoxon
+    if len(a) < 2 or np.allclose(a, b):
+        return float("nan")
+    return float(wilcoxon(a, b).pvalue)

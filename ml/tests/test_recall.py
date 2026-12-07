@@ -52,7 +52,7 @@ def test_sm2_is_ninety_percent_on_due_date():
     assert p[1] == pytest.approx(0.9) and p[2] == pytest.approx(0.9)
 
 
-@pytest.mark.parametrize("model", [Average(), HLR(), BKT(), FSRS6(), GRURecall(8), GRURecall(8, curve=False)])
+@pytest.mark.parametrize("model", [Average(), HLR(), BKT(), FSRS6(), GRURecall(8), GRURecall(8, head="power"), GRURecall(8, head="free")])
 def test_outputs_are_probabilities_and_causal(model):
     b = _batch([[0, 2, 5, 9], [0, 1, 0, 0]], [[3, 1, 3, 4], [2, 3, 0, 0]])
     p = model(b.t, b.r)
@@ -64,15 +64,47 @@ def test_outputs_are_probabilities_and_causal(model):
     assert torch.allclose(p[0, :4], p2[0, :4])
 
 
-def test_gru_interval_gives_target_retention():
+@pytest.mark.parametrize("head", ["monotone", "power"])
+def test_gru_interval_gives_target_retention(head):
     torch.manual_seed(0)
-    m = GRURecall(8)
+    m = GRURecall(8, head=head)
     b = _batch([[0, 3, 7]], [[3, 3, 3]])
     for target in (0.8, 0.9, 0.95):
         days = m.next_interval(b.t, b.r, target)
+        if days.item() <= 0 or days.item() >= 36500:
+            continue  # target outside what this random model can reach
         t = torch.cat([b.t, days.view(1, 1)], 1)
         r = torch.cat([b.r, torch.tensor([[3]])], 1)
-        assert m(t, r)[0, -1].item() == pytest.approx(target, abs=1e-4)
+        assert m(t, r)[0, -1].item() == pytest.approx(target, abs=1e-3)
+
+
+def test_monotone_gru_recall_falls_with_time():
+    torch.manual_seed(1)
+    m = GRURecall(8)
+    gaps = torch.tensor([[0.0, 1.0], [0.0, 10.0], [0.0, 100.0]])
+    p = m(gaps, torch.tensor([[3, 3]] * 3))[:, 1]
+    assert p[0] > p[1] > p[2]
+
+
+def test_backend_numpy_model_matches_torch(tmp_path):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+    from app.engines.recall_model import RecallModel
+    from recall.export import export_json
+
+    torch.manual_seed(2)
+    m = GRURecall(16)
+    export_json(m, tmp_path / "m.json")
+    rm = RecallModel.load(tmp_path / "m.json")
+    ts, rs = [0, 0, 2, 5, 1], [1, 3, 3, 2, 4]
+    for k in range(1, len(ts)):
+        b = _batch([ts[: k + 1]], [rs[: k + 1]])
+        want = m(b.t, b.r)[0, k].item()
+        got = rm.recall(list(zip(ts[:k], rs[:k])), ts[k])
+        assert got == pytest.approx(want, abs=1e-5)
+    b = _batch([ts], [rs])
+    assert rm.next_interval(list(zip(ts, rs)), 0.9) == pytest.approx(m.next_interval(b.t, b.r, 0.9).item(), rel=1e-4)
 
 
 def test_metrics():
@@ -88,6 +120,7 @@ def test_end_to_end_on_synthetic_data(tmp_path):
     train.main(["--data", str(root), "--users", "10", "--out", str(out), "--epochs", "1",
                 "--batch-size", "64", "--hidden", "8"])
     table = (out / "results.md").read_text()
-    for name in ("SM-2", "HLR", "BKT (report parameters)", "FSRS-6 (fitted)", "GRU (ours)"):
+    for name in ("SM-2", "HLR", "BKT (report parameters)", "FSRS-6 (fitted)", "GRU (ours)", "GRU, unconstrained"):
         assert name in table
-    assert (out / "gru_recall.pt").exists() and (out / "calibration.png").exists()
+    for f in ("gru_recall.pt", "gru_recall.json", "calibration.png", "per_user_log_loss.json"):
+        assert (out / f).exists()

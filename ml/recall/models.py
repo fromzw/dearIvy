@@ -173,28 +173,35 @@ class FSRS6(nn.Module):
 class GRURecall(nn.Module):
     """DearIvy's recall model.
 
-    A GRU reads each review (log gap in days, one-hot rating). After review
-    i-1 its hidden state is mapped to a memory stability S (days), and recall
-    after a gap t follows a power forgetting curve with a learned decay d:
+    A GRU reads each review as [log(1 + gap in days), one-hot rating]. After
+    review i-1 its hidden state h gives the recall probability for review i
+    after a gap of t days. Three heads are compared:
 
-        p = (1 + f * t / S) ** (-d),   f = 0.9 ** (-1/d) - 1
-
-    so S is exactly the gap at which recall falls to 90%, and the next
-    interval for a target retention r is  S / f * (r ** (-1/d) - 1).
-    With curve=False the head predicts p directly from [h, log1p(t)]
-    instead (the ablation without the forgetting-curve constraint).
+    "monotone" (ours): p = sigmoid(a(h) - b(h) * log(1 + t)),  b(h) > 0.
+        Recall always falls as the gap grows, the shape of the curve is
+        learned per card, and the interval for a target retention r has a
+        closed form: t = exp((a - logit(r)) / b) - 1.
+    "power": S = exp(s(h)), p = (1 + f t / S) ** (-d) with one learned decay
+        d for everyone (the FSRS-style curve, kept as an ablation).
+    "free": p = sigmoid(MLP([h, log(1 + t)])), no constraint on t
+        (an ablation; recall may even rise with t, so its interval is only a
+        bisection that assumes it falls).
     """
 
-    def __init__(self, hidden: int = 32, layers: int = 1, curve: bool = True):
+    NAMES = {"monotone": "GRU (ours)", "power": "GRU, power curve", "free": "GRU, unconstrained"}
+
+    def __init__(self, hidden: int = 32, layers: int = 1, head: str = "monotone"):
         super().__init__()
-        self.curve = curve
-        self.name = "GRU (ours)" if curve else "GRU, no curve"
+        assert head in self.NAMES
+        self.head_type = head
+        self.hidden, self.layers = hidden, layers
+        self.name = self.NAMES[head]
         self.gru = nn.GRU(5, hidden, num_layers=layers, batch_first=True)
-        if curve:
-            self.head = nn.Sequential(nn.Linear(hidden, hidden), nn.ReLU(), nn.Linear(hidden, 1))
+        n_in = hidden + 1 if head == "free" else hidden
+        n_out = 2 if head == "monotone" else 1
+        self.head = nn.Sequential(nn.Linear(n_in, hidden), nn.ReLU(), nn.Linear(hidden, n_out))
+        if head == "power":
             self.raw_decay = nn.Parameter(torch.tensor(-1.5))
-        else:
-            self.head = nn.Sequential(nn.Linear(hidden + 1, hidden), nn.ReLU(), nn.Linear(hidden, 1))
 
     @staticmethod
     def features(t, r):
@@ -208,28 +215,47 @@ class GRURecall(nn.Module):
         h, _ = self.gru(self.features(t, r))
         return h  # h[:, i] summarises reviews 0..i
 
-    def stability(self, h):
-        return torch.exp(self.head(h).squeeze(-1).clamp(-7, 10.5))
+    def curve_params(self, h):
+        """monotone: (a, b); power: stability S."""
+        out = self.head(h)
+        if self.head_type == "monotone":
+            return out[..., 0], torch.nn.functional.softplus(out[..., 1]) + 1e-3
+        return torch.exp(out.squeeze(-1).clamp(-7, 10.5))
+
+    def recall(self, h, t):
+        if self.head_type == "monotone":
+            a, b = self.curve_params(h)
+            return torch.sigmoid(a - b * torch.log1p(t))
+        if self.head_type == "power":
+            S = self.curve_params(h)
+            d = self.decay()
+            f = 0.9 ** (-1 / d) - 1
+            return (1 + f * t / S) ** (-d)
+        return torch.sigmoid(self.head(torch.cat([h, torch.log1p(t).unsqueeze(-1)], -1)).squeeze(-1))
 
     def forward(self, t, r):
         h = self.states(t, r)
         prev = torch.nn.functional.pad(h[:, :-1], (0, 0, 1, 0))  # state before review i
-        if self.curve:
-            S = self.stability(prev)
-            d = self.decay()
-            f = 0.9 ** (-1 / d) - 1
-            p = (1 + f * t / S) ** (-d)
-        else:
-            p = torch.sigmoid(self.head(torch.cat([prev, torch.log1p(t).unsqueeze(-1)], -1)).squeeze(-1))
-        return _clip(p)
+        return _clip(self.recall(prev, t))
 
     @torch.no_grad()
     def next_interval(self, t, r, retention: float = 0.9) -> torch.Tensor:
         """Days until predicted recall drops to `retention`, after the last review of each sequence."""
-        assert self.curve
         h = self.states(t, r)
         last = (r > 0).sum(1) - 1
-        S = self.stability(h[torch.arange(len(last)), last])
-        d = self.decay()
-        f = 0.9 ** (-1 / d) - 1
-        return S / f * (retention ** (-1 / d) - 1)
+        h = h[torch.arange(len(last)), last]
+        if self.head_type == "monotone":
+            a, b = self.curve_params(h)
+            logit = math.log(retention / (1 - retention))
+            return (torch.exp((a - logit) / b) - 1).clamp(min=0.0, max=36500.0)
+        if self.head_type == "power":
+            S = self.curve_params(h)
+            d = self.decay()
+            f = 0.9 ** (-1 / d) - 1
+            return S / f * (retention ** (-1 / d) - 1)
+        lo, hi = torch.zeros(len(h)), torch.full((len(h),), 36500.0)
+        for _ in range(60):  # bisection, assuming recall falls as the gap grows
+            mid = (lo + hi) / 2
+            above = self.recall(h, mid) > retention
+            lo, hi = torch.where(above, mid, lo), torch.where(above, hi, mid)
+        return (lo + hi) / 2

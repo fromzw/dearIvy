@@ -72,21 +72,55 @@ def fit(model, train_seqs, val_seqs, device, epochs, lr, batch_size, log):
     return model
 
 
+MODEL_NAMES = ["AVG", "SM-2", "HLR", "BKT (report parameters)", "BKT (fitted)",
+               "FSRS-6 (default weights)", "FSRS-6 (fitted)",
+               "GRU, unconstrained", "GRU, power curve", "GRU (ours)"]
+OURS = "GRU (ours)"
+
+
+def build(name, hidden):
+    """(model, trained?, learning rate, is_neural) for a model label."""
+    return {
+        "AVG": lambda: (Average(), True, 0.05, False),
+        "SM-2": lambda: (SM2(), False, 0, False),
+        "HLR": lambda: (HLR(), True, 0.05, False),
+        "BKT (report parameters)": lambda: (BKT(), False, 0, False),
+        "BKT (fitted)": lambda: (BKT(), True, 0.05, False),
+        "FSRS-6 (default weights)": lambda: (FSRS6(), False, 0, False),
+        "FSRS-6 (fitted)": lambda: (FSRS6(), True, 0.02, False),
+        "GRU, unconstrained": lambda: (GRURecall(hidden, head="free"), True, 0.003, True),
+        "GRU, power curve": lambda: (GRURecall(hidden, head="power"), True, 0.003, True),
+        "GRU (ours)": lambda: (GRURecall(hidden, head="monotone"), True, 0.003, True),
+    }[name]()
+
+
+def pick_device(name):
+    if name != "auto":
+        return name
+    if torch.cuda.is_available():
+        return "cuda"
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
     ap.add_argument("--users", type=int, default=100, help="how many users to use (first N by id)")
     ap.add_argument("--out", default="results")
-    ap.add_argument("--epochs", type=int, default=8)
+    ap.add_argument("--epochs", type=int, default=8, help="epochs for the neural models")
+    ap.add_argument("--baseline-epochs", type=int, default=3, help="epochs for fitted baselines (few parameters, converge fast)")
     ap.add_argument("--hidden", type=int, default=32)
     ap.add_argument("--max-len", type=int, default=data.MAX_LEN)
     ap.add_argument("--batch-size", type=int, default=512)
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--skip", nargs="*", default=[], help="model names to skip, e.g. BKT")
+    ap.add_argument("--device", default="auto", help="auto, cpu, cuda or mps (neural models only)")
+    ap.add_argument("--models", nargs="*", default=MODEL_NAMES, help="labels to run (default: all)")
     args = ap.parse_args(argv)
 
     torch.manual_seed(args.seed)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    neural_device = pick_device(args.device)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     log_file = open(out / "train.log", "w")
@@ -98,7 +132,7 @@ def main(argv=None):
     users = data.list_users(args.data)[: args.users]
     rest, test_users = data.split_users(users, 0.2, args.seed)
     train_users, val_users = data.split_users(rest, 0.125, args.seed + 1)
-    log(f"{len(train_users)} train, {len(val_users)} validation, {len(test_users)} test users on {device}")
+    log(f"{len(train_users)} train, {len(val_users)} validation, {len(test_users)} test users; neural models on {neural_device}")
 
     t0 = time.time()
     train = load(args.data, train_users, args.max_len)
@@ -106,34 +140,20 @@ def main(argv=None):
     test = load(args.data, test_users, args.max_len)
     flat = lambda d: [s for seqs in d.values() for s in seqs]
     train_seqs, val_seqs = flat(train), flat(val)
-    log(f"loaded {len(train_seqs)} train cards in {time.time() - t0:.0f}s")
+    n_reviews = sum(len(s[0]) for s in train_seqs)
+    log(f"loaded {len(train_seqs)} train cards ({n_reviews} reviews) in {time.time() - t0:.0f}s")
 
-    # (model, trained?, learning rate)
-    candidates = [
-        (Average(), True, 0.05),
-        (SM2(), False, 0),
-        (HLR(), True, 0.05),
-        (BKT(), False, 0),
-        (BKT(), True, 0.05),
-        (FSRS6(), False, 0),
-        (FSRS6(), True, 0.02),
-        (GRURecall(args.hidden, curve=False), True, 0.005),
-        (GRURecall(args.hidden, curve=True), True, 0.005),
-    ]
     results, per_user, curves = {}, {}, {}
-    for model, trained, lr in candidates:
-        label = model.name + (" (fitted)" if trained and model.name in ("BKT", "FSRS-6") else "")
-        if model.name == "BKT" and not trained:
-            label = "BKT (report parameters)"
-        if model.name == "FSRS-6" and not trained:
-            label = "FSRS-6 (default weights)"
-        if model.name in args.skip or label in args.skip:
-            continue
-        log(f"{label}")
+    for label in [m for m in MODEL_NAMES if m in args.models]:
+        torch.manual_seed(args.seed)
+        model, trained, lr, neural = build(label, args.hidden)
+        device = neural_device if neural else "cpu"
+        log(label)
         t1 = time.time()
         model.to(device)
         if trained:
-            fit(model, train_seqs, val_seqs, device, args.epochs, lr, args.batch_size, log)
+            epochs = args.epochs if neural else args.baseline_epochs
+            fit(model, train_seqs, val_seqs, device, epochs, lr, args.batch_size, log)
         ys, ps = [], []
         per_user[label] = {}
         for u, seqs in test.items():
@@ -147,23 +167,33 @@ def main(argv=None):
         results[label]["seconds"] = round(time.time() - t1, 1)
         curves[label] = metrics.calibration_curve(y, p)
         log(f"  test: {json.dumps(results[label])}")
-        if isinstance(model, GRURecall) and model.curve:
-            torch.save(model.state_dict(), out / "gru_recall.pt")
-            log(f"  learned forgetting-curve decay d = {model.decay().item():.4f}")
+        if isinstance(model, GRURecall):
+            model.to("cpu")
+            tag = {"monotone": "gru_recall", "power": "gru_power", "free": "gru_free"}[model.head_type]
+            torch.save(model.state_dict(), out / f"{tag}.pt")
+            if model.head_type == "monotone":
+                from .export import export_json
+                export_json(model, out / "gru_recall.json")
+            if model.head_type == "power":
+                log(f"  learned forgetting-curve decay d = {model.decay().item():.4f}")
         if label == "FSRS-6 (fitted)":
             (out / "fsrs6_fitted_weights.json").write_text(json.dumps([round(x, 4) for x in model.w.tolist()]))
 
-    ours = "GRU (ours)"
-    if ours in per_user:
+    if OURS in per_user:
         for other in per_user:
-            if other == ours:
+            if other == OURS:
                 continue
-            common = [u for u in per_user[ours] if u in per_user[other]]
+            common = [u for u in per_user[OURS] if u in per_user[other]]
             if common:
-                wins = sum(per_user[ours][u] < per_user[other][u] for u in common)
-                results[other]["gru_better_for_users"] = f"{wins}/{len(common)}"
+                a = np.array([per_user[OURS][u] for u in common])
+                b = np.array([per_user[other][u] for u in common])
+                results[other]["gru_better_for_users"] = f"{int((a < b).sum())}/{len(common)}"
+                results[other]["gru_wins"] = int((a < b).sum())
+                results[other]["users_compared"] = len(common)
+                results[other]["wilcoxon_p"] = metrics.wilcoxon_p(a, b)
 
     (out / "metrics.json").write_text(json.dumps(results, indent=2))
+    (out / "per_user_log_loss.json").write_text(json.dumps({k: {str(u): v for u, v in d.items()} for k, d in per_user.items()}))
     write_table(results, out / "results.md", len(train_users), len(test_users))
     plot_calibration(curves, out / "calibration.png")
     log((out / "results.md").read_text())
@@ -171,10 +201,16 @@ def main(argv=None):
 
 def write_table(results, path, n_train, n_test):
     lines = [f"Test set: {n_test} unseen users ({n_train} used for training). Lower log loss and RMSE are better; higher AUC is better.", "",
-             "| Model | Log loss | RMSE (bins) | AUC | GRU better for |", "|---|---|---|---|---|"]
+             "| Model | Log loss | RMSE (bins) | AUC | GRU (ours) better for | Wilcoxon p |", "|---|---|---|---|---|---|"]
     for name, m in sorted(results.items(), key=lambda kv: kv[1]["log_loss"]):
-        lines.append(f"| {name} | {m['log_loss']:.4f} | {m['rmse_bins']:.4f} | {m['auc']:.4f} | {m.get('gru_better_for_users', '')} |")
+        lines.append(f"| {name} | {m['log_loss']:.4f} | {m['rmse_bins']:.4f} | {m['auc']:.4f} | {m.get('gru_better_for_users', '')} | {fmt_p(m.get('wilcoxon_p'))} |")
     path.write_text("\n".join(lines) + "\n")
+
+
+def fmt_p(p):
+    if p is None or p != p:
+        return ""
+    return "<0.001" if p < 0.001 else f"{p:.3f}"
 
 
 def plot_calibration(curves, path):
@@ -183,7 +219,7 @@ def plot_calibration(curves, path):
     import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(6, 6))
     ax.plot([0, 1], [0, 1], color="#999", linestyle="--", linewidth=1, label="perfect")
-    for name in ("SM-2", "BKT (report parameters)", "FSRS-6 (default weights)", "FSRS-6 (fitted)", "GRU (ours)"):
+    for name in ("SM-2", "BKT (report parameters)", "FSRS-6 (default weights)", "FSRS-6 (fitted)", "GRU, unconstrained", "GRU (ours)"):
         if name in curves:
             pred, obs, _ = curves[name]
             ax.plot(pred, obs, marker="o", markersize=3, linewidth=1.5, label=name)
