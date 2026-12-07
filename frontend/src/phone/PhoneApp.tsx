@@ -5,7 +5,7 @@ import { IvyMark } from '../components/IvyMark'
 import { fmt } from '../components/TimerRing'
 import { decodePair, encodePair, type PairPayload } from './pairing'
 import { ResetNotice } from '../components/ResetNotice'
-import { sendLink } from './link'
+import { listenLink, sendLink, type LinkPhase } from './link'
 import { QrScanner } from './QrScanner'
 import { applyFont } from '../fonts'
 import { loadPrefs } from '../prefs'
@@ -30,10 +30,16 @@ export default function PhoneApp() {
     setPair(p)
   }, [])
 
+  // Pair again: back to the scanner, with the link in the address bar dropped so a reload doesn't reopen the old pair.
+  const pairAgain = useCallback(() => {
+    setPair(null)
+    history.replaceState(null, '', location.pathname + '?phone&nosplash')
+  }, [])
+
   return (
     <div className="phone-app">
       <div className="app bg-chrome phone-bg"><ChromeBackdrop variant="chrome" /></div>
-      {pair ? <PhoneTimer pair={pair} onExit={() => setPair(null)} /> : (
+      {pair ? <PhoneTimer key={encodePair(pair)} pair={pair} onExit={() => setPair(null)} onPairAgain={pairAgain} /> : (
         <main className="pair-screen">
           <span className="brand display"><IvyMark size={22} /> DearIvy</span>
           <h1 className="display">Scan to focus</h1>
@@ -104,20 +110,77 @@ function usePhoneGuard(active: boolean, h: { leave: () => void; away: (closing: 
   }, [active, graceMs])
 }
 
-/** The timer, sized to fill a landscape screen. Leaving the page during focus resets the interval, as on the laptop. */
-function PhoneTimer({ pair, onExit }: { pair: PairPayload; onExit: () => void }) {
+type View = { phase: LinkPhase; running: boolean; end: number; left: number; total: number; label: string }
+
+/** A soft two-note chime made on the spot, so there is no sound file to load. */
+let audio: AudioContext | null = null
+function unlockAudio() {
+  try {
+    audio ??= new AudioContext()
+    void audio.resume()
+  } catch { /* no Web Audio */ }
+}
+function chime() {
+  if (!audio) return
+  const t = audio.currentTime
+  for (const [i, f] of [660, 880, 660, 880].entries()) {
+    const o = audio.createOscillator(), g = audio.createGain()
+    o.type = 'sine'; o.frequency.value = f
+    g.gain.setValueAtTime(0.0001, t + i * 0.28)
+    g.gain.exponentialRampToValueAtTime(0.35, t + i * 0.28 + 0.02)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.28 + 0.6)
+    o.connect(g).connect(audio.destination)
+    o.start(t + i * 0.28); o.stop(t + i * 0.28 + 0.65)
+  }
+}
+/** A system notification, for when the student is in another app. Only where the browser allows it. */
+function notify(text: string) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return
+  const opts = { body: text, icon: 'icon-192.png', tag: 'dearivy-break', renotify: true, vibrate: [200, 100, 200] } as NotificationOptions
+  const plain = () => { try { new Notification('DearIvy', opts) } catch { /* not allowed here */ } }
+  if (!navigator.serviceWorker) return plain()
+  navigator.serviceWorker.getRegistration().then((r) => { if (r) return r.showNotification('DearIvy', opts); plain() }).catch(plain)
+}
+
+const WARN_S = 30
+
+/**
+ * The timer, sized to fill a landscape screen. With a live link it follows the laptop's timer: start, pause, reset
+ * and breaks. Leaving the page during focus resets the interval on both. During a break the phone is free to use,
+ * and it chimes and buzzes 30 seconds before focus starts again.
+ */
+function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: () => void; onPairAgain: () => void }) {
   const code = encodePair(pair)
-  const [length] = useState(() => (pair.end > Date.now() ? Math.ceil((pair.end - Date.now()) / 1000) : pair.seconds))
+  const ch = pair.channel
   // A code this phone already walked away from opens on the reset notice instead of carrying on.
   const [lost, setLost] = useState<number | null>(() => (pair.phase === 'focus' ? loadLeft(code)?.lost ?? null : null))
-  const [end, setEnd] = useState<number | null>(() => (lost !== null ? null : Date.now() + length * 1000))
+  const [view, setView] = useState<View>(() => {
+    const live = pair.end > Date.now()
+    const left = live ? Math.ceil((pair.end - Date.now()) / 1000) : pair.seconds
+    // Without a link (an older code) the phone counts down by itself; with one it waits for the laptop to start.
+    const running = lost === null && (live || !ch)
+    return { phase: pair.phase === 'focus' ? 'focus' : 'short', running, end: Date.now() + left * 1000, left, total: left, label: pair.label }
+  })
   const [now, setNow] = useState(Date.now())
-  const remaining = end === null ? length : Math.max(0, Math.ceil((end - now) / 1000))
+  const remaining = view.running ? Math.max(0, Math.ceil((view.end - now) / 1000)) : Math.round(view.left)
+  const onBreak = view.phase !== 'focus'
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 250)
     return () => window.clearInterval(id)
   }, [])
+
+  // Follow the laptop. Its message says how much time is left, so the two clocks don't have to agree.
+  useEffect(() => {
+    if (!ch) return
+    const stop = listenLink(ch, { state: (s) => {
+      const left = s.leftMs / 1000
+      setView({ phase: s.phase, running: s.running && s.leftMs > 0, end: Date.now() + s.leftMs, left, total: s.total, label: s.label })
+      if (s.running) { setLost(null); saveLeft(null) }
+    } })
+    sendLink(ch, 'hello')
+    return stop
+  }, [ch])
 
   // Keep the screen awake and try for landscape (Android allows the lock in full screen; iPhone shows a rotate hint).
   useEffect(() => {
@@ -130,15 +193,14 @@ function PhoneTimer({ pair, onExit }: { pair: PairPayload; onExit: () => void })
   }, [])
 
   // Focus guard: leaving during a running focus interval throws away the unfinished part and stops the timer.
-  const running = end !== null && remaining > 0
-  const spent = () => (end === null ? 0 : length - Math.max(0, Math.ceil((end - Date.now()) / 1000)))
-  // Each step is also sent to the laptop, so its timer resets along with this one.
-  const ch = pair.channel
-  usePhoneGuard(pair.phase === 'focus' && running, {
+  const focusRunning = !onBreak && view.running && remaining > 0
+  const spent = () => (view.running ? view.total - Math.max(0, Math.ceil((view.end - Date.now()) / 1000)) : 0)
+  usePhoneGuard(focusRunning, {
     leave: () => {
-      setLost(spent())
-      setEnd(null)
-      saveLeft({ code, lost: spent() })
+      const gone = spent()
+      setLost(gone)
+      setView((v) => ({ ...v, running: false, left: v.total }))
+      saveLeft({ code, lost: gone })
       sendLink(ch, 'reset')
       navigator.vibrate?.([60, 80, 60])
     },
@@ -146,18 +208,56 @@ function PhoneTimer({ pair, onExit }: { pair: PairPayload; onExit: () => void })
     close: () => saveLeft({ code, lost: spent() }),
     stay: () => { saveLeft(null); sendLink(ch, 'back') },
   })
-  useEffect(() => { sendLink(ch, 'hello') }, [ch])
 
-  const restart = () => { saveLeft(null); setLost(null); setEnd(Date.now() + length * 1000); sendLink(ch, 'restart') }
+  // Break: 30 s before focus, chime, buzz and show a note (and a notification if the phone is in another app).
+  const [warned, setWarned] = useState<number | null>(null) // the end time of the break already warned about
+  const [alertsOn, setAlertsOn] = useState(() => 'Notification' in window && Notification.permission === 'granted')
+  const breakEnd = onBreak && view.running ? view.end : null
+  useEffect(() => {
+    if (breakEnd === null || warned === breakEnd) return
+    const fire = () => {
+      setWarned(breakEnd)
+      navigator.vibrate?.([200, 100, 200, 100, 400])
+      chime()
+      if (document.hidden) notify('Focus starts again in 30 seconds. Back to DearIvy.')
+    }
+    const wait = breakEnd - WARN_S * 1000 - Date.now()
+    if (wait <= 0) { if (breakEnd - Date.now() > 0) fire(); return }
+    const t = window.setTimeout(fire, wait)
+    return () => window.clearTimeout(t)
+  }, [breakEnd, warned])
+  const turnOnAlerts = () => {
+    unlockAudio()
+    setAlertsOn(true)
+    if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission().catch(() => {})
+  }
+  const soon = onBreak && view.running && remaining <= WARN_S && remaining > 0
+
+  const restart = () => {
+    saveLeft(null); setLost(null); unlockAudio()
+    setView((v) => ({ ...v, running: true, end: Date.now() + v.total * 1000 }))
+    sendLink(ch, 'restart')
+  }
   const endSession = () => { saveLeft(null); sendLink(ch, 'end'); onExit() }
+  const pairAgain = () => { saveLeft(null); sendLink(ch, 'unpair'); onPairAgain() }
 
-  const progress = 1 - remaining / length
+  const progress = 1 - remaining / view.total
+  const phaseName = remaining === 0 && !ch ? 'Done' : onBreak ? (view.phase === 'long' ? 'Long break' : 'Break') : view.running ? 'Focus' : 'Focus · paused'
   return (
     <>
-    <main className={`phone-timer ${remaining === 0 ? 'done' : ''}`} onDoubleClick={endSession}>
-      <span className="pt-phase">{remaining === 0 ? 'Done' : pair.phase === 'focus' ? 'Focus' : 'Break'}</span>
+    <main className={`phone-timer ${remaining === 0 && !ch ? 'done' : ''} ${onBreak ? 'on-break' : ''} ${soon ? 'soon' : ''}`} onPointerDown={unlockAudio}>
+      <button className="pt-pair" onClick={pairAgain}>Pair again</button>
+      <span className="pt-phase">{phaseName}</span>
       <span className="pt-time display">{fmt(remaining)}</span>
       <span className="pt-bar" aria-hidden="true"><i style={{ transform: `scaleX(${progress})` }} /></span>
+      {onBreak && (
+        <span className="pt-break">
+          {soon ? <b>Focus starts in {remaining} s. Put the phone down.</b>
+            : <>You’re free to use your phone. I’ll alert you 30 s before focus starts.</>}
+          {!alertsOn && !soon && <button className="btn btn-ghost sm" onClick={turnOnAlerts}>Turn on alert</button>}
+        </span>
+      )}
+      {!onBreak && !view.running && lost === null && ch && <span className="pt-break">Start the timer on your laptop. This screen follows it.</span>}
       <div className="rotate-hint" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M20 15a8 8 0 0 1-5 5.5M19 19l1-4 -4 .5" /></svg>
         <span>Turn your phone sideways</span>

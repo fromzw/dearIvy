@@ -1202,3 +1202,15 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
   .phone-reset .reset p { font-size: 0.88rem; line-height: 1.4; }
   .phone-reset .reset .controls { margin-top: 10px; }
 }
+/* Phone timer: pair again, and the break screen with its 30-second warning. */
+.pt-pair { position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); z-index: 3;
+  font: inherit; font-size: 0.8rem; color: var(--ink-soft); background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.pt-pair:active { background: rgba(255,255,255,0.16); }
+.pt-break { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; max-width: 80vw; text-align: center;
+  font-size: clamp(0.8rem, 3vh, 1rem); color: var(--ink-soft); }
+.pt-break b { color: var(--ink); font-weight: 600; }
+.phone-timer.on-break .pt-time { font-size: min(26vw, 48vh); }
+.phone-timer.soon .pt-time { animation: soonPulse 1s ease-in-out infinite; }
+@keyframes soonPulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .phone-timer.soon .pt-time { animation: none; } }
