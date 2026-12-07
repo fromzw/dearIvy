@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { playFile, playSound, setVolume as engineVolume, stopSound, type SoundId } from '../audio/engine'
+import { audioRunning, playFile, playSound, setVolume as engineVolume, stopSound, unlockAudio, type SoundId } from '../audio/engine'
 import { focusSounds } from '../data/sample'
 import { Note, Pause, Play, Plus, Skip, Volume } from './Icons'
 
@@ -45,12 +45,22 @@ export function MusicPlayer({ onBreak, musicInBreaks }: Props) {
   useEffect(() => () => stopSound(), [])
   useEffect(() => engineVolume(volume / 100), [volume])
 
-  const pick = (id: string) => { setTrackId(id); setPlaying(true); setOpen(false) }
+  // If the browser still holds sound back a moment after Play, say so instead of looking broken.
+  const [blocked, setBlocked] = useState(false)
+  useEffect(() => {
+    if (!sounding) { setBlocked(false); return }
+    const id = window.setTimeout(() => setBlocked(!audioRunning()), 900)
+    return () => window.clearTimeout(id)
+  }, [sounding, current?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pick = (id: string) => { unlockAudio(); setTrackId(id); setPlaying(true); setOpen(false) }
   const toggle = () => {
+    unlockAudio()
     if (!current) return pick(list[0].id)
     setPlaying(!playing)
   }
   const skip = () => {
+    unlockAudio()
     const i = list.findIndex((t) => t.id === trackId)
     setTrackId(list[(i + 1) % list.length].id)
   }
@@ -96,7 +106,7 @@ export function MusicPlayer({ onBreak, musicInBreaks }: Props) {
         </button>
         <div className="music-text">
           <strong>{current ? current.name : 'Study music'}</strong>
-          <small>{current ? (playing && held ? 'Paused for your break' : current.kind) : 'Off · tap to choose'}</small>
+          <small>{blocked ? 'Sound is blocked · tap play again' : current ? (playing && held ? 'Paused for your break' : current.kind) : 'Off · tap to choose'}</small>
         </div>
         <button className="round-btn" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause size={16} /> : <Play size={16} />}</button>
         <button className="round-btn plain" aria-label="Next sound" disabled={current === null} onClick={skip}><Skip size={16} /></button>

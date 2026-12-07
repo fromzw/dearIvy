@@ -114,6 +114,14 @@ export const focusSounds = [
   { id: 'jazzhop', name: 'Jazz-hop café', kind: 'Jazz-hop · 84 bpm', tint: ['#d8c37a', '#3a3320'] },
   { id: 'piano', name: 'Soft piano', kind: 'Piano · calm', tint: ['#a7b3d4', '#2f3450'] },
   { id: 'deep', name: 'Deep focus', kind: 'Ambient pads · 60 bpm', tint: ['#7fd0c4', '#183a38'] },
+  { id: 'neosoul', name: 'Neo-soul keys', kind: 'Neo-soul · 82 bpm', tint: ['#d6a07f', '#3a2618'] },
+  { id: 'gfunk', name: 'West-coast cruise', kind: 'G-funk rap beat · 92 bpm', tint: ['#f2c46b', '#3b2a12'] },
+  { id: 'citypop', name: 'City pop evening', kind: 'City pop · 104 bpm', tint: ['#f59ad8', '#3a1d38'] },
+  { id: 'synthwave', name: 'Night drive', kind: 'Synthwave · 96 bpm', tint: ['#b08cff', '#1d1a44'] },
+  { id: 'chillwave', name: 'Hazy chillwave', kind: 'Chillwave · 84 bpm', tint: ['#8fd0ff', '#1b2f45'] },
+  { id: 'bossa', name: 'Bossa study', kind: 'Bossa nova · 120 bpm', tint: ['#b5d98a', '#23361a'] },
+  { id: 'guitar', name: 'Acoustic morning', kind: 'Fingerpicked guitar · calm', tint: ['#e8c9a0', '#3a2d1f'] },
+  { id: 'strings', name: 'Quiet strings', kind: 'Strings and piano · 60 bpm', tint: ['#c7d3e8', '#262d3d'] },
 ] as const
 
 export const ivyQuotes = [

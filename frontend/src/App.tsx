@@ -239,7 +239,7 @@ export default function App() {
       )}
 
       {/* Zone 4: music */}
-      <MusicPlayer onBreak={timer.phase !== 'focus'} musicInBreaks={prefs.musicInBreaks} />
+      <MusicPlayer onBreak={timer.running && timer.phase !== 'focus'} musicInBreaks={prefs.musicInBreaks} />
 
       {/* Zone 5: dock */}
       <Dock mode={page ? ('' as Mode) : mode} onChange={goMode} />

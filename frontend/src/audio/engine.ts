@@ -4,6 +4,7 @@
 // from a local blob URL and never leave the device.
 
 export type SoundId = 'lofi' | 'rnb' | 'boombap' | 'office' | 'trap' | 'jazzhop' | 'piano' | 'deep'
+  | 'neosoul' | 'synthwave' | 'bossa' | 'citypop' | 'guitar' | 'gfunk' | 'strings' | 'chillwave'
 
 let ctx: AudioContext | null = null
 let master: GainNode
@@ -26,9 +27,23 @@ function ac() {
     wet.gain.value = 0.28
     reverb.connect(wet).connect(glue)
   }
-  if (ctx.state === 'suspended') void ctx.resume()
+  if (ctx.state !== 'running') void ctx.resume()
   return ctx
 }
+
+/**
+ * Call from inside a tap or click. Safari only lets sound start inside the gesture itself, and on an
+ * iPhone Web Audio follows the silent switch unless the page asks for playback audio.
+ */
+export function unlockAudio() {
+  try { (navigator as Navigator & { audioSession?: { type: string } }).audioSession!.type = 'playback' } catch { /* not supported */ }
+  const c = ac()
+  const b = c.createBuffer(1, 1, c.sampleRate)
+  const src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start()
+}
+
+/** Whether the browser is actually letting sound out (false while it waits for a tap). */
+export function audioRunning() { return ctx?.state === 'running' }
 
 function impulse(c: AudioContext, seconds: number, decay: number) {
   const len = c.sampleRate * seconds
@@ -223,7 +238,7 @@ interface Track {
   step: (s: number, bar: number, t: number, d: number, k: Kit, i: Inst) => void // d is one 16th in seconds
 }
 
-const chord = (root: number, shape: number[]) => shape.map((x) => root + x)
+const chord = (root: number, shape: readonly number[]) => shape.map((x) => root + x)
 const MAJ9 = [0, 4, 7, 11, 14], MIN9 = [0, 3, 7, 10, 14], MIN7 = [0, 3, 7, 10], DOM9 = [0, 4, 7, 10, 14], MAJ7 = [0, 4, 7, 11], MIN11 = [0, 3, 7, 10, 17]
 
 const tracks: Record<SoundId, Track> = {
@@ -356,6 +371,124 @@ const tracks: Record<SoundId, Track> = {
       if (s === 0) i.sub(root - 12, t, d * 14, 0.14)
       if (s % 4 === 0 && Math.random() < 0.6) i.bell(root + 24 + pick([0, 4, 7, 11, 14]), t, d * 10, 0.025, 2)
       if (s === 0 || s === 8) k.kick(t, 0.35)
+    },
+  },
+  // Neo-soul: lazy ninth chords that lean behind the beat, round bass, rim and soft hats.
+  neosoul: {
+    bpm: 82, swing: 0.28, bars: 4, gain: 1.05,
+    step(s, bar, t, d, k, i) {
+      const prog = [[51, MAJ9], [53, MIN9], [55, MIN7], [50, DOM9]] as const
+      const [root, shape] = prog[bar]
+      if (s === 0 || s === 7) chord(root, shape).forEach((n, j) => i.epiano(n, t + 0.03 + j * 0.03, d * (s ? 8 : 7), s ? 0.04 : 0.05))
+      if (s === 0) i.bass(root - 24, t, d * 3, 0.28)
+      if (s === 3) i.bass(root - 24 + 10, t, d * 2, 0.2)
+      if (s === 8) i.bass(root - 24 + 7, t, d * 4, 0.24)
+      if (s === 14) i.bass(root - 24 + 5, t, d * 2, 0.18)
+      if (s === 0 || s === 10) k.kick(t, 0.8)
+      if (s === 4 || s === 12) k.snare(t, 0.45)
+      if (s === 4 || s === 12) k.rim(t, 0.6)
+      if (s % 2 === 0) k.hat(t, s % 4 ? 0.45 : 0.7)
+    },
+  },
+  // Synthwave: driving eighth-note bass, an arpeggio and a wide pad, four-on-the-floor kick.
+  synthwave: {
+    bpm: 96, swing: 0, bars: 4, gain: 0.85,
+    step(s, bar, t, d, k, i) {
+      const prog = [[57, [0, 3, 7]], [53, [0, 4, 7]], [48, [0, 4, 7]], [55, [0, 4, 7]]] as const
+      const [root, shape] = prog[bar]
+      if (s === 0) i.pad(chord(root, [...shape, 12]), t, d * 16, 0.02, 1600)
+      if (s % 2 === 0) i.bass(root - 24 + (s % 4 === 2 ? 12 : 0), t, d * 1.6, 0.22)
+      const arp = [0, 1, 2, 3, 2, 1, 0, 2]
+      if (s % 2 === 0) i.pluck(root + 12 + [...shape, 12][arp[(s / 2) % 8]], t, d * 1.8, 0.035, 2600)
+      if (s % 4 === 0) k.kick(t, 0.75)
+      if (s === 4 || s === 12) { k.snare(t, 0.5); k.clap(t, 0.25) }
+      if (s % 2 === 1) k.hat(t, 0.35)
+    },
+  },
+  // Bossa nova: nylon-like plucked chords in the classic syncopation, walking bass on the root and fifth.
+  bossa: {
+    bpm: 120, swing: 0.05, bars: 4, gain: 1.15, lpf: 6000,
+    step(s, bar, t, d, k, i) {
+      const prog = [[55, MAJ7], [57, MIN7], [50, DOM9], [55, MAJ9]] as const
+      const [root, shape] = prog[bar]
+      if ([0, 3, 6, 10, 13].includes(s)) chord(root, shape).slice(1).forEach((n, j) => i.pluck(n, t + j * 0.012, d * 2.2, 0.026, 1800))
+      if (s === 0) i.bass(root - 24, t, d * 5, 0.26)
+      if (s === 6) i.bass(root - 24 + 7, t, d * 2, 0.22)
+      if (s === 8) i.bass(root - 24 + 7, t, d * 5, 0.24)
+      if (s === 14) i.bass(root - 24, t, d * 2, 0.2)
+      if ([0, 3, 6, 10, 12].includes(s)) k.rim(t, 0.7)
+      if (s % 2 === 0) k.shaker(t, s % 4 ? 0.7 : 1)
+      if (s === 0 || s === 8) k.kick(t, 0.4)
+    },
+  },
+  // City pop: bright major-seventh keys, a funky bass line and crisp drums.
+  citypop: {
+    bpm: 104, swing: 0.08, bars: 4, gain: 0.75,
+    step(s, bar, t, d, k, i) {
+      const prog = [[53, MAJ9], [52, MIN7], [50, MIN9], [55, DOM9]] as const
+      const [root, shape] = prog[bar]
+      if (s === 0 || s === 6 || s === 10) chord(root, shape).forEach((n, j) => i.epiano(n, t + j * 0.012, d * (s ? 3 : 6), 0.04))
+      const line = [0, null, 12, null, 0, 7, null, 10, 0, null, 12, 7, null, 5, 3, null]
+      const n = line[s]; if (n !== null) i.bass(root - 24 + n, t, d * 1.5, 0.24)
+      if (s === 2 || s === 9) i.bell(root + 24 + pick([0, 4, 7, 11]), t, d * 4, 0.025, 4)
+      if (s === 0 || s === 8 || s === 11) k.kick(t, 0.8)
+      if (s === 4 || s === 12) k.snare(t, 0.55)
+      if (s % 2 === 0) k.hat(t, 0.55); else if (s === 15) k.hat(t, 0.6, true)
+    },
+  },
+  // Acoustic guitar: gentle fingerpicked patterns over open chords, no drums.
+  guitar: {
+    bpm: 72, swing: 0.06, bars: 4, gain: 1.7, lpf: 4200,
+    step(s, bar, t, d, _k, i) {
+      const prog = [[52, [0, 7, 12, 15, 19]], [48, [0, 7, 12, 16, 19]], [55, [0, 7, 12, 16, 19]], [50, [0, 7, 12, 17, 21]]] as const
+      const [root, shape] = prog[bar]
+      const pattern = [0, 2, 1, 3, 4, 3, 1, 2]
+      if (s % 2 === 0) i.pluck(root - 12 + shape[pattern[(s / 2) % 8]], t, d * 6, s === 0 ? 0.045 : 0.03, 1500)
+      if (s === 0 || s === 8) i.bass(root - 24, t, d * 7, 0.18)
+    },
+  },
+  // West-coast funk beat: smooth whiny lead, deep sub, hand claps. Laid back, no vocals.
+  gfunk: {
+    bpm: 92, swing: 0.16, bars: 4, gain: 0.6,
+    step(s, bar, t, d, k, i) {
+      const prog = [[57, MIN9], [57, MIN9], [55, DOM9], [53, MAJ9]] as const
+      const [root, shape] = prog[bar]
+      if (s === 0) i.pad(chord(root, shape).slice(0, 4), t, d * 16, 0.016, 1400)
+      if (s === 0) i.sub(root - 24, t, d * 3, 0.26)
+      if (s === 6) i.sub(root - 24 + 7, t, d * 2, 0.2)
+      if (s === 10) i.sub(root - 24 + 12, t, d * 4, 0.22, root - 24 + 10)
+      const lead = [12, null, null, 15, null, 12, null, 10, null, null, 7, null, 10, null, null, null]
+      const n = lead[s]; if (n !== null && bar % 2 === 1) i.bell(root + 12 + n, t, d * 3, 0.03, 1.01)
+      if (s === 0 || s === 3 || s === 10) k.kick(t, 0.85)
+      if (s === 4 || s === 12) k.clap(t, 0.6)
+      if (s % 2 === 0) k.hat(t, s % 4 ? 0.5 : 0.75)
+      if (s === 14) k.hat(t, 0.5, true)
+    },
+  },
+  // Soft strings: slow, swelling chords and a high bell melody that comes and goes. Good for reading.
+  strings: {
+    bpm: 60, swing: 0, bars: 4, gain: 2.0, lpf: 5000,
+    step(s, bar, t, d, _k, i) {
+      const prog = [[50, [0, 7, 15, 19]], [46, [0, 7, 16, 19]], [53, [0, 7, 16, 19]], [48, [0, 7, 16, 21]]] as const
+      const [root, shape] = prog[bar]
+      if (s === 0) i.pad(chord(root, shape), t, d * 16.5, 0.022, 1800)
+      if (s === 0) i.bass(root - 12, t, d * 15, 0.12)
+      if (s % 4 === 0 && Math.random() < 0.5) i.piano(root + 24 + pick([0, 2, 3, 7]), t, d * 8, 0.03)
+    },
+  },
+  // Chillwave: hazy chords through a low filter, side-chained feel, slow kick and soft clap.
+  chillwave: {
+    bpm: 84, swing: 0.1, bars: 4, gain: 0.85, lpf: 3800,
+    step(s, bar, t, d, k, i) {
+      const prog = [[52, MAJ9], [57, MIN9], [55, MAJ7], [50, MIN11]] as const
+      const [root, shape] = prog[bar]
+      if (s % 4 === 1) i.pad(chord(root, shape).slice(0, 4), t, d * 3, 0.018, 1300)
+      if (s === 0) i.sub(root - 24, t, d * 8, 0.18)
+      if (s === 8) i.sub(root - 24 + 7, t, d * 6, 0.15)
+      if ((s === 2 || s === 10) && Math.random() < 0.7) i.bell(root + 12 + pick([0, 4, 7, 11, 14]), t, d * 6, 0.03, 2)
+      if (s === 0 || s === 8) k.kick(t, 0.7)
+      if (s === 4 || s === 12) k.clap(t, 0.35)
+      if (s % 2 === 0) k.shaker(t, 0.6)
     },
   },
 }
