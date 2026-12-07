@@ -1,11 +1,18 @@
 // Reading a student's own files in the browser, so notes and slides work before the backend exists.
-// PDF text comes from pdf.js, Word and PowerPoint files are unzipped and their XML read directly,
-// pictures go through Tesseract OCR, and plain text is split on its headings. Every reader returns
-// the same shape: blocks of text (some marked as headings) and, for slide-like files, one slide per page.
+// PDF text and pictures come from pdf.js, Word and PowerPoint files are unzipped and their XML and
+// media read directly, photos go through Tesseract OCR, and plain text is split on its headings.
+// Every reader returns the same shape: blocks in reading order (headings with a level, paragraphs,
+// list items and pictures) and, for slide-like files, one slide per page.
 import { shrinkImage } from './image'
 
-export interface Block { text: string; heading?: boolean }
-export interface SlideText { title: string; bullets: string[]; image?: string }
+export interface Block {
+  text: string // empty for a picture
+  heading?: boolean
+  level?: number // 0 is the document's title, 1 the biggest heading
+  list?: boolean // a bullet or numbered point
+  image?: string // a picture, as a JPEG data URL
+}
+export interface SlideText { title: string; bullets: string[]; image?: string; section?: boolean }
 export interface Extracted { blocks: Block[]; slides: SlideText[]; image?: string }
 
 export type FileKind = 'pdf' | 'docx' | 'pptx' | 'image' | 'text'
@@ -27,17 +34,61 @@ export function kindOf(name: string, mime = ''): FileKind | null {
 export const kindName: Record<FileKind, string> = { pdf: 'PDF', docx: 'Word document', pptx: 'PowerPoint', image: 'Picture', text: 'Text' }
 
 const clean = (s: string) => s.replace(/ /g, ' ').replace(/[ \t]+/g, ' ').trim()
+const BULLET = /^[•\-–*▪●◦○■□➢►✓]\s*/
 
 /** Reads any supported file. `onStep` reports progress such as "Page 3 of 12". */
 export async function extract(file: Blob, kind: FileKind, onStep?: (s: string) => void): Promise<Extracted> {
   if (kind === 'pdf') return readPdf(await file.arrayBuffer(), onStep)
-  if (kind === 'docx') return readDocx(new Uint8Array(await file.arrayBuffer()))
-  if (kind === 'pptx') return readPptx(new Uint8Array(await file.arrayBuffer()))
+  if (kind === 'docx') return readDocx(new Uint8Array(await file.arrayBuffer()), onStep)
+  if (kind === 'pptx') return readPptx(new Uint8Array(await file.arrayBuffer()), onStep)
   if (kind === 'image') return readImage(file, onStep)
   return readText(await file.text())
 }
 
+// ---------- pictures: shrunk to a size that reads well and stores small ----------
+
+const MAX_SIDE = 1100
+
+/** Draws a canvas (or part of it) into a JPEG data URL no bigger than MAX_SIDE. */
+function canvasToUrl(src: HTMLCanvasElement, sx = 0, sy = 0, sw = src.width, sh = src.height): string {
+  const k = Math.min(1, MAX_SIDE / Math.max(sw, sh))
+  const c = document.createElement('canvas')
+  c.width = Math.max(1, Math.round(sw * k))
+  c.height = Math.max(1, Math.round(sh * k))
+  const g = c.getContext('2d')!
+  g.fillStyle = '#fff'
+  g.fillRect(0, 0, c.width, c.height)
+  g.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.8)
+}
+
+/** A picture from inside a Word or PowerPoint file. Null for formats browsers can't show (EMF, WMF) and tiny icons. */
+async function mediaToUrl(bytes: Uint8Array, name: string): Promise<string | null> {
+  const ext = name.toLowerCase().split('.').pop() ?? ''
+  const type = ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp', svg: 'image/svg+xml' } as Record<string, string>)[ext]
+  if (!type) return null
+  try {
+    const bmp = await createImageBitmap(new Blob([bytes as BlobPart], { type }))
+    if (bmp.width < 48 || bmp.height < 48) { bmp.close(); return null }
+    const c = document.createElement('canvas')
+    c.width = bmp.width
+    c.height = bmp.height
+    c.getContext('2d')!.drawImage(bmp, 0, 0)
+    bmp.close()
+    return canvasToUrl(c)
+  } catch { return null }
+}
+
 // ---------- PDF ----------
+
+interface Line { text: string; y: number; size: number }
+interface PdfImage { x0: number; y0: number; x1: number; y1: number; page: number; key: string }
+
+type M = [number, number, number, number, number, number]
+const mul = (a: M, b: M): M => [
+  a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
+  a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5],
+]
 
 async function readPdf(data: ArrayBuffer, onStep?: (s: string) => void): Promise<Extracted> {
   const pdfjs = await import('pdfjs-dist')
@@ -48,142 +99,318 @@ async function readPdf(data: ArrayBuffer, onStep?: (s: string) => void): Promise
   try { doc = await task.promise } catch (e) {
     throw new Error((e as Error).name === 'PasswordException' ? 'This PDF is password protected. Save a copy without a password and try again.' : 'This PDF could not be opened.')
   }
-  const pages: string[][] = []
-  for (let n = 1; n <= doc.numPages; n++) {
-    onStep?.(`Reading page ${n} of ${doc.numPages}`)
-    const page = await doc.getPage(n)
-    const content = await page.getTextContent()
-    const lines: string[] = []
-    let line = ''
-    for (const it of content.items) {
-      if (!('str' in it)) continue
-      line += it.str
-      if (it.hasEOL) { if (clean(line)) lines.push(clean(line)); line = '' }
+  const { OPS } = pdfjs
+  const imageOps = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageXObjectRepeat])
+  const pages: Line[][] = []
+  const images: PdfImage[] = []
+  try {
+    // Pass 1: every page's text as lines, with their position and size, and where its pictures sit.
+    for (let n = 1; n <= doc.numPages; n++) {
+      onStep?.(`Reading page ${n} of ${doc.numPages}`)
+      const page = await doc.getPage(n)
+      const [, , pw, ph] = page.view
+      const content = await page.getTextContent()
+      const lines: Line[] = []
+      let text = '', y = 0, size = 0
+      for (const it of content.items) {
+        if (!('str' in it)) continue
+        if (!text) y = it.transform[5]
+        text += it.str
+        if (it.str.trim()) size = Math.max(size, Math.round(Math.hypot(it.transform[2], it.transform[3]) * 2) / 2 || it.height)
+        if (it.hasEOL) { if (clean(text)) lines.push({ text: clean(text), y, size }); text = ''; size = 0 }
+      }
+      if (clean(text)) lines.push({ text: clean(text), y, size })
+      pages.push(lines)
+
+      const ops = await page.getOperatorList()
+      let ctm: M = [1, 0, 0, 1, 0, 0]
+      const stack: M[] = []
+      for (let i = 0; i < ops.fnArray.length; i++) {
+        const fn = ops.fnArray[i], args = ops.argsArray[i] as unknown[]
+        if (fn === OPS.save) stack.push(ctm)
+        else if (fn === OPS.restore) ctm = stack.pop() ?? ctm
+        else if (fn === OPS.transform) ctm = mul(ctm, args as unknown as M)
+        else if (fn === OPS.paintFormXObjectBegin) { stack.push(ctm); if (Array.isArray(args?.[0]) && (args[0] as number[]).length === 6) ctm = mul(ctm, args[0] as M) }
+        else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() ?? ctm
+        else if (imageOps.has(fn)) {
+          const xs = [ctm[4], ctm[4] + ctm[0], ctm[4] + ctm[2], ctm[4] + ctm[0] + ctm[2]]
+          const ys = [ctm[5], ctm[5] + ctm[1], ctm[5] + ctm[3], ctm[5] + ctm[1] + ctm[3]]
+          const im = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), page: n, key: '' }
+          im.key = [im.x0, im.y0, im.x1, im.y1].map((v) => Math.round(v / 4)).join(',')
+          // Icons, bullets and rules are too small to be worth showing.
+          if (im.x1 - im.x0 >= 60 && im.y1 - im.y0 >= 45 && (im.x1 - im.x0) * (im.y1 - im.y0) >= pw * ph * 0.015) images.push(im)
+        }
+      }
+      page.cleanup()
     }
-    if (clean(line)) lines.push(clean(line))
-    pages.push(lines)
-    page.cleanup()
-  }
-  await task.destroy()
-  const words = pages.flat().join(' ').split(/\s+/).filter(Boolean).length
-  if (words < 5) throw new Error('This PDF has no text to read. It may be scanned pictures: upload the pages as pictures and DearIvy will read the text from them.')
-  // Lecture slides saved as PDF have few words on each page; those become slides as well as notes.
-  const slideLike = pages.length > 1 && words / pages.length < 140
-  const blocks: Block[] = []
-  const slides: SlideText[] = []
-  pages.forEach((lines, i) => {
-    if (!lines.length) return
-    if (slideLike) {
-      const [title, ...rest] = lines
-      const bullets = joinLines(rest)
-      slides.push({ title: title.length < 90 ? title : `Page ${i + 1}`, bullets: title.length < 90 ? bullets : joinLines(lines) })
-      blocks.push({ text: title, heading: title.length < 90 })
-      bullets.forEach((b) => blocks.push({ text: b }))
-    } else {
-      linesToBlocks(lines).forEach((b) => blocks.push(b))
+
+    const allLines = pages.flat()
+    const words = allLines.map((l) => l.text).join(' ').split(/\s+/).filter(Boolean).length
+    if (words < 5) throw new Error('This PDF has no text to read. It may be scanned pictures: upload the pages as pictures and DearIvy will read the text from them.')
+
+    // Running headers and footers (course names, page numbers) repeat on most pages and aren't part of the notes.
+    const norm = (t: string) => t.toLowerCase().replace(/\d+/g, '#')
+    const edgeCount = new Map<string, number>()
+    for (const ls of pages) {
+      new Set([...ls.slice(0, 2), ...ls.slice(-2)].map((l) => norm(l.text))).forEach((k) => edgeCount.set(k, (edgeCount.get(k) ?? 0) + 1))
     }
-  })
-  return { blocks, slides }
+    const repeated = (l: Line) => pages.length >= 3 && (edgeCount.get(norm(l.text)) ?? 0) >= Math.max(3, pages.length * 0.5)
+    const pageNum = /^(page\s*)?\d+(\s*(of|\/)\s*\d+)?$/i
+    for (let i = 0; i < pages.length; i++) pages[i] = pages[i].filter((l) => !pageNum.test(l.text) && !repeated(l))
+
+    // A logo in the same spot on many pages is decoration.
+    const imgCount = new Map<string, number>()
+    images.forEach((im) => imgCount.set(im.key, (imgCount.get(im.key) ?? 0) + 1))
+    const kept = images.filter((im) => !(pages.length >= 3 && (imgCount.get(im.key) ?? 0) >= Math.max(3, pages.length * 0.4)))
+
+    // Lecture slides saved as PDF have few words on each page: each page becomes a slide, shown as a picture of itself.
+    const slideLike = pages.length > 1 && words / pages.length < 110
+    const body = typicalSize(allLines)
+    const levels = headingLevels(allLines, body)
+    const blocks: Block[] = []
+    const slides: SlideText[] = []
+
+    for (let n = 1; n <= pages.length; n++) {
+      const lines = pages[n - 1]
+      const pageImgs = slideLike ? [] : kept.filter((im) => im.page === n)
+      let shots: { y: number; url: string }[] = []
+      if (slideLike || pageImgs.length) {
+        onStep?.(`Saving pictures from page ${n} of ${pages.length}`)
+        const page = await doc.getPage(n)
+        const vp = page.getViewport({ scale: slideLike ? 1.4 : 2 })
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.ceil(vp.width)
+        canvas.height = Math.ceil(vp.height)
+        await page.render({ canvas, viewport: vp }).promise
+        if (slideLike) shots = [{ y: Infinity, url: canvasToUrl(canvas) }]
+        else {
+          shots = pageImgs.map((im) => {
+            const [a, b] = vp.convertToViewportPoint(im.x0, im.y0) as number[], [c, d] = vp.convertToViewportPoint(im.x1, im.y1) as number[]
+            const x = Math.max(0, Math.min(a, c)), y = Math.max(0, Math.min(b, d))
+            return { y: im.y1, url: canvasToUrl(canvas, x, y, Math.max(1, Math.min(canvas.width - x, Math.abs(c - a))), Math.max(1, Math.min(canvas.height - y, Math.abs(d - b)))) }
+          })
+        }
+        page.cleanup()
+      }
+
+      if (slideLike) {
+        const first = lines[0]
+        const titled = !!first && first.text.length < 90
+        const title = titled ? first.text : `Page ${n}`
+        const bullets = joinLines((titled ? lines.slice(1) : lines).map((l) => l.text))
+        slides.push({ title, bullets, image: shots[0]?.url, section: !bullets.length && n > 1 })
+        blocks.push({ text: title, heading: true, level: !bullets.length && n > 1 ? 1 : n === 1 ? 0 : 3 })
+        if (shots[0]) blocks.push({ text: '', image: shots[0].url })
+        bullets.forEach((b) => blocks.push({ text: b, list: true }))
+        continue
+      }
+      // Text and pictures in the order they sit on the page, top to bottom.
+      const sorted = shots.sort((a, b) => b.y - a.y)
+      let si = 0
+      const flushShots = (above: number) => { while (si < sorted.length && sorted[si].y >= above) blocks.push({ text: '', image: sorted[si++].url }) }
+      for (const b of linesToBlocks(lines, body, levels)) { flushShots(b.y); blocks.push(b.block) }
+      flushShots(-Infinity)
+    }
+    return { blocks: blocks.filter((b) => b.text || b.image), slides }
+  } finally { await task.destroy() }
 }
 
-/** Lines of a page become paragraphs: a line ends its paragraph when it ends a sentence or is much shorter than the rest. */
-function linesToBlocks(lines: string[]): Block[] {
-  const lens = lines.map((l) => l.length).sort((a, b) => a - b)
+/** The size most of the text is set in. */
+function typicalSize(lines: Line[]): number {
+  const count = new Map<number, number>()
+  lines.forEach((l) => count.set(l.size, (count.get(l.size) ?? 0) + l.text.length))
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10
+}
+
+/** Bigger text is a heading: the biggest size is level 1, the next level 2, and so on. */
+function headingLevels(lines: Line[], body: number): Map<number, number> {
+  const sizes = [...new Set(lines.filter((l) => l.size >= body * 1.15 && l.text.length < 120).map((l) => l.size))].sort((a, b) => b - a)
+  return new Map(sizes.map((s, i) => [s, Math.min(3, i + 1)]))
+}
+
+/** Joins a page's lines into headings, paragraphs and list items, using the gaps between lines. */
+function linesToBlocks(lines: Line[], body: number, levels: Map<number, number>): { y: number; block: Block }[] {
+  const out: { y: number; block: Block }[] = []
+  const lens = lines.map((l) => l.text.length).sort((a, b) => a - b)
   const typical = lens[Math.floor(lens.length * 0.75)] ?? 80
-  const out: Block[] = []
-  let para = ''
-  const flush = () => { if (para) out.push({ text: para }); para = '' }
+  let cur: { y: number; block: Block } | null = null
+  let prev: Line | null = null
   for (const l of lines) {
-    if (isHeading(l, typical)) { flush(); out.push({ text: l, heading: true }); continue }
-    para = para ? (para.endsWith('-') ? para.slice(0, -1) + l : `${para} ${l}`) : l
-    if (/[.!?:;]["”’)]?$/.test(l) && l.length < typical * 0.9) flush()
+    const lvl = levels.get(l.size)
+    const numbered = l.size <= body * 1.05 && /^\d+(\.\d+)+\.?\s+[A-Z]/.test(l.text) && l.text.split(' ').length <= 12 && !/[.,;:]$/.test(l.text)
+    if ((lvl && l.text.split(' ').length <= 16) || numbered) {
+      const last = out[out.length - 1]
+      // A heading that wraps onto a second line continues the one before it.
+      if (!cur && last?.block.heading && prev?.size === l.size && last.y - l.y < l.size * 2.6) { last.block.text += ` ${l.text}`; prev = l; continue }
+      if (cur) out.push(cur)
+      cur = null
+      out.push({ y: l.y, block: { text: l.text, heading: true, level: lvl ?? Math.min(3, levels.size + 1) } })
+      prev = l
+      continue
+    }
+    const gap = prev ? prev.y - l.y : 0
+    const bullet = BULLET.test(l.text) || /^(\d+|[a-z])[.)]\s/.test(l.text)
+    const c: { y: number; block: Block } | null = cur
+    const sentenceEnd = !!c && /[.!?:]["”’)]?$/.test(c.block.text) && (prev?.text.length ?? 0) < typical * 0.8
+    if (!c || bullet || gap > l.size * 1.9 || gap < -l.size || sentenceEnd) {
+      if (c) out.push(c)
+      cur = { y: l.y, block: { text: l.text.replace(BULLET, ''), list: bullet || undefined } }
+    } else {
+      const t = c.block.text
+      c.block.text = t.endsWith('-') && /[a-z]-$/.test(t) ? t.slice(0, -1) + l.text : `${t} ${l.text}`
+    }
+    prev = l
   }
-  flush()
+  if (cur) out.push(cur)
   return out
 }
 
 function joinLines(lines: string[]): string[] {
   const out: string[] = []
   for (const l of lines) {
-    const bullet = /^[•\-–*▪●◦○■□➢►✓]\s*/.test(l) || /^\d+[.)]\s/.test(l)
-    const t = l.replace(/^[•\-–*▪●◦○■□➢►✓]\s*/, '')
-    if (!out.length || bullet || /[.!?:]$/.test(out[out.length - 1]) || /^[A-Z]/.test(t) && out[out.length - 1].length < 40) out.push(t)
+    const bullet = BULLET.test(l) || /^\d+[.)]\s/.test(l)
+    const t = l.replace(BULLET, '')
+    if (!out.length || bullet || /[.!?:]$/.test(out[out.length - 1]) || (/^[A-Z]/.test(t) && out[out.length - 1].length < 40)) out.push(t)
     else out[out.length - 1] += ` ${t}`
   }
   return out.filter((x) => x.length > 1)
 }
 
-function isHeading(l: string, typical = 80): boolean {
+function looksLikeHeading(l: string): boolean {
   if (l.length > 90 || l.length < 3 || /[.,;]$/.test(l)) return false
   if (/^(\d+(\.\d+)*|[IVX]+\.|chapter|section|part|lecture|week|topic|unit)\b/i.test(l) && l.split(' ').length <= 12) return true
   const words = l.split(' ')
-  return l.length < typical * 0.6 && words.length <= 8 && words.filter((w) => /^[A-Z0-9]/.test(w)).length >= Math.ceil(words.length * 0.6) && !/^[A-Z][a-z]+ [a-z]/.test(l)
+  return words.length <= 8 && words.filter((w) => /^[A-Z0-9]/.test(w)).length >= Math.ceil(words.length * 0.6) && !/^[A-Z][a-z]+ [a-z]/.test(l)
 }
 
 // ---------- Word and PowerPoint (both are zipped XML) ----------
 
-async function unzip(data: Uint8Array): Promise<Record<string, Uint8Array>> {
+type Files = Record<string, Uint8Array>
+async function unzip(data: Uint8Array): Promise<Files> {
   const { unzipSync } = await import('fflate')
   try { return unzipSync(data) } catch { throw new Error('This file could not be opened. It may be damaged, or saved in an older format (.doc or .ppt): save it as .docx or .pptx and try again.') }
 }
 const xml = (b: Uint8Array | undefined) => b ? new DOMParser().parseFromString(new TextDecoder().decode(b), 'application/xml') : null
 const all = (el: Document | Element, tag: string) => Array.from(el.getElementsByTagName(tag))
 
-async function readDocx(data: Uint8Array): Promise<Extracted> {
+/** A part's relationship id → file path map, from e.g. word/_rels/document.xml.rels. */
+function rels(files: Files, part: string): Map<string, string> {
+  const dir = part.slice(0, part.lastIndexOf('/'))
+  const r = xml(files[`${dir}/_rels/${part.slice(dir.length + 1)}.rels`])
+  if (!r) return new Map()
+  return new Map(all(r, 'Relationship').map((x) => {
+    const t = x.getAttribute('Target') ?? ''
+    const path: string[] = []
+    for (const p of (t.startsWith('/') ? t.slice(1) : `${dir}/${t}`).split('/')) { if (p === '..') path.pop(); else if (p !== '.') path.push(p) }
+    return [x.getAttribute('Id') ?? '', path.join('/')]
+  }))
+}
+
+async function readDocx(data: Uint8Array, onStep?: (s: string) => void): Promise<Extracted> {
   const files = await unzip(data)
   const doc = xml(files['word/document.xml'])
   if (!doc) throw new Error('This doesn’t look like a Word document.')
+  // Style ids → heading levels, from the names Word gives them ("heading 1", "Title"), whatever language the ids are in.
+  const styleLevel = new Map<string, number>()
+  const styles = xml(files['word/styles.xml'])
+  if (styles) for (const s of all(styles, 'w:style')) {
+    const id = s.getAttribute('w:styleId') ?? ''
+    const name = (s.getElementsByTagName('w:name')[0]?.getAttribute('w:val') ?? '').toLowerCase()
+    const outline = s.getElementsByTagName('w:outlineLvl')[0]?.getAttribute('w:val')
+    const m = name.match(/^heading (\d)$/)
+    if (name === 'title') styleLevel.set(id, 0)
+    else if (m) styleLevel.set(id, Number(m[1]))
+    else if (outline != null && Number(outline) < 9) styleLevel.set(id, Number(outline) + 1)
+  }
+  const relMap = rels(files, 'word/document.xml')
+  const media = new Map<string, string | null>()
   const blocks: Block[] = []
-  for (const p of all(doc, 'w:p')) {
+  const paras = all(doc, 'w:p')
+  for (let i = 0; i < paras.length; i++) {
+    const p = paras[i]
+    if (i % 200 === 0) onStep?.(`Reading paragraph ${i + 1} of ${paras.length}`)
     let text = ''
     for (const n of all(p, '*')) {
       if (n.tagName === 'w:t') text += n.textContent ?? ''
-      else if (n.tagName === 'w:tab') text += ' '
-      else if (n.tagName === 'w:br') text += ' '
+      else if (n.tagName === 'w:tab' || n.tagName === 'w:br') text += ' '
     }
     text = clean(text)
-    if (!text) continue
     const style = p.getElementsByTagName('w:pStyle')[0]?.getAttribute('w:val') ?? ''
-    const outline = p.getElementsByTagName('w:outlineLvl').length > 0
-    blocks.push({ text, heading: /^(heading|title|subtitle|berschrift|titre)/i.test(style) || outline || (isHeading(text) && text.length < 60 && p.getElementsByTagName('w:b').length > 0) })
+    const own = p.getElementsByTagName('w:pPr')[0]?.getElementsByTagName('w:outlineLvl')[0]?.getAttribute('w:val')
+    let level = styleLevel.get(style) ?? (own != null && Number(own) < 9 ? Number(own) + 1 : /^heading\d$/i.test(style) ? Number(style.slice(-1)) : undefined)
+    const listed = p.getElementsByTagName('w:numPr').length > 0
+    // A short bold line on its own reads as a small heading.
+    if (level === undefined && text.length < 70 && !listed && looksLikeHeading(text) && all(p, 'w:b').length > 0) level = 3
+    if (text) blocks.push(level !== undefined ? { text, heading: true, level: Math.max(0, Math.min(4, level)) } : { text, list: listed || undefined })
+    // Pictures sit inside the paragraph that anchors them.
+    for (const blip of all(p, 'a:blip')) {
+      const target = relMap.get(blip.getAttribute('r:embed') ?? '')
+      if (!target || !files[target]) continue
+      if (!media.has(target)) media.set(target, await mediaToUrl(files[target], target))
+      const url = media.get(target)
+      if (url) blocks.push({ text: '', image: url })
+    }
   }
-  if (!blocks.length) throw new Error('This Word document has no text in it.')
+  if (!blocks.some((b) => b.text)) throw new Error('This Word document has no text in it.')
   return { blocks, slides: [] }
 }
 
-async function readPptx(data: Uint8Array): Promise<Extracted> {
+async function readPptx(data: Uint8Array, onStep?: (s: string) => void): Promise<Extracted> {
   const files = await unzip(data)
   const pres = xml(files['ppt/presentation.xml'])
-  const rels = xml(files['ppt/_rels/presentation.xml.rels'])
-  if (!pres || !rels) throw new Error('This doesn’t look like a PowerPoint file.')
-  const target = new Map(all(rels, 'Relationship').map((r) => [r.getAttribute('Id'), r.getAttribute('Target') ?? '']))
-  const order = all(pres, 'p:sldId').map((s) => target.get(s.getAttribute('r:id')) ?? '').filter(Boolean)
-    .map((t) => `ppt/${t.replace(/^\/?ppt\//, '').replace(/^\.\.\//, '')}`)
-  const slides: SlideText[] = []
-  const blocks: Block[] = []
-  order.forEach((path, i) => {
+  if (!pres) throw new Error('This doesn’t look like a PowerPoint file.')
+  const presRels = rels(files, 'ppt/presentation.xml')
+  const order = all(pres, 'p:sldId').map((s) => presRels.get(s.getAttribute('r:id') ?? '') ?? '').filter((p) => files[p])
+  const media = new Map<string, string | null>()
+  const uses = new Map<string, number>() // picture → number of slides it is on
+  const raw: { title: string; bullets: string[]; pics: string[]; section: boolean }[] = []
+  for (let i = 0; i < order.length; i++) {
+    onStep?.(`Reading slide ${i + 1} of ${order.length}`)
+    const path = order[i]
     const s = xml(files[path])
-    if (!s) return
+    if (!s) continue
+    const relMap = rels(files, path)
+    const layout = xml(files[[...relMap.values()].find((t) => t.includes('slideLayouts/')) ?? ''])
+    const layoutType = layout?.getElementsByTagName('p:sldLayout')[0]?.getAttribute('type') ?? ''
     let title = ''
     const bullets: string[] = []
-    for (const sp of [...all(s, 'p:sp'), ...all(s, 'p:graphicFrame')]) {
-      const ph = sp.getElementsByTagName('p:ph')[0]?.getAttribute('type') ?? ''
-      const paras = all(sp, 'a:p').map((p) => clean(all(p, 'a:t').map((t) => t.textContent ?? '').join(''))).filter(Boolean)
-      if (!paras.length || ph === 'sldNum' || ph === 'dt' || ph === 'ftr') continue
-      if (!title && (ph === 'title' || ph === 'ctrTitle')) title = paras.join(' ')
-      else bullets.push(...paras)
+    const pics: string[] = []
+    const tree = s.getElementsByTagName('p:spTree')[0]
+    for (const el of tree ? all(tree, '*') : []) {
+      if (el.tagName === 'p:sp' || el.tagName === 'p:graphicFrame') {
+        const ph = el.getElementsByTagName('p:ph')[0]?.getAttribute('type') ?? ''
+        const paras = all(el, 'a:p').map((p) => clean(all(p, 'a:t').map((t) => t.textContent ?? '').join(''))).filter(Boolean)
+        if (!paras.length || ph === 'sldNum' || ph === 'dt' || ph === 'ftr') continue
+        if (!title && (ph === 'title' || ph === 'ctrTitle')) title = paras.join(' ')
+        else bullets.push(...paras)
+      } else if (el.tagName === 'p:pic') {
+        const target = relMap.get(el.getElementsByTagName('a:blip')[0]?.getAttribute('r:embed') ?? '')
+        if (!target || !files[target]) continue
+        if (!media.has(target)) media.set(target, await mediaToUrl(files[target], target))
+        if (media.get(target) && !pics.includes(target)) { pics.push(target); uses.set(target, (uses.get(target) ?? 0) + 1) }
+      }
     }
-    if (!title && !bullets.length) return
-    const t = title || (bullets[0]?.length < 80 ? bullets.shift()! : `Slide ${i + 1}`)
-    slides.push({ title: t, bullets })
-    blocks.push({ text: t, heading: true })
-    bullets.forEach((b) => blocks.push({ text: b }))
+    if (!title && !bullets.length && !pics.length) continue
+    if (!title) title = bullets[0]?.length < 80 ? bullets.shift()! : `Slide ${i + 1}`
+    raw.push({ title, bullets, pics, section: i > 0 && (layoutType === 'secHead' || (!bullets.length && !pics.length)) })
+  }
+  if (!raw.length) throw new Error('This PowerPoint has no text on its slides.')
+  // A logo placed on most slides is decoration, not content.
+  const decor = (t: string) => raw.length >= 4 && (uses.get(t) ?? 0) >= raw.length * 0.5
+  const slides: SlideText[] = []
+  const blocks: Block[] = []
+  raw.forEach((r, i) => {
+    const pics = r.pics.filter((t) => !decor(t)).map((t) => media.get(t)!)
+    slides.push({ title: r.title, bullets: r.bullets, image: pics[0], section: r.section })
+    // Section slides start a new part; other slides become subheadings inside one.
+    blocks.push({ text: r.title, heading: true, level: r.section ? 1 : i === 0 ? 0 : 3 })
+    r.bullets.forEach((b) => blocks.push({ text: b, list: true }))
+    pics.forEach((url) => blocks.push({ text: '', image: url }))
   })
-  if (!slides.length) throw new Error('This PowerPoint has no text on its slides.')
   return { blocks, slides }
 }
 
-// ---------- pictures ----------
+// ---------- photos of notes ----------
 
 async function readImage(file: Blob, onStep?: (s: string) => void): Promise<Extracted> {
   const image = await shrinkImage(file as File, 1600, 0.82)
@@ -201,9 +428,12 @@ async function readImage(file: Blob, onStep?: (s: string) => void): Promise<Extr
     const { data } = await worker.recognize(image)
     const lines = data.text.split('\n').map(clean).filter((l) => l.length > 1 && /[a-z0-9]{2}/i.test(l))
     if (!lines.length) throw new Error('No text could be found in this picture. Try a sharper, well-lit photo.')
-    const blocks = linesToBlocks(lines)
     const [first, ...rest] = lines
-    return { blocks, slides: [{ title: first.length < 80 ? first : 'Your picture', bullets: joinLines(first.length < 80 ? rest : lines), image }], image }
+    return {
+      blocks: [{ text: '', image }, ...textBlocks(lines.join('\n'))],
+      slides: [{ title: first.length < 80 ? first : 'Your picture', bullets: joinLines(first.length < 80 ? rest : lines), image }],
+      image,
+    }
   } finally { await worker.terminate() }
 }
 
@@ -212,6 +442,12 @@ async function readImage(file: Blob, onStep?: (s: string) => void): Promise<Extr
 function readText(raw: string): Extracted {
   const text = raw.replace(/\r\n?/g, '\n')
   if (/^\s*\{\\rtf/.test(text)) return readText(text.replace(/\\par[d]?/g, '\n').replace(/\{\\[^{}]*\}|\\[a-z]+-?\d* ?|[{}]/g, ''))
+  const blocks = textBlocks(text)
+  if (!blocks.length) throw new Error('This file is empty.')
+  return { blocks, slides: [] }
+}
+
+function textBlocks(text: string): Block[] {
   const blocks: Block[] = []
   for (const chunk of text.split(/\n\s*\n/)) {
     const lines = chunk.split('\n').map((l) => l.trim()).filter(Boolean)
@@ -219,14 +455,13 @@ function readText(raw: string): Extracted {
     let para: string[] = []
     const flush = () => { if (para.length) blocks.push({ text: clean(para.join(' ')) }); para = [] }
     for (const l of lines) {
-      const md = l.match(/^#{1,6}\s+(.*)$/)
-      if (md) { flush(); blocks.push({ text: clean(md[1]), heading: true }); continue }
-      if (/^[-*+•]\s+|^\d+[.)]\s+/.test(l)) { flush(); blocks.push({ text: clean(l.replace(/^[-*+•]\s+|^\d+[.)]\s+/, '')) }); continue }
+      const md = l.match(/^(#{1,6})\s+(.*)$/)
+      if (md) { flush(); blocks.push({ text: clean(md[2]), heading: true, level: md[1].length }); continue }
+      if (/^[-*+•]\s+|^\d+[.)]\s+/.test(l)) { flush(); blocks.push({ text: clean(l.replace(/^[-*+•]\s+|^\d+[.)]\s+/, '')), list: true }); continue }
       para.push(l.replace(/\*\*|__|`/g, ''))
     }
-    if (para.length === 1 && lines.length === 1 && isHeading(para[0])) { blocks.push({ text: clean(para[0]), heading: true }); para = [] }
+    if (para.length === 1 && lines.length === 1 && looksLikeHeading(para[0])) { blocks.push({ text: clean(para[0]), heading: true, level: 2 }); para = [] }
     flush()
   }
-  if (!blocks.length) throw new Error('This file is empty.')
-  return { blocks, slides: [] }
+  return blocks
 }

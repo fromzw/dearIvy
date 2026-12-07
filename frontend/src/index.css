@@ -1348,3 +1348,14 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .settings-locked h3 { margin: 10px 0 6px; }
 .settings-locked p { color: var(--ink-soft); line-height: 1.55; margin: 0 auto; max-width: 420px; }
 .classes-toggle { padding: 10px 0; }
+
+/* Uploaded notes in the reader: subheadings, lists and pictures */
+.sheet-body h3 { font-size: 1.22rem; margin: 22px 0 4px; }
+.sheet-body h4 { font-size: 1.04rem; margin: 18px 0 2px; }
+.sheet-body ul { margin: 6px 0 12px; padding-left: 22px; }
+.sheet-body li { margin: 4px 0; }
+.sheet-figure { margin: 14px 0; text-align: center; }
+.sheet-figure img { max-width: 100%; max-height: 62vh; border-radius: 10px; border: 1px solid #e3e5dc; background: #fff; }
+.sheet-foot .foot-nav { display: flex; align-items: center; gap: 12px; }
+.sheet-foot .btn-ghost:disabled, .sheet-foot .btn-accent:disabled { opacity: 0.45; cursor: default; }
+@media (max-width: 640px) { .sheet-foot { flex-wrap: wrap; gap: 8px; } }

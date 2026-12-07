@@ -1,3 +1,5 @@
+import type { Block } from '../lib/extract'
+
 // Sample data until the FastAPI endpoints exist. Shapes follow the report's ERD (Figure 4.10).
 export type Rating = 'again' | 'hard' | 'good' | 'easy'
 
@@ -15,6 +17,7 @@ export interface SubChapter {
   id: number
   title: string
   paragraphs: string[]
+  blocks?: Block[] // the part with its subheadings, lists and pictures, for uploaded notes
   cards: StudyCard[]
 }
 
