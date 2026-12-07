@@ -16,16 +16,18 @@ function PairQr({ text }: { text: string }) {
 }
 
 /** Phone focus mode (Figure 4.9a and b): pair by one-time QR code; the phone then shows a full-screen focus timer. */
-export function PhoneFocus({ remaining, label, running, onBreak, site }: { remaining: number; label: string; running: boolean; onBreak: boolean; site?: string | null }) {
+export function PhoneFocus({ remaining, label, running, onBreak, site, channel, paired, onUnpair }: {
+  remaining: number; label: string; running: boolean; onBreak: boolean; site?: string | null
+  channel: string; paired: boolean; onUnpair: () => void
+}) {
   const [seed, setSeed] = useState(7)
   const [left, setLeft] = useState(120)
-  const [paired, setPaired] = useState(false)
   // Re-made when the code refreshes or the timer starts or stops; a running timer is sent as its end time.
   const payload = useMemo(() => pairLink({
-    phase: onBreak ? 'break' : 'focus', end: running ? Date.now() + remaining * 1000 : 0, seconds: remaining, label,
+    phase: onBreak ? 'break' : 'focus', end: running ? Date.now() + remaining * 1000 : 0, seconds: remaining, label, channel,
   }, phoneSite(site)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ), [seed, running, onBreak, site])
+  ), [seed, running, onBreak, site, channel])
 
   useEffect(() => {
     if (paired) return
@@ -42,15 +44,14 @@ export function PhoneFocus({ remaining, label, running, onBreak, site }: { remai
         {paired ? (
           <>
             <p className="pair-ok display">Phone paired</p>
-            <p className="muted">Leaving the focus screen on your phone now resets the interval, just like leaving this page.</p>
-            <button className="btn btn-ghost" onClick={() => { setPaired(false); setLeft(120); setSeed(seed + 1) }}>Unpair phone</button>
+            <p className="muted">Leaving the focus screen on your phone now resets the interval here and on the phone, just like leaving this page.</p>
+            <button className="btn btn-ghost" onClick={() => { onUnpair(); setLeft(120); setSeed(seed + 1) }}>Unpair phone</button>
           </>
         ) : (
           <>
             <p>Point your phone’s camera at this code and tap the link. Your phone opens straight into a full-screen timer for this interval.</p>
             <PairQr text={payload} />
             <p className="muted small">Code expires in {fmt(left).replace(/^0/, '')} · works once</p>
-            <button className="btn btn-ghost sm" onClick={() => setPaired(true)}>Simulate a scan</button>
           </>
         )}
         <p className="tip">Tip: turn on Do Not Disturb as well. A web page can’t silence other apps.</p>
