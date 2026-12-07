@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Page } from '../prefs'
-import { Bars, Doc, Grid, Phone, Sliders, User } from './Icons'
+import { Bars, Doc, Download, Grid, Phone, Sliders, User } from './Icons'
 
 const items: { page: Page; label: string; Icon: typeof Grid; note?: string }[] = [
   { page: 'dashboard', label: 'Dashboard', Icon: Grid },
@@ -16,10 +16,11 @@ interface Props {
   notes: Partial<Record<Page, string>>
   onPick: (p: Page) => void
   onClose: () => void
+  onInstall?: () => void
 }
 
 /** The menu in zone 1 (Figure 4.6). Pages open as a glass panel in the centre. */
-export function Menu({ page, notes, onPick, onClose }: Props) {
+export function Menu({ page, notes, onPick, onClose, onInstall }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>('button')?.focus()
@@ -42,6 +43,11 @@ export function Menu({ page, notes, onPick, onClose }: Props) {
           <small>{notes[p] ?? note}</small>
         </button>
       ))}
+      {onInstall && (
+        <button role="menuitem" className="menu-item install" onClick={onInstall}>
+          <Download size={18} /><span>Install DearIvy</span><small>App</small>
+        </button>
+      )}
     </div>
   )
 }

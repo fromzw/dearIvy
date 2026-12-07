@@ -1,9 +1,9 @@
+import { useRef, useState } from 'react'
+import { Image as ImageIcon } from '../components/Icons'
+import { shrinkImage } from '../lib/image'
 import { backgrounds, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
 
-const bgHint: Record<Background, string> = {
-  Chrome: 'default',
-  Sage: '', Ocean: '', Dusk: '', Lavender: '', Graphite: '',
-}
+const bgHint: Partial<Record<Background, string>> = { Chrome: 'default · animated', Aurora: 'animated', Sunset: 'animated' }
 
 function Toggle({ label, sub, on, set }: { label: string; sub: string; on: boolean; set: (v: boolean) => void }) {
   return (
@@ -28,17 +28,43 @@ function Segmented<T extends string | number>({ label, value, options, set }: { 
 }
 
 /** Settings (Figure 4.8): backgrounds, scenes, theme colours, timer, card timing and switches. */
-export function Settings({ prefs, set }: { prefs: Prefs; set: (p: Partial<Prefs>) => void }) {
+export function Settings({ prefs, set, saveError }: { prefs: Prefs; set: (p: Partial<Prefs>) => void; saveError: boolean }) {
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const upload = async (f: File) => {
+    setErr(null)
+    if (!f.type.startsWith('image/')) return setErr('Please choose a picture (JPEG, PNG or WebP).')
+    setBusy(true)
+    try { set({ customBg: await shrinkImage(f), bg: 'Custom' }) } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
   return (
     <div className="settings">
       <p className="section-label">Focus background <span>· slow, calm gradients for Focus and Review</span></p>
       <div className="tiles">
-        {backgrounds.map((b) => (
+        {backgrounds.filter((b) => b !== 'Custom').map((b) => (
           <button key={b} className={`tile-pick bgt-${b.toLowerCase()} ${prefs.bg === b ? 'on' : ''}`} aria-pressed={prefs.bg === b} onClick={() => set({ bg: b as Background })}>
             <span>{b}</span>{bgHint[b] && <small>{bgHint[b]}</small>}
           </button>
         ))}
+        <button className={`tile-pick bgt-custom ${prefs.bg === 'Custom' ? 'on' : ''}`} aria-pressed={prefs.bg === 'Custom'}
+          style={prefs.customBg ? { backgroundImage: `url("${prefs.customBg}")` } : undefined}
+          onClick={() => (prefs.customBg && prefs.bg !== 'Custom' ? set({ bg: 'Custom' }) : file.current?.click())}>
+          {!prefs.customBg && <ImageIcon size={22} />}
+          <span>{busy ? 'Loading…' : prefs.customBg ? 'Your picture' : 'Upload your own'}</span>
+        </button>
       </div>
+      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = '' }} />
+      {err && <p className="form-error" role="alert">{err}</p>}
+      {prefs.bg === 'Custom' && prefs.customBg && (
+        <div className="custom-controls">
+          <label>Dim <input type="range" min={0} max={70} value={prefs.bgDim} onChange={(e) => set({ bgDim: +e.target.value })} /> <span>{prefs.bgDim}%</span></label>
+          <label>Blur <input type="range" min={0} max={24} value={prefs.bgBlur} onChange={(e) => set({ bgBlur: +e.target.value })} /> <span>{prefs.bgBlur}px</span></label>
+          <button className="link-btn" onClick={() => file.current?.click()}>Change picture</button>
+          <button className="link-btn" onClick={() => set({ customBg: null, bg: 'Chrome' })}>Remove</button>
+        </div>
+      )}
+      {saveError && <p className="form-error" role="alert">This browser couldn’t save your settings, so they’ll reset next visit. A smaller picture usually fixes it.</p>}
       <p className="section-label">Ambient scene <span>· animated, for casual study only</span></p>
       <div className="tiles five">
         {scenes.map((s) => (
@@ -65,9 +91,10 @@ export function Settings({ prefs, set }: { prefs: Prefs; set: (p: Partial<Prefs>
         <Toggle label="Reduce transparency" sub="Solid panels instead of glass, for easier reading" on={prefs.reduceTransparency} set={(v) => set({ reduceTransparency: v })} />
         <Toggle label="Focus guard" sub="Restart the interval if you leave the study page" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />
         <Toggle label="Music during breaks" sub="Keep focus sounds playing when the timer is on a break" on={prefs.musicInBreaks} set={(v) => set({ musicInBreaks: v })} />
+        <Toggle label="Splash screen" sub="Show Ivy growing in when DearIvy opens" on={prefs.splash} set={(v) => set({ splash: v })} />
         <div className="toggle-row">
-          <div><span>Spotify</span><small>{prefs.spotify ? 'Connected · Premium · playing inside DearIvy' : 'Play your own playlist inside DearIvy (Premium only)'}</small></div>
-          <button className={`btn ${prefs.spotify ? 'btn-ghost' : 'btn-accent'} sm`} onClick={() => set({ spotify: !prefs.spotify })}>{prefs.spotify ? 'Disconnect' : 'Connect'}</button>
+          <div><span>Spotify</span><small>Play your own playlist inside DearIvy (Premium only) · coming soon</small></div>
+          <button className="btn btn-ghost sm" disabled>Connect</button>
         </div>
       </div>
     </div>

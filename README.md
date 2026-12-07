@@ -12,7 +12,9 @@ Final year project, Adaptive Learning & Knowledge Tracing Module.
 cd frontend && npm install && npm run dev      # open http://localhost:5173  (add ?fast for 30-second focus intervals)
 ```
 
-URL shortcuts for demos and screenshots: `?mode=lecture|review|ambient`, `?page=dashboard|notes|reports|phone|settings|account`, `?fast`.
+DearIvy installs as an app (Chrome, Edge or Android: the menu shows **Install DearIvy**; Safari: Share > Add to Home Screen) and works offline after the first visit. Focus sounds are generated live in `src/audio/engine.ts`, so no audio files are bundled; students can also add their own music and background picture, which stay on their device.
+
+URL shortcuts for demos and screenshots: `?mode=lecture|review|ambient`, `?page=dashboard|notes|reports|phone|settings|account`, `?fast`, `?nosplash`.
 
 ```bash
 cd backend && pip install -r requirements.txt && python -m pytest -q

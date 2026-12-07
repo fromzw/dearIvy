@@ -35,3 +35,6 @@ export const Flag = (p: P) => <Icon {...p}><path d="M6 20.5V4.5M6 5h10l-2 3.5 2 
 export const Note = (p: P) => <Icon {...p}><path d="M9.5 17.5V5.5l10-2v12" /><circle cx="7" cy="17.5" r="2.5" /><circle cx="17" cy="15.5" r="2.5" /></Icon>
 export const Back = (p: P) => <Icon {...p}><path d="M14.5 6l-6 6 6 6" /></Icon>
 export const Chevron = (p: P) => <Icon {...p}><path d="M9.5 6l6 6-6 6" /></Icon>
+export const Plus = (p: P) => <Icon {...p}><path d="M12 5v14M5 12h14" /></Icon>
+export const Image = (p: P) => <Icon {...p}><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><circle cx="9" cy="10" r="1.8" /><path d="M20.5 16l-5-5-8 8.5" /></Icon>
+export const Download = (p: P) => <Icon {...p}><path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" /></Icon>

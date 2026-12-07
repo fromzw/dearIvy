@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AmbientScene } from './components/AmbientScene'
-import { ChromeBackdrop } from './components/ChromeBackdrop'
+import { ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
+import { Splash } from './components/Splash'
 import { CornerStat } from './components/CornerStat'
 import { Dock } from './components/Dock'
 import { Refresh } from './components/Icons'
@@ -14,6 +15,7 @@ import { note, type Rating } from './data/mock'
 import { rateCard, resetTopic, topicState, type SupportLevel } from './data/mockApi'
 import { ivyQuotes, lecture, notes, reviewQueue, topics as sampleTopics, week } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
+import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
 import { AmbientMode } from './modes/AmbientMode'
 import { FocusMode } from './modes/FocusMode'
@@ -25,13 +27,14 @@ import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
-import { defaultPrefs, themes, type Mode, type Page, type Prefs } from './prefs'
+import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs } from './prefs'
 
 // ?fast makes a focus interval 30 s, for demos and screenshots.
 const params = new URLSearchParams(location.search)
 const fast = params.has('fast')
 const startMode = (params.get('mode') as Mode | null) ?? 'focus'
 const startPage = params.get('page') as Page | null
+const noSplash = params.has('nosplash')
 
 const moodHints: Partial<Record<IvyMood, string>> = {
   playful: 'back again? Let’s give it another go.',
@@ -48,8 +51,30 @@ const pageTitles: Record<Page, string> = {
 const levelText = (l: SupportLevel) => l[0].toUpperCase() + l.slice(1)
 
 export default function App() {
-  const [prefs, setPrefsState] = useState<Prefs>(defaultPrefs)
+  const [prefs, setPrefsState] = useState<Prefs>(loadPrefs)
   const setPrefs = useCallback((p: Partial<Prefs>) => setPrefsState((s) => ({ ...s, ...p })), [])
+  const [saveError, setSaveError] = useState(false)
+  const installer = useInstallPrompt()
+  useEffect(() => setSaveError(!savePrefs(prefs)), [prefs])
+  const [splash, setSplash] = useState(() => prefs.splash && !noSplash)
+  const endSplash = useCallback(() => setSplash(false), [])
+
+  // Animated backgrounds lean a little away from the pointer, eased by CSS.
+  const appRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let raf = 0
+    const move = (e: PointerEvent) => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const el = appRef.current
+        if (!el) return
+        el.style.setProperty('--mx', (e.clientX / window.innerWidth - 0.5).toFixed(3))
+        el.style.setProperty('--my', (e.clientY / window.innerHeight - 0.5).toFixed(3))
+      })
+    }
+    window.addEventListener('pointermove', move)
+    return () => { window.removeEventListener('pointermove', move); cancelAnimationFrame(raf) }
+  }, [])
   const [mode, setMode] = useState<Mode>(startMode)
   const [menuOpen, setMenuOpen] = useState(false)
   const [page, setPage] = useState<Page | null>(startPage)
@@ -152,9 +177,10 @@ export default function App() {
   const bgClass = light ? 'bg-light' : mode === 'ambient' ? `scene-${prefs.scene.split(' ')[0].toLowerCase()}` : `bg-${prefs.bg.toLowerCase()}`
 
   return (
-    <div className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.reduceTransparency ? 'solid' : ''}`}
+    <div ref={appRef} className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.reduceTransparency ? 'solid' : ''}`}
       style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
-      {!light && mode !== 'ambient' && prefs.bg === 'Chrome' && <ChromeBackdrop />}
+      {!light && mode !== 'ambient' && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as 'chrome' | 'aurora' | 'sunset'} />}
+      {!light && mode !== 'ambient' && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
       {mode === 'ambient' && !page && <AmbientScene scene={prefs.scene} />}
 
       {/* Zone 1: menu and brand */}
@@ -164,7 +190,8 @@ export default function App() {
         </button>
         <span className="brand display"><IvyMark mood={effMood} size={22} /> DearIvy</span>
         {menuOpen && <Menu page={page} onPick={openPage} onClose={closeMenuCb}
-          notes={{ notes: `${notes.length} notes`, phone: 'Pair', reports: 'Weekly' }} />}
+          notes={{ notes: `${notes.length} notes`, phone: 'Pair', reports: 'Weekly' }}
+          onInstall={installer.canInstall ? () => { setMenuOpen(false); void installer.install() } : undefined} />}
       </div>
 
       {/* Zone 2: Ivy's quote */}
@@ -181,7 +208,7 @@ export default function App() {
             {page === 'notes' && <NotesCards onOpenNote={() => { goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
             {page === 'phone' && <PhoneFocus remaining={timer.remaining} label={timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : 'Break'} />}
-            {page === 'settings' && <Settings prefs={prefs} set={setPrefs} />}
+            {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} />}
             {page === 'account' && <Account onAlert={setAlert} onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }} />}
           </Panel>
         ) : mode === 'focus' ? (
@@ -210,7 +237,7 @@ export default function App() {
       )}
 
       {/* Zone 4: music */}
-      <MusicPlayer spotify={prefs.spotify} onBreak={timer.phase !== 'focus'} musicInBreaks={prefs.musicInBreaks} />
+      <MusicPlayer onBreak={timer.phase !== 'focus'} musicInBreaks={prefs.musicInBreaks} />
 
       {/* Zone 5: dock */}
       <Dock mode={page ? ('' as Mode) : mode} onChange={goMode} />
@@ -229,6 +256,7 @@ export default function App() {
           }}
           onDone={() => setShowCards(null)} />
       )}
+      {splash && <Splash onDone={endSplash} />}
       {lost !== null && (
         <ResetNotice lostSeconds={lost} onRestart={() => { setLost(null); setMood('welcome'); timer.start() }}
           onEnd={() => { setLost(null); setMood('welcome') }} />
