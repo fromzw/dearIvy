@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AmbientScene } from './components/AmbientScene'
-import { ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
+import { BackdropOverlay, ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
 import { Splash } from './components/Splash'
 import { CornerStat } from './components/CornerStat'
 import { Dock } from './components/Dock'
-import { Refresh } from './components/Icons'
 import { IvyMark, type IvyMood } from './components/IvyMark'
 import { Menu } from './components/Menu'
 import { MusicPlayer } from './components/MusicPlayer'
@@ -13,7 +12,10 @@ import { ResetNotice } from './components/ResetNotice'
 import { StudyCardModal } from './components/StudyCardModal'
 import { note, type Rating } from './data/mock'
 import { rateCard, resetTopic, topicState, type SupportLevel } from './data/mockApi'
-import { ivyQuotes, lecture, notes, reviewQueue, topics as sampleTopics, week } from './data/sample'
+import { QuoteCard } from './components/QuoteCard'
+import { applyFont } from './fonts'
+import { useQuietMode } from './hooks/useQuietMode'
+import { lecture, notes, reviewQueue, topics as sampleTopics, week } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
@@ -27,7 +29,7 @@ import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
-import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs } from './prefs'
+import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
 
 // ?fast makes a focus interval 30 s, for demos and screenshots.
 const params = new URLSearchParams(location.search)
@@ -56,6 +58,7 @@ export default function App() {
   const [saveError, setSaveError] = useState(false)
   const installer = useInstallPrompt()
   useEffect(() => setSaveError(!savePrefs(prefs)), [prefs])
+  useEffect(() => applyFont(prefs.font), [prefs.font])
   const [splash, setSplash] = useState(() => prefs.splash && !noSplash)
   const endSplash = useCallback(() => setSplash(false), [])
 
@@ -86,7 +89,6 @@ export default function App() {
   const [lost, setLost] = useState<number | null>(null)
   const [mood, setMood] = useState<IvyMood>('welcome')
   const [alert, setAlert] = useState(false)
-  const [quote, setQuote] = useState(0)
   const [mastery, setMastery] = useState(topicState().mastery)
   const [level, setLevel] = useState<SupportLevel>('progressing')
   const [slide, setSlide] = useState(1)
@@ -130,6 +132,8 @@ export default function App() {
     setMood('playful')
   }, [timer])
   useFocusGuard(guardActive, onLeave)
+  // Quiet mode: the computer's notification pop-ups stay muted while a focus interval runs.
+  const quiet = useQuietMode(prefs.muteNotifs && timer.running && timer.phase === 'focus' && mode !== 'ambient')
 
   const sub = note.subChapters[subIdx]
   const finish = () => {
@@ -177,9 +181,10 @@ export default function App() {
   const bgClass = light ? 'bg-light' : mode === 'ambient' ? `scene-${prefs.scene.split(' ')[0].toLowerCase()}` : `bg-${prefs.bg.toLowerCase()}`
 
   return (
-    <div ref={appRef} className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.reduceTransparency ? 'solid' : ''}`}
-      style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
-      {!light && mode !== 'ambient' && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as 'chrome' | 'aurora' | 'sunset'} />}
+    <div ref={appRef} className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.glass === 'Solid' ? 'solid' : ''} glass-${prefs.glass.toLowerCase()} motion-${prefs.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${prefs.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${prefs.accentShift ? 'accent-shift' : ''}`}
+      style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--base-accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
+      {!light && mode !== 'ambient' && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
+      {!light && mode !== 'ambient' && <BackdropOverlay kind={prefs.overlay} />}
       {!light && mode !== 'ambient' && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
       {mode === 'ambient' && !page && <AmbientScene scene={prefs.scene} />}
 
@@ -194,11 +199,8 @@ export default function App() {
           onInstall={installer.canInstall ? () => { setMenuOpen(false); void installer.install() } : undefined} />}
       </div>
 
-      {/* Zone 2: Ivy's quote */}
-      <div className="zone z-tr glass quote">
-        <span className="display">“{ivyQuotes[quote]}”</span>
-        <button className="icon-btn plain sm" onClick={() => setQuote((quote + 1) % ivyQuotes.length)} aria-label="Next quote"><Refresh size={16} /></button>
-      </div>
+      {/* Zone 2: Ivy's motivation quote */}
+      <QuoteCard compact={!!page || mode === 'lecture'} />
 
       {/* Zone 3: the centre holds only the current task */}
       <main className={`centre ${page ? 'has-panel' : ''}`}>
@@ -207,12 +209,12 @@ export default function App() {
             {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={reviewQueue.length - reviewed} onReview={() => goMode('review')} />}
             {page === 'notes' && <NotesCards onOpenNote={() => { goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
-            {page === 'phone' && <PhoneFocus remaining={timer.remaining} label={timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : 'Break'} />}
-            {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} />}
+            {page === 'phone' && <PhoneFocus site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : 'Break'} />}
+            {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account onAlert={setAlert} onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }} />}
           </Panel>
         ) : mode === 'focus' ? (
-          <FocusMode timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} reading={reading} setReading={setReading}
+          <FocusMode clock={prefs.clock} timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
             subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish} />
         ) : mode === 'lecture' ? (
           <LectureMode slide={slide} setSlide={setSlide} />
@@ -237,7 +239,7 @@ export default function App() {
       )}
 
       {/* Zone 4: music */}
-      <MusicPlayer onBreak={timer.phase !== 'focus'} musicInBreaks={prefs.musicInBreaks} />
+      <MusicPlayer onBreak={timer.running && timer.phase !== 'focus'} musicInBreaks={prefs.musicInBreaks} spotifyUrl={prefs.spotifyUrl} />
 
       {/* Zone 5: dock */}
       <Dock mode={page ? ('' as Mode) : mode} onChange={goMode} />

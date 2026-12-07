@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { playFile, playSound, setVolume as engineVolume, stopSound, type SoundId } from '../audio/engine'
+import { audioRunning, playFile, playSound, setVolume as engineVolume, stopSound, unlockAudio, type SoundId } from '../audio/engine'
 import { focusSounds } from '../data/sample'
+import { spotifyEmbed } from '../lib/spotify'
 import { Note, Pause, Play, Plus, Skip, Volume } from './Icons'
 
 interface Track { id: string; name: string; kind: string; tint: readonly string[]; url?: string }
@@ -8,6 +9,7 @@ interface Track { id: string; name: string; kind: string; tint: readonly string[
 interface Props {
   onBreak: boolean
   musicInBreaks: boolean
+  spotifyUrl?: string | null
 }
 
 /**
@@ -15,7 +17,9 @@ interface Props {
  * Built-in sounds are generated live (audio/engine.ts). Students can add their own files,
  * which stay on their device as blob URLs for this visit.
  */
-export function MusicPlayer({ onBreak, musicInBreaks }: Props) {
+export function MusicPlayer({ onBreak, musicInBreaks, spotifyUrl = null }: Props) {
+  const embed = spotifyEmbed(spotifyUrl)
+  const [hideSpotify, setHideSpotify] = useState(false)
   const [own, setOwn] = useState<Track[]>([])
   const [trackId, setTrackId] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -24,10 +28,12 @@ export function MusicPlayer({ onBreak, musicInBreaks }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const file = useRef<HTMLInputElement>(null)
 
-  const list: Track[] = [...focusSounds, ...own]
+  const spotifyTrack: Track[] = embed ? [{ id: 'spotify', name: 'Spotify', kind: 'Your link · plays in Spotify’s player', tint: ['#1ed760', '#0f3d22'] }] : []
+  const list: Track[] = [...spotifyTrack, ...focusSounds, ...own]
   const current = list.find((t) => t.id === trackId) ?? null
   const held = onBreak && !musicInBreaks
-  const sounding = playing && !held && current !== null
+  const isSpotify = current?.id === 'spotify'
+  const sounding = playing && !held && current !== null && !isSpotify
 
   useEffect(() => {
     if (!open) return
@@ -45,12 +51,23 @@ export function MusicPlayer({ onBreak, musicInBreaks }: Props) {
   useEffect(() => () => stopSound(), [])
   useEffect(() => engineVolume(volume / 100), [volume])
 
-  const pick = (id: string) => { setTrackId(id); setPlaying(true); setOpen(false) }
+  // If the browser still holds sound back a moment after Play, say so instead of looking broken.
+  const [blocked, setBlocked] = useState(false)
+  useEffect(() => {
+    if (!sounding) { setBlocked(false); return }
+    const id = window.setTimeout(() => setBlocked(!audioRunning()), 900)
+    return () => window.clearTimeout(id)
+  }, [sounding, current?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pick = (id: string) => { unlockAudio(); setTrackId(id); setPlaying(true); setOpen(false); setHideSpotify(false) }
   const toggle = () => {
-    if (!current) return pick(list[0].id)
+    unlockAudio()
+    if (isSpotify) return setHideSpotify(!hideSpotify)
+    if (!current) return pick(list.find((t) => t.id !== 'spotify')!.id)
     setPlaying(!playing)
   }
   const skip = () => {
+    unlockAudio()
     const i = list.findIndex((t) => t.id === trackId)
     setTrackId(list[(i + 1) % list.length].id)
   }
@@ -65,9 +82,15 @@ export function MusicPlayer({ onBreak, musicInBreaks }: Props) {
 
   return (
     <div className="zone z-bl" ref={ref}>
+      {isSpotify && embed && (
+        <div className={`glass spotify-card ${hideSpotify || open ? 'tucked' : ''}`}>
+          <iframe title="Spotify player" src={embed} width="100%" height="152" loading="lazy"
+            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" />
+        </div>
+      )}
       {open && (
-        <div className="glass music-list" role="menu" aria-label="Focus sounds">
-          <p className="list-label">Focus sounds · instrumental and ambient only</p>
+        <div className="glass music-list" role="menu" aria-label="Study music">
+          <p className="list-label">Study music · all instrumental</p>
           <div className="music-scroll">
             {list.map((s) => (
               <button key={s.id} role="menuitemradio" aria-checked={trackId === s.id} className={`music-item ${trackId === s.id ? 'on' : ''}`} onClick={() => pick(s.id)}>
@@ -80,6 +103,7 @@ export function MusicPlayer({ onBreak, musicInBreaks }: Props) {
           </div>
           <input ref={file} type="file" accept="audio/*" multiple hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
           <button className="music-item add" onClick={() => file.current?.click()}><span className="art sm"><Plus size={14} /></span> Add your own music…</button>
+          {!embed && <p className="list-hint">Spotify: paste a playlist link in Settings to play it here, free accounts work.</p>}
           {trackId !== null && (
             <button className="music-item muted" onClick={() => { setTrackId(null); setPlaying(false); setOpen(false) }}>Turn sounds off</button>
           )}
@@ -95,10 +119,12 @@ export function MusicPlayer({ onBreak, musicInBreaks }: Props) {
           {sounding ? <span className="eq" aria-hidden="true"><i /><i /><i /></span> : <Note size={18} />}
         </button>
         <div className="music-text">
-          <strong>{current ? current.name : 'Focus sounds'}</strong>
-          <small>{current ? (playing && held ? 'Paused for your break' : current.kind) : 'Off · tap to choose'}</small>
+          <strong>{current ? current.name : 'Study music'}</strong>
+          <small>{isSpotify ? (hideSpotify ? 'Still playing · tap to show' : 'Use the player above') : blocked ? 'Sound is blocked · tap play again' : current ? (playing && held ? 'Paused for your break' : current.kind) : 'Off · tap to choose'}</small>
         </div>
-        <button className="round-btn" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause size={16} /> : <Play size={16} />}</button>
+        {isSpotify
+          ? <button className="round-btn spotify-toggle" aria-label={hideSpotify ? 'Show Spotify player' : 'Hide Spotify player'} onClick={toggle}>{hideSpotify ? '▴' : '▾'}</button>
+          : <button className="round-btn" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause size={16} /> : <Play size={16} />}</button>}
         <button className="round-btn plain" aria-label="Next sound" disabled={current === null} onClick={skip}><Skip size={16} /></button>
       </div>
     </div>
