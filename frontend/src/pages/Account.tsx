@@ -4,7 +4,9 @@ import { IvyMark } from '../components/IvyMark'
 import { ageFrom, changePassword, deleteAccount, exportData, logOut, passwordProblem, updateUser, type User } from '../data/authApi'
 import { freshLink, myPlaylists, spotifyAvailability, startSpotifyLink, type SpotifyPlaylist } from '../lib/spotifyAuth'
 import type { SpotifyFull } from '../lib/spotifyPlayer'
+import { ClassroomBrowser, GoogleLogo } from '../components/ClassroomBrowser'
 import { clearLibrary } from '../data/library'
+import { connectGoogle, disconnectGoogle, googleAvailability, preloadGoogle } from '../lib/googleClassroom'
 
 const longDate = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
 const monthYear = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
@@ -26,7 +28,7 @@ export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpo
   if (!user) {
     return (
       <div className="account">
-        <p className="muted account-intro">Log in or create an account to keep your profile, connect Spotify, and get your study records back on another visit.</p>
+        <p className="muted account-intro">Log in or create an account to keep your profile, connect Spotify and Google Classroom, and get your study records back on another visit.</p>
         <AuthForms onDone={setUser} />
         <ResetRow onAlert={onAlert} onReset={onReset} />
       </div>
@@ -37,6 +39,7 @@ export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpo
       <Profile user={user} setUser={setUser} />
       <p className="section-label">Connections</p>
       <SpotifyConnection user={user} setUser={setUser} spotifyUrl={spotifyUrl} onPlay={onPlaySpotify} notice={spotifyNotice} full={spotifyFull} />
+      <GoogleConnection user={user} setUser={setUser} />
       <p className="section-label">Security</p>
       <PasswordRow user={user} />
       <div className="panel-actions">
@@ -196,6 +199,44 @@ function SpotifyConnection({ user, setUser, spotifyUrl, onPlay, notice, full }: 
   )
 }
 
+const googleText = {
+  'no-client-id': 'Google Classroom linking isn’t switched on for this copy of DearIvy yet. You can still upload files under Notes & cards.',
+  desktop: 'Google Classroom can only be linked in the browser version at dearivy.site. Uploading files under Notes & cards works here too.',
+} as const
+
+/** Account > Connections > Google Classroom: sign in with Google, then browse classes and import their files. */
+export function GoogleConnection({ user, setUser }: { user: User; setUser: (u: User) => void }) {
+  const link = user.google ?? null
+  const avail = googleAvailability()
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(preloadGoogle, [])
+
+  const connect = async () => {
+    setBusy(true); setErr(null)
+    try { setUser(updateUser(user.id, { google: await connectGoogle() })) } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+  }
+  const disconnect = () => { if (link) disconnectGoogle(link); setUser(updateUser(user.id, { google: null })); setErr(null) }
+
+  return (
+    <div className="connection">
+      <div className="toggle-row conn-row">
+        <span className="conn-logo google" aria-hidden="true"><GoogleLogo size={22} /></span>
+        <div>
+          <span>Google Classroom</span>
+          <small>{link ? <>Connected as <b>{link.email || link.name}</b> since {longDate(link.connectedAt)}. Files you import stay yours to remove at any time.</>
+            : avail === 'ready' ? 'Sign in with your school Google account to bring your classes’ slides, docs and PDFs into DearIvy. Read-only: DearIvy never changes or hands in anything.'
+              : googleText[avail]}</small>
+        </div>
+        {link ? <button className="btn btn-ghost sm" onClick={disconnect}>Disconnect</button>
+          : <button className="btn btn-google sm" disabled={avail !== 'ready' || busy} onClick={() => void connect()}>{busy ? 'Waiting for Google…' : 'Connect'}</button>}
+      </div>
+      {err && <p className="form-error" role="alert">{err}</p>}
+      {link && <ClassroomBrowser user={user} setUser={setUser} />}
+    </div>
+  )
+}
+
 function SpotifyLogo() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
@@ -277,14 +318,14 @@ function DeleteRow({ user, onAlert, onDeleted }: { user: User; onAlert: (on: boo
   const ask = (on: boolean) => { setConfirm(on); setPw(''); setErr(null); onAlert(on) }
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    try { await deleteAccount(user.id, pw); await clearLibrary(user.id); onAlert(false); onDeleted() } catch (x) { setErr((x as Error).message) }
+    try { await deleteAccount(user.id, pw); if (user.google) disconnectGoogle(user.google); await clearLibrary(user.id); onAlert(false); onDeleted() } catch (x) { setErr((x as Error).message) }
   }
   return (
     <>
       <div className="danger">
         <div>
           <strong>Delete account</strong>
-          <small>Removes your profile, photo, notes and Spotify link from DearIvy for good.</small>
+          <small>Removes your profile, photo, notes and Spotify and Google links from DearIvy for good.</small>
         </div>
         {!confirm && <button className="btn btn-ghost" onClick={() => ask(true)}>Delete…</button>}
       </div>

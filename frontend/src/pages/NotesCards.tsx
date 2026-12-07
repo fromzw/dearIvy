@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { ClassroomBrowser, GoogleLogo } from '../components/ClassroomBrowser'
 import { Back, Chevron, Close, Doc, Flag, Pen, Upload } from '../components/Icons'
+import type { User } from '../data/authApi'
 import { addMaterial, dropCard, editCard, MY_NOTES, removeMaterial, renameMaterial, useLibrary, type Material } from '../data/library'
 import { note as bioNote, type StudyCard } from '../data/mock'
 import { notes as seed, type NoteRow } from '../data/sample'
 import { ACCEPT, kindName, MAX_BYTES } from '../lib/extract'
+import { googleAvailability } from '../lib/googleClassroom'
 
 const statusText = (n: NoteRow) =>
   n.status === 'splitting' ? 'Splitting into parts…' : n.status === 'making' ? 'Making cards…' : n.status === 'failed' ? 'Couldn’t read file' : n.reported ? `${n.reported} reported` : 'Ready'
@@ -11,16 +14,20 @@ const statusText = (n: NoteRow) =>
 const size = (b: number) => (b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`)
 
 interface Props {
+  user: User | null
+  setUser: (u: User) => void
   onOpenNote: () => void
   onStudy: (m: Material) => void
   onLecture: (m: Material) => void
+  onAccount: () => void
 }
 
 /** Notes & cards (Figure 4.7): the student's uploaded and imported notes, their reading status, and editing or reporting cards. */
-export function NotesCards({ onOpenNote, onStudy, onLecture }: Props) {
+export function NotesCards({ user, setUser, onOpenNote, onStudy, onLecture, onAccount }: Props) {
   const [rows, setRows] = useState<NoteRow[]>(seed)
   const library = useLibrary()
   const [openId, setOpenId] = useState<number | string | null>(null)
+  const [classroom, setClassroom] = useState(false)
   const [drag, setDrag] = useState(false)
   const [warn, setWarn] = useState<string | null>(null)
   const file = useRef<HTMLInputElement>(null)
@@ -39,6 +46,7 @@ export function NotesCards({ onOpenNote, onStudy, onLecture }: Props) {
   if (open) return <NoteDetail note={open} onBack={() => setOpenId(null)} onOpenNote={onOpenNote}
     onReport={() => setRows((r) => r.map((n) => (n.id === open.id ? { ...n, reported: n.reported + 1 } : n)))} />
 
+  const google = user?.google
   return (
     <div className={`notes-drop ${drag ? 'dragging' : ''}`} onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={(e) => { if (e.currentTarget === e.target) setDrag(false) }} onDrop={onDrop}>
       <input ref={file} type="file" hidden multiple accept={ACCEPT}
@@ -46,15 +54,21 @@ export function NotesCards({ onOpenNote, onStudy, onLecture }: Props) {
       {warn && <p className="form-error" role="alert">{warn}</p>}
       <div className="panel-actions upload-actions">
         <button className="btn btn-accent" onClick={() => file.current?.click()}><Upload size={17} /> Upload notes</button>
+        {googleAvailability() !== 'desktop' && (
+          <button className="btn btn-ghost" aria-expanded={classroom} onClick={() => (google && user ? setClassroom(!classroom) : onAccount())}>
+            <GoogleLogo size={16} /> {google ? (classroom ? 'Hide Google Classroom' : 'From Google Classroom') : 'Connect Google Classroom'}
+          </button>
+        )}
       </div>
       <p className="muted small upload-help">PDF, Word, PowerPoint, pictures of notes, or text. Drop files anywhere here. They’re read on this device and split into parts with study cards.</p>
+      {classroom && google && user && <ClassroomBrowser user={user} setUser={setUser} />}
       {library.length > 0 && <p className="section-label">Your files</p>}
       {library.length > 0 && (
         <ul className="note-list">
           {library.map((m) => (
             <li key={m.id} className="note-item">
               <button className="note-row" onClick={() => setOpenId(m.id)} disabled={m.status === 'reading'}>
-                <Doc size={20} />
+                {m.source === 'classroom' ? <span className="row-google"><GoogleLogo size={18} /></span> : <Doc size={20} />}
                 <span className="note-text">
                   <strong>{m.title}</strong>
                   <small>{m.status === 'ready'
@@ -110,7 +124,8 @@ function MaterialDetail({ m, onBack, onStudy, onLecture }: { m: Material; onBack
         </form>
       )}
       <p className="muted small">
-        Uploaded {new Date(m.addedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })} · {kindName[m.kind]} · {m.fileName}
+        {m.source === 'classroom' && m.origin ? <>From Google Classroom · {m.origin.course} · {m.origin.post}{m.origin.link && <> · <a href={m.origin.link} target="_blank" rel="noreferrer">Open in Drive</a></>}</>
+          : <>Uploaded {new Date(m.addedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })} · {kindName[m.kind]} · {m.fileName}</>}
       </p>
       {failed && <p className="form-error">{m.error}</p>}
       {m.image && <img className="note-image" src={m.image} alt={`Your picture: ${m.title}`} />}

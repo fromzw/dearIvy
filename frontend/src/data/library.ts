@@ -1,4 +1,4 @@
-// The student's own study material: the files they upload.
+// The student's own study material: files they upload and files imported from Google Classroom.
 // Until the FastAPI notes endpoints exist (POST /notes, GET /notes), the text read from each file is
 // kept in this browser's IndexedDB, one library per account (or one for guests). The original file is
 // not kept, only its text, its slides and, for pictures, a small copy of the picture.
@@ -15,9 +15,10 @@ export interface Material {
   num: number // numeric base for section and card ids
   owner: string
   title: string
-  topic: string // "My notes" until notes can be filed under a topic
+  topic: string // the Classroom course, or "My notes"
   kind: FileKind
-  source: 'upload'
+  source: 'upload' | 'classroom'
+  origin?: { course: string; post: string; link?: string; driveId?: string }
   fileName: string
   size: number
   addedAt: string
@@ -203,19 +204,19 @@ export async function clearLibrary(id: string) {
 const newNum = () => 1_000_000 + Math.floor(Math.random() * 8_000_000_000)
 
 /**
- * Adds a file to the library and reads it. `load` is the File itself, or a function that fetches the
- * file's bytes for files that live elsewhere.
+ * Adds a file to the library and reads it. `load` fetches the file's bytes, for files that live
+ * elsewhere (Google Drive); local uploads pass the File itself.
  */
 export async function addMaterial(opts: {
   name: string; size: number; mime?: string; kind?: FileKind
-  source: Material['source']; topic?: string
+  source: Material['source']; topic?: string; origin?: Material['origin']
   load: Blob | (() => Promise<{ blob: Blob; kind?: FileKind }>)
 }): Promise<Material> {
   const kind = opts.kind ?? kindOf(opts.name, opts.mime)
   const title = opts.name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Untitled'
   const m: Material = {
     id: Math.random().toString(36).slice(2, 12), num: newNum(), owner, title, topic: opts.topic || MY_NOTES, kind: kind ?? 'text',
-    source: opts.source, fileName: opts.name, size: opts.size, addedAt: new Date().toISOString(),
+    source: opts.source, origin: opts.origin, fileName: opts.name, size: opts.size, addedAt: new Date().toISOString(),
     status: 'reading', step: 'Opening the file', sections: [], slides: [], cards: [],
   }
   items = [...items, m]
