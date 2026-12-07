@@ -113,7 +113,7 @@ export default function App() {
       .then(({ userId, link }) => { const u = updateUser(userId, { spotify: link }); if (currentUser()?.id === u.id) setUserState(u) })
       .catch((e: Error) => setSpotifyNotice(e.message))
   }, [])
-  // The student's own files (uploads and Google Classroom imports), kept per account on this device.
+  // The student's own files (uploads), kept per account on this device.
   const library = useLibrary()
   useEffect(() => { void setLibraryOwner(user?.id ?? 'guest') }, [user?.id])
   useEffect(() => {
@@ -352,7 +352,7 @@ export default function App() {
         {page ? (
           <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours(), user?.name) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
             {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={queue.length - reviewed} onReview={() => goMode('review')} />}
-            {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')}
+            {page === 'notes' && <NotesCards onStudy={studyMaterial} onLecture={lectureMaterial}
               onOpenNote={() => { if (activeNote !== note) { setActiveNote(note); setSubIdx(0); setFinished(new Set()) } goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
             {page === 'phone' && phoneChannel && <PhoneFocus channel={phoneChannel} paired={phonePaired}

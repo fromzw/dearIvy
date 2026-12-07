@@ -4,8 +4,6 @@
 //   signUp → POST /auth/signup   logIn → POST /auth/login   logOut → POST /auth/logout
 //   updateUser → PATCH /users/me   changePassword → POST /users/me/password   deleteAccount → DELETE /users/me
 
-import type { GoogleLink } from '../lib/googleClassroom'
-
 export interface SpotifyLink {
   id: string
   name: string
@@ -27,7 +25,6 @@ export interface User {
   joined: string // ISO date
   guardianConsent: boolean
   spotify: SpotifyLink | null
-  google?: GoogleLink | null // Google Classroom; missing on accounts made before it existed
 }
 
 interface Stored extends User { salt: string; hash: string }
@@ -123,7 +120,7 @@ export async function signUp(f: SignUp): Promise<User> {
   const salt = hex(crypto.getRandomValues(new Uint8Array(16)))
   const u: Stored = {
     id: crypto.randomUUID(), name, username: norm(f.username), email: norm(f.email), birthday: f.birthday, photo: f.photo,
-    joined: new Date().toISOString(), guardianConsent: f.guardianConsent, spotify: null, google: null,
+    joined: new Date().toISOString(), guardianConsent: f.guardianConsent, spotify: null,
     salt, hash: await hashPassword(f.password, salt),
   }
   save([...all, u])
@@ -147,7 +144,7 @@ export function logOut() {
   sessionStorage.removeItem(SESSION)
 }
 
-export type ProfilePatch = Partial<Pick<User, 'name' | 'username' | 'birthday' | 'photo' | 'guardianConsent' | 'spotify' | 'google'>>
+export type ProfilePatch = Partial<Pick<User, 'name' | 'username' | 'birthday' | 'photo' | 'guardianConsent' | 'spotify'>>
 
 export function updateUser(id: string, patch: ProfilePatch): User {
   const all = load()
@@ -188,11 +185,10 @@ export async function deleteAccount(id: string, password: string): Promise<void>
 
 /** Everything DearIvy holds about the student, as a JSON download. */
 export function exportData(u: User, extra: Record<string, unknown>) {
-  const { spotify, google, ...profile } = u
+  const { spotify, ...profile } = u
   const data = {
     exported: new Date().toISOString(), profile,
     spotify: spotify && { id: spotify.id, name: spotify.name, connectedAt: spotify.connectedAt },
-    googleClassroom: google ? { email: google.email, name: google.name, connectedAt: google.connectedAt } : null,
     ...extra,
   }
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
