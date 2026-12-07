@@ -63,7 +63,7 @@ function terms(text: string): string[] {
     .filter((w) => !stop.has(w) && (w.length > 1 || /\d/.test(w))).map(stem)
 }
 
-const passages: Passage[] = (() => {
+const basePassages: Passage[] = (() => {
   const out: { text: string; source: string }[] = []
   for (const s of note.subChapters) {
     s.paragraphs.forEach((p) => out.push({ text: p, source: `${note.title} · ${s.title}` }))
@@ -74,6 +74,12 @@ const passages: Passage[] = (() => {
   reviewQueue.forEach((c) => out.push({ text: `${c.question} ${c.answer}`, source: `${c.topic} review card` }))
   return out.map((p) => ({ ...p, terms: new Set(terms(p.text)) }))
 })()
+
+// The student's own uploaded and imported files, set by the app whenever the library changes.
+let passages: Passage[] = basePassages
+export function setNotePassages(xs: { text: string; source: string }[]) {
+  passages = [...xs.map((p) => ({ ...p, terms: new Set(terms(p.text)) })), ...basePassages]
+}
 
 // Words students use that the notes spell differently.
 const aliases: Record<string, string> = {

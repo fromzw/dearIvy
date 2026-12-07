@@ -12,8 +12,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request
   if (req.method !== 'GET') return
-  // Signed-in API calls (Spotify) always go to the network, so playlists are never stale or shared.
-  if (req.headers.has('authorization') || /(^|\.)(spotify\.com|scdn\.co)$/.test(new URL(req.url).hostname)) return
+  // Signed-in API calls (Spotify, Google) always go to the network, so playlists and classes are never stale or shared.
+  if (req.headers.has('authorization') || /(^|\.)(spotify\.com|scdn\.co|google\.com|googleapis\.com|googleusercontent\.com)$/.test(new URL(req.url).hostname)) return
   // Pages: network first so updates arrive, cache when offline.
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req).then((res) => { caches.open(CACHE).then((c) => c.put('./index.html', res.clone())); return res }).catch(() => caches.match('./index.html')))
