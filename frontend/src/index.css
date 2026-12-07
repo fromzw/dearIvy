@@ -1193,3 +1193,12 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .playlists-head p { margin: 0; }
 .segmented.sort { padding: 3px; border-radius: 12px; }
 .segmented.sort button { padding: 6px 12px; font-size: 0.8rem; flex: none; }
+/* The reset notice on a phone held sideways: shorter, so it fits a landscape screen. */
+.phone-reset { z-index: 20; padding: max(10px, env(safe-area-inset-top)) 16px; }
+.phone-reset .reset { padding: 18px 22px; max-height: 100%; overflow-y: auto; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .phone-reset .reset { width: min(520px, 100%); }
+  .phone-reset .reset h3 { font-size: 1.2rem; margin: 4px 0; }
+  .phone-reset .reset p { font-size: 0.88rem; line-height: 1.4; }
+  .phone-reset .reset .controls { margin-top: 10px; }
+}
