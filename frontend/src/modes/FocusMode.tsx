@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { fmt, TimerRing } from '../components/TimerRing'
 import type { ClockStyle } from '../prefs'
 import { ReadingSheet } from '../components/ReadingSheet'
-import { Book, Chevron, Pause, Play, Shield, Upload } from '../components/Icons'
+import { Book, Chevron, Pause, Play, Shield } from '../components/Icons'
 import { NotePicker } from '../components/NotePicker'
 import { uploadFiles, type Material } from '../data/library'
 import { ACCEPT } from '../lib/extract'
@@ -25,13 +25,10 @@ interface Props {
   sample: Note // the built-in sample note
   files: Material[] // the student's uploaded and imported files
   onPickNote: (m: Material | null) => void
-  onAllNotes: () => void
-  useSample: boolean // the student chose to start with the sample notes instead of uploading
-  onUseSample: () => void
 }
 
 /** Focus mode (Figure 4.1 and 4.2): the Pomodoro ring, or the reading sheet with a small timer. */
-export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, clock, sample, files, onPickNote, onAllNotes, useSample, onUseSample }: Props) {
+export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, clock, sample, files, onPickNote }: Props) {
   const sub = note.subChapters[subIdx] ?? note.subChapters[0]
   // After a long break the dots start again; during the long break all four stay lit.
   const done = timer.phase === 'long' ? longEvery : timer.completed % longEvery
@@ -40,15 +37,11 @@ export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, set
   const fileRef = useRef<HTMLInputElement>(null)
   const closePicker = useCallback(() => setPicker(false), [])
   const pickUpload = () => { setPicker(false); fileRef.current?.click() }
-  const ready = files.filter((m) => m.status === 'ready')
-  const readingFiles = files.filter((m) => m.status === 'reading')
-  // Before the first focus interval, students without notes of their own are asked to upload some.
-  const fresh = timer.phase === 'focus' && !timer.running && timer.progress === 0 && timer.completed === 0
-  const askUpload = fresh && !ready.length && !useSample
-  const fitRef = useFitToParent(reading, clock, askUpload, readingFiles.length, warn)
+  const fitRef = useFitToParent(reading, clock, warn)
 
   const fileInput = <input ref={fileRef} type="file" hidden multiple accept={ACCEPT}
     onChange={(e) => { if (e.target.files?.length) setWarn(uploadFiles(e.target.files)); e.target.value = '' }} />
+  const warnEl = warn && <p className="form-error" role="alert">{warn}</p>
   const pickerEl = picker && <NotePicker current={note.id} sample={sample} files={files} onUpload={pickUpload} onClose={closePicker}
     onPick={(m) => { setPicker(false); onPickNote(m) }} />
 
@@ -77,23 +70,7 @@ export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, set
     <div className="focus" ref={fitRef}>
       <TimerRing remaining={timer.remaining} progress={timer.progress} phase={timer.phase} running={timer.running} done={done} cycle={longEvery} clock={clock} />
       {fileInput}
-      {askUpload && (
-        <div className="upload-hint glass" role="note">
-          <Upload size={20} />
-          <div>
-            <strong>Upload your notes before you start</strong>
-            <p>{readingFiles.length
-              ? `Reading ${readingFiles.length === 1 ? readingFiles[0].title : `${readingFiles.length} files`}… You can start as soon as it’s ready.`
-              : 'Then you can open them here while you focus, and Ivy makes study cards from them. PDF, Word, PowerPoint, pictures or text.'}</p>
-            {warn && <p className="form-error" role="alert">{warn}</p>}
-            <div className="hint-actions">
-              <button className="btn btn-accent sm" onClick={() => fileRef.current?.click()}><Upload size={15} /> Upload notes</button>
-              <button className="link-btn" onClick={onAllNotes}>Import from Google Classroom</button>
-              <button className="link-btn" onClick={onUseSample}>Use the sample notes</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {warnEl}
       <p className="studying">{timer.phase === 'focus' ? 'Studying' : 'Up next'} <strong>{sub.title}</strong> · {note.title}</p>
       <div className="controls">
         <button className="btn btn-accent" onClick={timer.running ? timer.pause : timer.start}>
