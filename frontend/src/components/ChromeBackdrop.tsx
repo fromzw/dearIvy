@@ -90,7 +90,6 @@ function MusicPulse() {
   return (
     <div className="overlay ov-pulse" ref={root} aria-hidden="true">
       <span className="pulse-glow" />
-      <span className="pulse-ring" />
       <div className="pulse-bars">{Array.from({ length: BARS }, (_, i) => <i key={i} className="pulse-bar" />)}</div>
     </div>
   )
