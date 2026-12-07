@@ -8,7 +8,24 @@ export function encodePair(p: PairPayload) {
   return ['DEARIVY1', p.phase, Math.round(p.end), Math.round(p.seconds), p.label.replace(/\|/g, ' ')].join('|')
 }
 
+/** Where phones open DearIvy. In a browser it is this site; the desktop app uses the published site. */
+export const DEFAULT_PHONE_SITE = 'https://dearivy.netlify.app/'
+export function phoneSite(custom?: string | null) {
+  if (custom && /^https:\/\//.test(custom)) return custom.endsWith('/') ? custom : custom + '/'
+  if (location.protocol === 'https:' || location.protocol === 'http:') return location.origin + location.pathname.replace(/[^/]*$/, '')
+  return DEFAULT_PHONE_SITE
+}
+
+/** A link the phone's own camera can open: it lands straight on the timer. */
+export function pairLink(p: PairPayload, site: string) {
+  return `${site}?phone&pair=${encodeURIComponent(encodePair(p))}`
+}
+
 export function decodePair(text: string): PairPayload | null {
+  // Accept a scanned link as well as the bare code.
+  if (/^https?:\/\//.test(text)) {
+    try { const inner = new URL(text).searchParams.get('pair'); if (inner) text = inner } catch { return null }
+  }
   const parts = text.split('|')
   if (parts[0] !== 'DEARIVY1' || parts.length < 5) return null
   const seconds = Number(parts[3])

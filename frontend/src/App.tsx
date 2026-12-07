@@ -208,7 +208,7 @@ export default function App() {
             {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={reviewQueue.length - reviewed} onReview={() => goMode('review')} />}
             {page === 'notes' && <NotesCards onOpenNote={() => { goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
-            {page === 'phone' && <PhoneFocus remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : 'Break'} />}
+            {page === 'phone' && <PhoneFocus site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : 'Break'} />}
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account onAlert={setAlert} onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }} />}
           </Panel>

@@ -43,12 +43,13 @@ export interface Prefs {
   splash: boolean
   font: FontPair
   muteNotifs: boolean
+  phoneSite: string | null // the web address phones open when they scan the laptop's code
 }
 
 export const defaultPrefs: Prefs = {
   theme: 'Ivy', bg: 'Chrome', scene: 'Rain', focusMin: 25, cardTiming: 'after',
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false,
-  customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true,
+  customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
 }
 
 const KEY = 'dearivy.prefs.v1'

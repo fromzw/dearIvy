@@ -17,7 +17,7 @@ const startPair = query.get('pair')
 
 /** Phone companion: splash, scan the laptop's QR code, then a landscape timer and nothing else. */
 export default function PhoneApp() {
-  const [splash, setSplash] = useState(!noSplash)
+  const [splash, setSplash] = useState(!noSplash && !startPair) // a scanned link goes straight to the timer
   const endSplash = useCallback(() => setSplash(false), [])
   const [pair, setPair] = useState<PairPayload | null>(() => (startPair ? decodePair(startPair) : null))
 
@@ -35,7 +35,7 @@ export default function PhoneApp() {
         <main className="pair-screen">
           <span className="brand display"><IvyMark size={22} /> DearIvy</span>
           <h1 className="display">Scan to focus</h1>
-          <p className="pair-sub">On your laptop, open the menu and choose <b>Phone focus mode</b>. Point your camera at the code.</p>
+          <p className="pair-sub">On your laptop, open the menu and choose <b>Phone focus mode</b>, then point your camera at the code.</p>
           <QrScanner onCode={onCode} />
         </main>
       )}

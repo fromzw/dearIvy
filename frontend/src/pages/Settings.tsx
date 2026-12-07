@@ -3,6 +3,7 @@ import { Image as ImageIcon } from '../components/Icons'
 import { shrinkImage } from '../lib/image'
 import { fontPairs, type FontPair } from '../fonts'
 import { isMac, type QuietState } from '../hooks/useQuietMode'
+import { phoneSite } from '../phone/pairing'
 import { backgrounds, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
 
 const bgHint: Partial<Record<Background, string>> = { Chrome: 'default · animated', Aurora: 'animated', Sunset: 'animated' }
@@ -115,6 +116,11 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
             <small>Apple doesn’t let apps switch Focus directly, so DearIvy runs these two shortcuts for you.</small>
           </div>
         )}
+        <div className="toggle-row site-row">
+          <div><span>Phone link</span><small>The address phones open when they scan your code. Change it if you get your own domain.</small></div>
+          <input className="site-input" type="url" inputMode="url" placeholder={phoneSite(null)} defaultValue={prefs.phoneSite ?? ''}
+            onBlur={(e) => { const v = e.target.value.trim(); set({ phoneSite: /^https:\/\//.test(v) ? v : null }) }} aria-label="Phone link" />
+        </div>
         <Toggle label="Music during breaks" sub="Keep focus sounds playing when the timer is on a break" on={prefs.musicInBreaks} set={(v) => set({ musicInBreaks: v })} />
         <Toggle label="Splash screen" sub="Show Ivy growing in when DearIvy opens" on={prefs.splash} set={(v) => set({ splash: v })} />
         <div className="toggle-row">
