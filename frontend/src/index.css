@@ -1229,6 +1229,37 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .playlists-head p { margin: 0; }
 .segmented.sort { padding: 3px; border-radius: 12px; }
 .segmented.sort button { padding: 6px 12px; font-size: 0.8rem; flex: none; }
+/* The reset notice on a phone held sideways: shorter, so it fits a landscape screen. */
+.phone-reset { z-index: 20; padding: max(10px, env(safe-area-inset-top)) 16px; }
+.phone-reset .reset { padding: 18px 22px; max-height: 100%; overflow-y: auto; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .phone-reset .reset { width: min(520px, 100%); }
+  .phone-reset .reset h3 { font-size: 1.2rem; margin: 4px 0; }
+  .phone-reset .reset p { font-size: 0.88rem; line-height: 1.4; }
+  .phone-reset .reset .controls { margin-top: 10px; }
+}
+/* Phone timer: pair again, and the break screen with its 30-second warning. */
+.pt-pair { position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); z-index: 3;
+  font: inherit; font-size: 0.8rem; color: var(--ink-soft); background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.pt-pair:active { background: rgba(255,255,255,0.16); }
+.pt-break { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; max-width: 80vw; text-align: center;
+  font-size: clamp(0.8rem, 3vh, 1rem); color: var(--ink-soft); }
+.pt-break b { color: var(--ink); font-weight: 600; }
+.phone-timer.on-break .pt-time { font-size: min(26vw, 48vh); }
+.phone-timer.soon .pt-time { animation: soonPulse 1s ease-in-out infinite; }
+@keyframes soonPulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .phone-timer.soon .pt-time { animation: none; } }
+.reset .reset-blocked { margin-top: 10px; padding: 8px 12px; border-radius: 10px; font-size: 0.9rem; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); }
+.reset .btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; filter: grayscale(0.6); }
+.pair-gate { margin: 0 0 18px; color: var(--ink-soft); line-height: 1.5; }
+.phone-hold .ivy-mark { color: var(--accent); }
+.pt-hold { font-size: min(10vw, 22vh); text-align: center; line-height: 1; letter-spacing: -0.02em;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 45%, var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* The reset notices keep their dark card and light text in light themes too (Lecture mode). */
+.reset { --ink: #eef3ef; --ink-soft: rgba(238, 243, 239, 0.72); color: var(--ink); background: rgba(24, 32, 28, 0.96); }
+.reset .muted { color: var(--ink-soft); }
+.reset .btn-ghost { color: var(--ink); background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.18); }
 
 /* Slides and their explanations are paper-white, so they keep dark ink when Lecture uses the student's look */
 .app:not(.light) .slide, .app:not(.light) .explain { --ink: #22302a; --ink-soft: #4f5c55; --accent: var(--accent-deep); color: var(--ink); }

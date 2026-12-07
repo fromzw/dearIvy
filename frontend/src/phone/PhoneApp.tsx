@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Splash } from '../components/Splash'
 import { ChromeBackdrop } from '../components/ChromeBackdrop'
 import { IvyMark } from '../components/IvyMark'
 import { fmt } from '../components/TimerRing'
-import { decodePair, type PairPayload } from './pairing'
+import { decodePair, encodePair, type PairPayload } from './pairing'
+import { ResetNotice } from '../components/ResetNotice'
+import { listenLink, sendLink, sendPing, type LinkPhase, type LinkState } from './link'
 import { QrScanner } from './QrScanner'
 import { applyFont } from '../fonts'
 import { loadPrefs } from '../prefs'
@@ -28,10 +30,16 @@ export default function PhoneApp() {
     setPair(p)
   }, [])
 
+  // Pair again: back to the scanner, with the link in the address bar dropped so a reload doesn't reopen the old pair.
+  const pairAgain = useCallback(() => {
+    setPair(null)
+    history.replaceState(null, '', location.pathname + '?phone&nosplash')
+  }, [])
+
   return (
     <div className="phone-app">
       <div className="app bg-chrome phone-bg"><ChromeBackdrop variant="chrome" /></div>
-      {pair ? <PhoneTimer pair={pair} onExit={() => setPair(null)} /> : (
+      {pair ? <PhoneTimer key={encodePair(pair)} pair={pair} onExit={() => setPair(null)} onPairAgain={pairAgain} /> : (
         <main className="pair-screen">
           <span className="brand display"><IvyMark size={22} /> DearIvy</span>
           <h1 className="display">Scan to focus</h1>
@@ -44,18 +52,157 @@ export default function PhoneApp() {
   )
 }
 
-/** The timer, sized to fill a landscape screen. Leaving the app during focus restarts the interval. */
-function PhoneTimer({ pair, onExit }: { pair: PairPayload; onExit: () => void }) {
-  const [end, setEnd] = useState(() => (pair.end > Date.now() ? pair.end : Date.now() + pair.seconds * 1000))
-  const length = pair.end > Date.now() ? Math.ceil((pair.end - Date.now()) / 1000) : pair.seconds
+/** A focus interval the phone walked away from, kept so that closing the tab and opening the link again cannot pick it back up. */
+const LEFT_KEY = 'dearivy.phoneLeft'
+type LeftRecord = { code: string; lost: number }
+function loadLeft(code: string): LeftRecord | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(LEFT_KEY) ?? 'null') as LeftRecord | null
+    return r && r.code === code ? r : null
+  } catch { return null }
+}
+function saveLeft(r: LeftRecord | null) {
+  try { if (r) localStorage.setItem(LEFT_KEY, JSON.stringify(r)); else localStorage.removeItem(LEFT_KEY) } catch { /* private mode */ }
+}
+
+/**
+ * The phone's focus guard, matching the laptop's: switching app, going to the home screen, locking the phone or
+ * closing the tab during a focus interval resets it. A phone often freezes the page while it is away, so the time
+ * away is measured when the page comes back instead of relying on a timer firing in the background.
+ */
+function usePhoneGuard(active: boolean, h: { leave: () => void; away: (closing: boolean) => void; close: () => void; stay: () => void }, graceMs = 2000) {
+  const cb = useRef(h)
+  cb.current = h
+
+  useEffect(() => {
+    if (!active) return
+    let leftAt: number | null = null
+    let timer: number | undefined
+    const fire = () => { window.clearTimeout(timer); leftAt = null; cb.current.leave() }
+    const away = (closing = false) => {
+      if (leftAt !== null) return
+      leftAt = Date.now()
+      cb.current.away(closing)
+      timer = window.setTimeout(fire, graceMs) // runs if the page stays awake, e.g. split screen or a pulled-down shade
+    }
+    const back = () => {
+      if (leftAt === null) return
+      if (Date.now() - leftAt >= graceMs) fire()
+      else { window.clearTimeout(timer); leftAt = null; cb.current.stay() }
+    }
+    const onVisibility = () => (document.hidden ? away() : back())
+    const onBlur = () => away()
+    const onPageHide = () => { cb.current.close(); away(true) } // the tab is closing, reloading or being put away
+
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('focus', back)
+    window.addEventListener('pageshow', back)
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('focus', back)
+      window.removeEventListener('pageshow', back)
+      window.removeEventListener('pagehide', onPageHide)
+    }
+  }, [active, graceMs])
+}
+
+type View = { phase: LinkPhase; running: boolean; end: number; left: number; total: number; label: string; mode?: LinkState['mode'] }
+
+/** A soft two-note chime made on the spot, so there is no sound file to load. */
+let audio: AudioContext | null = null
+function unlockAudio() {
+  try {
+    audio ??= new AudioContext()
+    void audio.resume()
+  } catch { /* no Web Audio */ }
+}
+function chime() {
+  if (!audio) return
+  const t = audio.currentTime
+  for (const [i, f] of [660, 880, 660, 880].entries()) {
+    const o = audio.createOscillator(), g = audio.createGain()
+    o.type = 'sine'; o.frequency.value = f
+    g.gain.setValueAtTime(0.0001, t + i * 0.28)
+    g.gain.exponentialRampToValueAtTime(0.35, t + i * 0.28 + 0.02)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.28 + 0.6)
+    o.connect(g).connect(audio.destination)
+    o.start(t + i * 0.28); o.stop(t + i * 0.28 + 0.65)
+  }
+}
+/** A system notification, for when the student is in another app. Only where the browser allows it. */
+function notify(text: string) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return
+  const opts = { body: text, icon: 'icon-192.png', tag: 'dearivy-break', renotify: true, vibrate: [200, 100, 200] } as NotificationOptions
+  const plain = () => { try { new Notification('DearIvy', opts) } catch { /* not allowed here */ } }
+  if (!navigator.serviceWorker) return plain()
+  navigator.serviceWorker.getRegistration().then((r) => { if (r) return r.showNotification('DearIvy', opts); plain() }).catch(plain)
+}
+
+const WARN_S = 30
+
+/**
+ * The timer, sized to fill a landscape screen. With a live link it follows the laptop's timer: start, pause, reset
+ * and breaks. Leaving the page during focus resets the interval on both. During a break the phone is free to use,
+ * and it chimes and buzzes 30 seconds before focus starts again.
+ */
+function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: () => void; onPairAgain: () => void }) {
+  const code = encodePair(pair)
+  const ch = pair.channel
+  // A code this phone already walked away from opens on the reset notice instead of carrying on.
+  const [lost, setLost] = useState<number | null>(() => (pair.phase === 'focus' ? loadLeft(code)?.lost ?? null : null))
+  const [view, setView] = useState<View>(() => {
+    const live = pair.end > Date.now()
+    const left = live ? Math.ceil((pair.end - Date.now()) / 1000) : pair.seconds
+    // Without a link (an older code) the phone counts down by itself; with one it waits for the laptop to start.
+    const running = lost === null && (live || !ch)
+    return { phase: pair.phase === 'focus' ? 'focus' : 'short', running, end: Date.now() + left * 1000, left, total: left, label: pair.label }
+  })
   const [now, setNow] = useState(Date.now())
-  const [reset, setReset] = useState(false)
-  const remaining = Math.max(0, Math.ceil((end - now) / 1000))
+  // Rounded the same way as the laptop, so both show the same second.
+  const remaining = view.running ? Math.max(0, Math.round((view.end - now) / 1000)) : Math.round(view.left)
+  const onBreak = view.phase !== 'focus'
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 250)
     return () => window.clearInterval(id)
   }, [])
+
+  // Follow the laptop. The relay takes a second or two, so the phone uses the laptop's end time rather than the
+  // time left on arrival. Phone clocks are normally set by the network and agree to well under a second; a few
+  // clock checks (like NTP) catch one that is off, and its offset is used only when it is bigger than the checks'
+  // own uncertainty. Until a state arrives the phone shows the code's own time.
+  useEffect(() => {
+    if (!ch) return
+    let offset = 0 // laptop clock minus phone clock
+    let best = Infinity // round trip of the most precise check so far
+    let last: LinkState | null = null
+    const apply = (s: LinkState) => {
+      last = s
+      const end = s.running && s.endsAt ? s.endsAt - offset : Date.now() + s.leftMs
+      setView({ phase: s.phase, running: s.running && s.leftMs > 0, end, left: s.leftMs / 1000, total: s.total, label: s.label, mode: s.mode })
+      if (s.running) { setLost(null); saveLeft(null) }
+      else if (s.reset != null) setLost(s.reset) // the laptop reset focus because this phone was away
+      else { setLost(null); saveLeft(null) } // the notice was answered on the laptop
+    }
+    const stop = listenLink(ch, {
+      state: apply,
+      pong: (sent, laptop) => {
+        const now = Date.now(), rtt = now - sent
+        if (rtt < 0 || rtt >= best) return
+        best = rtt
+        const measured = laptop - (sent + now) / 2
+        offset = Math.abs(measured) > rtt / 2 ? measured : 0
+        if (last) apply(last)
+      },
+    })
+    sendLink(ch, 'hello')
+    const pings = [0, 1500, 4000, 9000].map((d) => window.setTimeout(() => sendPing(ch), d))
+    return () => { pings.forEach(window.clearTimeout); stop() }
+  }, [ch])
 
   // Keep the screen awake and try for landscape (Android allows the lock in full screen; iPhone shows a rotate hint).
   useEffect(() => {
@@ -67,35 +214,118 @@ function PhoneTimer({ pair, onExit }: { pair: PairPayload; onExit: () => void })
     return () => { void lock?.release().catch(() => {}); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) }
   }, [])
 
-  // Focus guard: leaving the app during a focus interval starts it again.
-  useEffect(() => {
-    if (pair.phase !== 'focus') return
-    const onHide = () => {
-      if (document.visibilityState === 'hidden' && end > Date.now()) {
-        setEnd(Date.now() + length * 1000)
-        setReset(true)
-      }
-    }
-    document.addEventListener('visibilitychange', onHide)
-    return () => document.removeEventListener('visibilitychange', onHide)
-  }, [pair.phase, end, length])
-  useEffect(() => {
-    if (!reset) return
-    const t = window.setTimeout(() => setReset(false), 3500)
-    return () => window.clearTimeout(t)
-  }, [reset])
+  // Focus guard: leaving during a running focus interval throws away the unfinished part and stops the timer.
+  const focusRunning = !onBreak && view.running && remaining > 0
+  const spent = () => (view.running ? view.total - Math.max(0, Math.ceil((view.end - Date.now()) / 1000)) : 0)
+  usePhoneGuard(focusRunning, {
+    leave: () => {
+      const gone = spent()
+      setLost(gone)
+      setView((v) => ({ ...v, running: false, left: v.total }))
+      saveLeft({ code, lost: gone })
+      sendLink(ch, 'reset')
+      navigator.vibrate?.([60, 80, 60])
+    },
+    away: () => {},
+    close: () => saveLeft({ code, lost: spent() }),
+    stay: () => saveLeft(null),
+  })
 
-  const progress = 1 - remaining / length
+  // Tell the laptop whenever this page is hidden or shown, in focus and in breaks alike, so it can't count focus
+  // while the timer isn't on screen. A beacon is used on the way out, since the page may be frozen right after.
+  useEffect(() => {
+    if (!ch) return
+    const onVisibility = () => sendLink(ch, document.hidden ? 'away' : 'back', document.hidden)
+    const onPageHide = () => sendLink(ch, 'away', true)
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) sendLink(ch, 'back') }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('pageshow', onPageShow)
+    }
+  }, [ch])
+
+  // Break: 30 s before focus, chime, buzz and show a note (and a notification if the phone is in another app).
+  const [warned, setWarned] = useState<number | null>(null) // the end time of the break already warned about
+  const [alertsOn, setAlertsOn] = useState(() => 'Notification' in window && Notification.permission === 'granted')
+  const breakEnd = onBreak && view.running ? view.end : null
+  useEffect(() => {
+    if (breakEnd === null || warned === breakEnd) return
+    const fire = () => {
+      setWarned(breakEnd)
+      navigator.vibrate?.([200, 100, 200, 100, 400])
+      chime()
+      if (document.hidden) notify('Focus starts again in 30 seconds. Back to DearIvy.')
+    }
+    const wait = breakEnd - WARN_S * 1000 - Date.now()
+    if (wait <= 0) { if (breakEnd - Date.now() > 0) fire(); return }
+    const t = window.setTimeout(fire, wait)
+    return () => window.clearTimeout(t)
+  }, [breakEnd, warned])
+  const turnOnAlerts = () => {
+    unlockAudio()
+    setAlertsOn(true)
+    if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission().catch(() => {})
+  }
+  const soon = onBreak && view.running && remaining <= WARN_S && remaining > 0
+
+  const restart = () => {
+    saveLeft(null); setLost(null); unlockAudio()
+    setView((v) => ({ ...v, running: true, end: Date.now() + v.total * 1000 }))
+    sendLink(ch, 'restart')
+  }
+  const endSession = () => { saveLeft(null); sendLink(ch, 'end'); onExit() }
+  const pairAgain = () => { saveLeft(null); sendLink(ch, 'unpair'); onPairAgain() }
+
+  // Lecture and Review have no timer: the phone just holds a focus screen, and leaving it puts the laptop on hold.
+  if (ch && !view.running && lost === null && (view.mode === 'lecture' || view.mode === 'review' || view.mode === 'ivy')) {
+    const free = view.mode === 'ivy'
+    return (
+      <main className="phone-timer phone-hold" onPointerDown={unlockAudio}>
+        <button className="pt-pair" onClick={pairAgain}>Pair again</button>
+        <span className="pt-phase">{free ? 'Ivy mode' : view.mode === 'lecture' ? 'Lecture mode' : 'Review mode'}</span>
+        <IvyMark size={44} mood={free ? 'welcome' : 'playful'} />
+        <span className="pt-hold display">{free ? 'Phone free' : 'You gotta lock in'}</span>
+        <span className="pt-break">{free
+          ? 'Ivy mode doesn’t need your phone. It’s yours until you go back to Focus, Lecture or Review.'
+          : 'Keep this screen open and put the phone down. Leaving it puts your study on the laptop on hold.'}</span>
+        <div className="rotate-hint" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M20 15a8 8 0 0 1-5 5.5M19 19l1-4 -4 .5" /></svg>
+          <span>Turn your phone sideways</span>
+        </div>
+      </main>
+    )
+  }
+
+  const progress = 1 - remaining / view.total
+  const phaseName = remaining === 0 && !ch ? 'Done' : onBreak ? (view.phase === 'long' ? 'Long break' : 'Break') : view.running ? 'Focus' : 'Focus · paused'
   return (
-    <main className={`phone-timer ${remaining === 0 ? 'done' : ''}`} onDoubleClick={onExit}>
-      <span className="pt-phase">{remaining === 0 ? 'Done' : pair.phase === 'focus' ? 'Focus' : 'Break'}</span>
+    <>
+    <main className={`phone-timer ${remaining === 0 && !ch ? 'done' : ''} ${onBreak ? 'on-break' : ''} ${soon ? 'soon' : ''}`} onPointerDown={unlockAudio}>
+      <button className="pt-pair" onClick={pairAgain}>Pair again</button>
+      <span className="pt-phase">{phaseName}</span>
       <span className="pt-time display">{fmt(remaining)}</span>
       <span className="pt-bar" aria-hidden="true"><i style={{ transform: `scaleX(${progress})` }} /></span>
-      {reset && <span className="pt-note">You left the app, so the interval started again.</span>}
+      {onBreak && (
+        <span className="pt-break">
+          {soon ? <b>Focus starts in {remaining} s. Put the phone down.</b>
+            : <>You’re free to use your phone. I’ll alert you 30 s before focus starts.</>}
+          {!alertsOn && !soon && <button className="btn btn-ghost sm" onClick={turnOnAlerts}>Turn on alert</button>}
+        </span>
+      )}
+      {!onBreak && !view.running && lost === null && ch && <span className="pt-break">Start the timer on your laptop. This screen follows it.</span>}
       <div className="rotate-hint" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M20 15a8 8 0 0 1-5 5.5M19 19l1-4 -4 .5" /></svg>
         <span>Turn your phone sideways</span>
       </div>
     </main>
+    {lost !== null && (
+      <ResetNotice className="phone-reset" lostSeconds={lost} onRestart={restart} onEnd={endSession}
+        kept="The unfinished interval was cleared, so it starts again from the top." />
+    )}
+    </>
   )
 }
