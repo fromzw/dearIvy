@@ -20,7 +20,7 @@ export function Splash({ onDone }: { onDone: () => void }) {
       <div className="splash-mark">
         <BookIvy size={150} animate />
         <h1 className="display splash-word">DearIvy</h1>
-        <p className="splash-tag">Grow what you know.</p>
+        <p className="splash-tag">Every legend starts as a seed.</p>
       </div>
       <span className="splash-skip">{matchMedia('(pointer: coarse)').matches ? 'Tap to skip' : 'Click to skip'}</span>
     </div>
