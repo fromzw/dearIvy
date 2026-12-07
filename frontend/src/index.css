@@ -1082,3 +1082,9 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .splash .book-ivy { filter: drop-shadow(0 10px 30px color-mix(in srgb, var(--accent) 30%, transparent)); }
 .splash-word { animation-delay: 1.7s; } .splash-tag { animation-delay: 2s; } .splash-skip { animation-delay: 2.1s; }
 @media (prefers-reduced-motion: reduce) { .book-ivy.animate * { animation: none !important; transform: none !important; stroke-dashoffset: 0 !important; } }
+
+/* Splash finishes, then cuts: the app settles in right after */
+.splash { transition: none; }
+.app.entered { animation: appEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes appEnter { from { opacity: 0.35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .app.entered { animation: none; } }

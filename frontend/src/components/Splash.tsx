@@ -1,27 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { BookIvy } from './BookIvy'
 
 /**
- * Opening splash: the book opens and the ivy grows out of it, the wordmark settles, then the whole
- * screen lifts away. Click or press any key to skip. Under reduced motion it shows briefly and fades.
+ * Opening splash: the book opens and the ivy grows out of it, the wordmark settles, then it cuts
+ * to the app. Click or press any key to skip. Under reduced motion it shows briefly and fades.
  */
 export function Splash({ onDone }: { onDone: () => void }) {
-  const [leaving, setLeaving] = useState(false)
+  // Let the whole animation play (book, ivy, name, tagline), hold a beat, then cut straight to the app.
   useEffect(() => {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const t1 = window.setTimeout(() => setLeaving(true), still ? 700 : 3000)
-    const skip = () => setLeaving(true)
-    window.addEventListener('keydown', skip)
-    return () => { window.clearTimeout(t1); window.removeEventListener('keydown', skip) }
-  }, [])
-  useEffect(() => {
-    if (!leaving) return
-    const t = window.setTimeout(onDone, 700)
-    return () => window.clearTimeout(t)
-  }, [leaving, onDone])
+    const t = window.setTimeout(onDone, still ? 900 : 3700)
+    window.addEventListener('keydown', onDone)
+    return () => { window.clearTimeout(t); window.removeEventListener('keydown', onDone) }
+  }, [onDone])
 
   return (
-    <div className={`splash ${leaving ? 'leaving' : ''}`} onClick={() => setLeaving(true)} role="presentation">
+    <div className="splash" onClick={onDone} role="presentation">
       <div className="splash-glow" />
       <div className="splash-mark">
         <BookIvy size={150} animate />
