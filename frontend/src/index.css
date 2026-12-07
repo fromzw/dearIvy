@@ -1163,3 +1163,12 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
   .conn-row .btn { margin-left: 56px; }
   .auth-card { padding: 24px 20px 18px; }
 }
+
+/* Splash shows the app icon itself: the rounded tile pops in, then the mark animates inside it */
+.splash-tile { width: 170px; height: 170px; border-radius: 38px; display: grid; place-items: center;
+  background: radial-gradient(78% 78% at 50% 40%, #26302b 0%, #121714 60%, #0a0d0b 100%);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  animation: tileIn 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@keyframes tileIn { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.splash-tile + .splash-word { margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) { .splash-tile { animation: none; } }
