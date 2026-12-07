@@ -1217,3 +1217,10 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .reset .reset-blocked { margin-top: 10px; padding: 8px 12px; border-radius: 10px; font-size: 0.9rem; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); }
 .reset .btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; filter: grayscale(0.6); }
 .pair-gate { margin: 0 0 18px; color: var(--ink-soft); line-height: 1.5; }
+.phone-hold .ivy-mark { color: var(--accent); }
+.pt-hold { font-size: min(16vw, 30vh); line-height: 1; letter-spacing: -0.02em;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 45%, var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* The reset notices keep their dark card and light text in light themes too (Lecture mode). */
+.reset { --ink: #eef3ef; --ink-soft: rgba(238, 243, 239, 0.72); color: var(--ink); background: rgba(24, 32, 28, 0.96); }
+.reset .muted { color: var(--ink-soft); }
+.reset .btn-ghost { color: var(--ink); background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.18); }

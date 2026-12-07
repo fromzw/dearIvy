@@ -23,6 +23,7 @@ export type LinkPhase = 'focus' | 'short' | 'long'
 export interface LinkState {
   phase: LinkPhase; running: boolean; leftMs: number; endsAt: number | null; total: number; label: string
   reset?: number | null // seconds lost, while the laptop shows a reset caused by the phone
+  mode?: 'focus' | 'lecture' | 'review' | 'ambient' // the laptop's mode; Lecture and Review have no timer
 }
 
 const RELAY = 'https://ntfy.sh/'

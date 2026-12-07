@@ -110,7 +110,7 @@ function usePhoneGuard(active: boolean, h: { leave: () => void; away: (closing: 
   }, [active, graceMs])
 }
 
-type View = { phase: LinkPhase; running: boolean; end: number; left: number; total: number; label: string }
+type View = { phase: LinkPhase; running: boolean; end: number; left: number; total: number; label: string; mode?: LinkState['mode'] }
 
 /** A soft two-note chime made on the spot, so there is no sound file to load. */
 let audio: AudioContext | null = null
@@ -183,7 +183,7 @@ function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: 
     const apply = (s: LinkState) => {
       last = s
       const end = s.running && s.endsAt ? s.endsAt - offset : Date.now() + s.leftMs
-      setView({ phase: s.phase, running: s.running && s.leftMs > 0, end, left: s.leftMs / 1000, total: s.total, label: s.label })
+      setView({ phase: s.phase, running: s.running && s.leftMs > 0, end, left: s.leftMs / 1000, total: s.total, label: s.label, mode: s.mode })
       if (s.running) { setLost(null); saveLeft(null) }
       else if (s.reset != null) setLost(s.reset) // the laptop reset focus because this phone was away
       else { setLost(null); saveLeft(null) } // the notice was answered on the laptop
@@ -279,6 +279,26 @@ function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: 
   }
   const endSession = () => { saveLeft(null); sendLink(ch, 'end'); onExit() }
   const pairAgain = () => { saveLeft(null); sendLink(ch, 'unpair'); onPairAgain() }
+
+  // Lecture and Review have no timer: the phone just holds a focus screen, and leaving it puts the laptop on hold.
+  if (ch && !view.running && lost === null && (view.mode === 'lecture' || view.mode === 'review' || view.mode === 'ambient')) {
+    const free = view.mode === 'ambient'
+    return (
+      <main className="phone-timer phone-hold" onPointerDown={unlockAudio}>
+        <button className="pt-pair" onClick={pairAgain}>Pair again</button>
+        <span className="pt-phase">{free ? 'Ambient mode' : view.mode === 'lecture' ? 'Lecture mode' : 'Review mode'}</span>
+        <IvyMark size={44} mood={free ? 'welcome' : 'playful'} />
+        <span className="pt-hold display">{free ? 'Phone free' : 'Stay focused'}</span>
+        <span className="pt-break">{free
+          ? 'Ambient mode doesn’t need your phone. It’s yours until you go back to Focus, Lecture or Review.'
+          : 'Keep this screen open and put the phone down. Leaving it puts your study on the laptop on hold.'}</span>
+        <div className="rotate-hint" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M20 15a8 8 0 0 1-5 5.5M19 19l1-4 -4 .5" /></svg>
+          <span>Turn your phone sideways</span>
+        </div>
+      </main>
+    )
+  }
 
   const progress = 1 - remaining / view.total
   const phaseName = remaining === 0 && !ch ? 'Done' : onBreak ? (view.phase === 'long' ? 'Long break' : 'Break') : view.running ? 'Focus' : 'Focus · paused'

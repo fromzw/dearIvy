@@ -187,6 +187,7 @@ export default function App() {
     leftMs: timer.running && timer.endsAt ? Math.max(0, timer.endsAt - Date.now()) : timer.remaining * 1000,
     endsAt: timer.running ? timer.endsAt : null,
     reset: lostOnPhone ? lost : null,
+    mode,
   })
   const phoneRef = useRef({ timer, onLeave, lost, lostOnPhone, phoneState })
   phoneRef.current = { timer, onLeave, lost, lostOnPhone, phoneState }
@@ -216,6 +217,14 @@ export default function App() {
     return stop
   }, [phoneChannel, resetForPhone])
   const focusRunning = timer.running && timer.phase === 'focus'
+  // Lecture and Review have no timer, so leaving the phone's focus screen there covers the laptop until it's back.
+  const [phoneGone, setPhoneGone] = useState(false)
+  const studyNoTimer = (mode === 'lecture' || mode === 'review') && !timer.running
+  useEffect(() => {
+    if (!phonePaired || !phoneAway || !studyNoTimer) { setPhoneGone(false); return }
+    const t = window.setTimeout(() => { setPhoneGone(true); setMood('playful') }, 2500)
+    return () => window.clearTimeout(t)
+  }, [phonePaired, phoneAway, studyNoTimer])
   // No phone, no focus: if the phone unpairs while focus runs, the timer stops.
   useEffect(() => { if (needPhone && focusRunning) timer.pause() }, [needPhone, focusRunning, timer])
   useEffect(() => {
@@ -227,7 +236,7 @@ export default function App() {
   const pausedLeft = timer.running ? null : timer.remaining
   useEffect(() => {
     if (phoneChannel && phonePaired) sendState(phoneChannel, phoneRef.current.phoneState())
-  }, [phoneChannel, phonePaired, timer.phase, timer.running, timer.endsAt, pausedLeft, lost, lostOnPhone])
+  }, [phoneChannel, phonePaired, timer.phase, timer.running, timer.endsAt, pausedLeft, lost, lostOnPhone, mode])
   // With a phone paired the cycle runs by itself, so the break and the next focus start without a click.
   const lastPhase = useRef(timer.phase)
   useEffect(() => {
@@ -376,6 +385,19 @@ export default function App() {
       )}
       {!splash && !user && !guest && <AuthScreen onDone={setUser} onGuest={lookAround} />}
       {splash && <Splash onDone={endSplash} />}
+      {phoneGone && lost === null && (
+        <div className="overlay" role="alertdialog" aria-modal="true" aria-labelledby="gone-t">
+          <div className="glass reset">
+            <IvyMark mood="playful" size={40} />
+            <h3 id="gone-t" className="display">Back to your phone’s focus screen</h3>
+            <p>You left the DearIvy screen on your phone, so {mode === 'lecture' ? 'the lecture' : 'your review'} is on hold.</p>
+            <p className="reset-blocked" role="status">Open DearIvy on your phone again to carry on. This closes by itself.</p>
+            <div className="controls">
+              <button className="btn btn-ghost" onClick={() => { unpairPhone(); goMode('ambient') }}>Unpair and go to Ambient</button>
+            </div>
+          </div>
+        </div>
+      )}
       {lost !== null && (
         <ResetNotice lostSeconds={lost} where={lostOnPhone ? 'the focus screen on your phone' : 'DearIvy'}
           blocked={phonePaired && phoneAway ? 'Open the DearIvy timer on your phone again to restart. Focus only counts while it’s on screen.' : undefined}
