@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef } from 'react'
 import { levels } from '../audio/engine'
+import { beatLevels } from '../lib/beat'
 import type { Overlay, Variant } from '../prefs'
 
 export function ChromeBackdrop({ variant = 'chrome' }: { variant?: Variant }) {
@@ -61,7 +62,8 @@ const BARS = 32
 /**
  * Light that moves with the music: a glow that swells on the beat and a row of soft light bars
  * along the bottom that follow the frequencies. With nothing playing it breathes slowly.
- * It reads DearIvy's own music; Spotify plays in its own window, which the page cannot hear.
+ * It measures DearIvy's own music. Spotify's audio can't be measured, so for Spotify songs it
+ * follows a beat clock at the song's tempo instead (lib/beat.ts).
  */
 function MusicPulse() {
   const root = useRef<HTMLDivElement>(null)
@@ -72,7 +74,7 @@ function MusicPulse() {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     let raf = 0, bass = 0
     const frame = (now: number) => {
-      const lv = still ? null : levels()
+      const lv = still ? null : levels() ?? beatLevels(now)
       const idle = 0.12 + Math.sin(now / 1600) * 0.06
       bass += ((lv ? lv.bass : idle) - bass) * 0.35
       el.style.setProperty('--beat', bass.toFixed(3))
