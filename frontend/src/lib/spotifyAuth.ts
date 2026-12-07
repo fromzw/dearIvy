@@ -4,12 +4,13 @@ import type { SpotifyLink } from '../data/authApi'
  * Linking a Spotify account with OAuth 2.0 Authorization Code + PKCE. PKCE needs no client secret, so
  * it runs entirely in the browser. It needs the Client ID of an app registered at
  * developer.spotify.com, with this page's address (e.g. https://dearivy.site/ and
- * http://127.0.0.1:5173/) added as Redirect URIs. Set it as VITE_SPOTIFY_CLIENT_ID in frontend/.env.
+ * http://127.0.0.1:5173/) added as Redirect URIs.
  *
  * Once linked, DearIvy reads the student's Spotify profile and playlists; picking a playlist plays
  * it in the Spotify embed player, which works with free accounts.
  */
-export const SPOTIFY_CLIENT_ID = (import.meta.env.VITE_SPOTIFY_CLIENT_ID as string | undefined)?.trim() ?? ''
+// The DearIvy app's Client ID. It is public by design (PKCE has no secret); VITE_SPOTIFY_CLIENT_ID overrides it.
+export const SPOTIFY_CLIENT_ID = (import.meta.env.VITE_SPOTIFY_CLIENT_ID as string | undefined)?.trim() || 'b8e514ad9df24937b41fc61803b09988'
 const SCOPES = 'playlist-read-private playlist-read-collaborative user-read-private'
 const PENDING = 'dearivy.spotify.pending'
 
