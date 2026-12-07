@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SpotifyLink } from '../data/authApi'
+import { setBeat } from './beat'
 import { canStream, freshLink, spotifyAvailability } from './spotifyAuth'
+import { findTempo, type Tempo } from './tempo'
 
 /**
  * Full-length Spotify playback inside DearIvy with the Web Playback SDK. The browser tab becomes a
@@ -8,7 +10,7 @@ import { canStream, freshLink, spotifyAvailability } from './spotifyAuth'
  * for Premium accounts; free accounts get `account_error`, and DearIvy falls back to the embed player.
  */
 
-interface SdkTrack { name: string; uri: string; artists: { name: string }[]; album: { images: { url: string; width?: number }[] } }
+interface SdkTrack { name: string; uri: string; artists: { name: string; uri?: string }[]; album: { images: { url: string; width?: number }[] } }
 interface SdkState { paused: boolean; position: number; duration: number; track_window: { current_track: SdkTrack | null } }
 interface SdkPlayer {
   connect(): Promise<boolean>
@@ -45,7 +47,7 @@ function loadSdk(): Promise<void> {
 
 export type FullStatus = 'off' | 'connecting' | 'ready' | 'premium-needed' | 'reconnect' | 'error'
 
-export interface NowPlaying { name: string; artists: string; image: string | null; paused: boolean }
+export interface NowPlaying { uri: string; name: string; artists: string; image: string | null; paused: boolean; bpm: number | null }
 
 export interface SpotifyFull {
   status: FullStatus
@@ -66,6 +68,13 @@ export function useSpotifyFull(link: SpotifyLink | null, onLink: (l: SpotifyLink
   const [status, setStatus] = useState<FullStatus>('off')
   const [message, setMessage] = useState<string | null>(null)
   const [now, setNow] = useState<NowPlaying | null>(null)
+  // Pulse follows the song: its tempo (looked up once per song) and the position Spotify reports.
+  const tempo = useRef<{ uri: string; t: Tempo | null }>({ uri: '', t: null })
+  const lastState = useRef<{ uri: string; position: number; at: number; paused: boolean } | null>(null)
+  const syncBeat = () => {
+    const st = lastState.current, t = tempo.current
+    setBeat(st && t.uri === st.uri && t.t ? { bpm: t.t.bpm, positionMs: st.position, at: st.at, paused: st.paused } : null)
+  }
   const player = useRef<SdkPlayer | null>(null)
   const device = useRef<string | null>(null)
   const linkRef = useRef(link)
@@ -102,13 +111,26 @@ export function useSpotifyFull(link: SpotifyLink | null, onLink: (l: SpotifyLink
       p.addListener('player_state_changed', ((st: SdkState | null) => {
         if (!live) return
         const t = st?.track_window.current_track
-        if (!st || !t) { setNow(null); return }
+        if (!st || !t) { setNow(null); lastState.current = null; syncBeat(); return }
         const imgs = [...t.album.images].sort((a, b) => (a.width ?? 300) - (b.width ?? 300))
-        setNow({ name: t.name, artists: t.artists.map((a) => a.name).join(', '), image: (imgs.find((i) => (i.width ?? 300) >= 64) ?? imgs[0])?.url ?? null, paused: st.paused })
+        lastState.current = { uri: t.uri, position: st.position, at: performance.now(), paused: st.paused }
+        if (tempo.current.uri !== t.uri) {
+          tempo.current = { uri: t.uri, t: null }
+          const uri = t.uri
+          void token().catch(() => undefined).then((tok) => findTempo(uri, t.name, t.artists[0]?.name ?? '', t.artists[0]?.uri, tok)).then((found) => {
+            if (!live || tempo.current.uri !== uri) return
+            tempo.current = { uri, t: found }
+            syncBeat()
+            setNow((n) => (n && n.uri === uri ? { ...n, bpm: found.bpm } : n))
+          })
+        }
+        syncBeat()
+        const bpm = tempo.current.uri === t.uri ? tempo.current.t?.bpm ?? null : null
+        setNow({ uri: t.uri, name: t.name, artists: t.artists.map((a) => a.name).join(', '), image: (imgs.find((i) => (i.width ?? 300) >= 64) ?? imgs[0])?.url ?? null, paused: st.paused, bpm })
       }) as (a: never) => void)
       void p.connect()
     }).catch((e: Error) => { if (live) { setStatus('error'); setMessage(e.message) } })
-    return () => { live = false; player.current?.disconnect(); player.current = null; device.current = null; setNow(null) }
+    return () => { live = false; player.current?.disconnect(); player.current = null; device.current = null; setNow(null); lastState.current = null; setBeat(null) }
   }, [id, streams, token])
 
   const play = useCallback(async (uri: string) => {

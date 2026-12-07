@@ -169,7 +169,7 @@ export function MusicPlayer({ onBreak, musicInBreaks, spotifyUrl = null, full }:
         </button>
         <div className="music-text">
           <strong>{inApp ? now?.name ?? 'Spotify' : current ? current.name : 'Study music'}</strong>
-          <small>{inApp ? (playing && held ? 'Paused for your break' : now ? now.artists : full!.message ?? 'Starting on Spotify…') : isSpotify ? (hideSpotify ? 'Still playing · tap to show' : 'Use the player above') : blocked ? 'Sound is blocked · tap play again' : current ? (playing && held ? 'Paused for your break' : current.kind) : 'Off · tap to choose'}</small>
+          <small>{inApp ? (playing && held ? 'Paused for your break' : now ? (now.bpm ? `${now.artists} · ${Math.round(now.bpm)} bpm` : now.artists) : full!.message ?? 'Starting on Spotify…') : isSpotify ? (hideSpotify ? 'Still playing · tap to show' : 'Use the player above') : blocked ? 'Sound is blocked · tap play again' : current ? (playing && held ? 'Paused for your break' : current.kind) : 'Off · tap to choose'}</small>
         </div>
         {isSpotify && !inApp
           ? <button className="round-btn spotify-toggle" aria-label={hideSpotify ? 'Show Spotify player' : 'Hide Spotify player'} onClick={toggle}>{hideSpotify ? '▴' : '▾'}</button>
