@@ -18,7 +18,17 @@ DearIvy installs as an app (Chrome, Edge or Android: the menu shows **Install De
 
 **Offline:** the desktop app bundles everything it needs, fonts included, so it runs without internet or any hosting.
 
-URL shortcuts for demos and screenshots: `?mode=lecture|review|ambient`, `?page=dashboard|notes|reports|phone|settings|account`, `?fast`, `?nosplash`.
+**Accounts:** the app opens on a welcome screen to log in or sign up (name, email, birthday, password and an optional profile photo). Learners under 18 confirm a parent or guardian's consent, and under 13 can't sign up. Until the FastAPI auth endpoints exist, accounts are kept in the browser (`src/data/authApi.ts`), with passwords salted and hashed with PBKDF2-SHA256; each function there matches a planned endpoint. The Account page edits the profile, changes the password, downloads the student's data, logs out, and deletes the account.
+
+**Spotify:** under Account › Connections, students link their Spotify account (OAuth with PKCE, so no client secret) and pick one of their playlists to play in the music player, which uses Spotify's embed player and works with free accounts. To switch it on:
+
+1. Create an app at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) with the **Web API**, and add the Redirect URIs `https://dearivy.site/` and `http://127.0.0.1:5173/` (Spotify doesn't accept `localhost`, so open the dev server at 127.0.0.1).
+2. Put its Client ID in `frontend/.env` as `VITE_SPOTIFY_CLIENT_ID` (see `.env.example`), and set the same variable in the hosting build settings.
+3. While the app is in Spotify's development mode, add each tester's Spotify email under **User Management** (up to 5 users), and the app owner needs Spotify Premium.
+
+Pasting a playlist link in Settings still works without any of this.
+
+URL shortcuts for demos and screenshots: `?mode=lecture|review|ambient`, `?page=dashboard|notes|reports|phone|settings|account`, `?fast`, `?nosplash`. Any of them also skips the welcome screen.
 
 ```bash
 cd backend && pip install -r requirements.txt && python -m pytest -q

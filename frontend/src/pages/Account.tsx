@@ -1,27 +1,230 @@
-import { useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { AuthForms, Avatar, PhotoPicker } from '../components/AuthForms'
 import { IvyMark } from '../components/IvyMark'
-import { student } from '../data/sample'
+import { ageFrom, ageGroup, changePassword, deleteAccount, exportData, logOut, passwordProblem, updateUser, type User } from '../data/authApi'
+import { freshLink, myPlaylists, spotifyAvailability, startSpotifyLink, type SpotifyPlaylist } from '../lib/spotifyAuth'
 
-/** Account: profile, age group and the destructive progress reset, guarded by Ivy's Alert state. */
-export function Account({ onAlert, onReset }: { onAlert: (on: boolean) => void; onReset: () => void }) {
+const longDate = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
+const monthYear = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+
+interface Props {
+  user: User | null
+  setUser: (u: User | null) => void
+  onAlert: (on: boolean) => void
+  onReset: () => void
+  spotifyUrl: string | null
+  onPlaySpotify: (url: string | null) => void
+  spotifyNotice: string | null
+  exportExtra: () => Record<string, unknown>
+}
+
+/** Account: sign in or up, the profile (photo, name, birthday), connections, password, data and the destructive actions. */
+export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpotify, spotifyNotice, exportExtra }: Props) {
+  if (!user) {
+    return (
+      <div className="account">
+        <p className="muted account-intro">Log in or create an account to keep your profile, connect Spotify, and get your study records back on another visit.</p>
+        <AuthForms onDone={setUser} />
+        <ResetRow onAlert={onAlert} onReset={onReset} />
+      </div>
+    )
+  }
+  return (
+    <div className="account">
+      <Profile user={user} setUser={setUser} />
+      <p className="section-label">Connections</p>
+      <SpotifyConnection user={user} setUser={setUser} spotifyUrl={spotifyUrl} onPlay={onPlaySpotify} notice={spotifyNotice} />
+      <p className="section-label">Security</p>
+      <PasswordRow user={user} />
+      <div className="panel-actions">
+        <button className="btn btn-ghost" onClick={() => exportData(user, exportExtra())}>Download my data</button>
+        <button className="btn btn-ghost" onClick={() => { logOut(); setUser(null) }}>Log out</button>
+      </div>
+      <ResetRow onAlert={onAlert} onReset={onReset} />
+      <DeleteRow user={user} onAlert={onAlert} onDeleted={() => setUser(null)} />
+    </div>
+  )
+}
+
+function Profile({ user, setUser }: { user: User; setUser: (u: User) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(user.name)
+  const [birthday, setBirthday] = useState(user.birthday)
+  const [photo, setPhoto] = useState(user.photo)
+  const [consent, setConsent] = useState(user.guardianConsent)
+  const [err, setErr] = useState<string | null>(null)
+  const open = () => { setName(user.name); setBirthday(user.birthday); setPhoto(user.photo); setConsent(user.guardianConsent); setErr(null); setEditing(true) }
+  const minor = /^\d{4}-\d{2}-\d{2}$/.test(birthday) && ageFrom(birthday) < 18
+  const save = (e: FormEvent) => {
+    e.preventDefault()
+    try { setUser(updateUser(user.id, { name, birthday, photo, guardianConsent: consent })); setEditing(false) } catch (x) { setErr((x as Error).message) }
+  }
+
+  if (editing) {
+    return (
+      <form className="profile-edit" onSubmit={save} noValidate>
+        <PhotoPicker name={name} photo={photo} set={setPhoto} size={76} />
+        <div className="field-row">
+          <label className="field"><span>Full name</span><input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" autoFocus /></label>
+          <label className="field"><span>Birthday</span><input type="date" value={birthday} max={new Date().toISOString().slice(0, 10)} min="1900-01-01" onChange={(e) => setBirthday(e.target.value)} /></label>
+        </div>
+        {minor && (
+          <label className="check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <span>My parent or guardian agrees to DearIvy storing my study records.</span></label>
+        )}
+        {err && <p className="form-error" role="alert">{err}</p>}
+        <div className="panel-actions">
+          <button className="btn btn-accent sm">Save changes</button>
+          <button type="button" className="btn btn-ghost sm" onClick={() => setEditing(false)}>Cancel</button>
+        </div>
+      </form>
+    )
+  }
+  return (
+    <>
+      <div className="profile-head">
+        <Avatar name={user.name} photo={user.photo} size={72} />
+        <div>
+          <strong className="display">{user.name}</strong>
+          <small>{user.email}</small>
+        </div>
+        <button className="btn btn-ghost sm" onClick={open}>Edit profile</button>
+      </div>
+      <dl className="facts">
+        <div><dt>Birthday</dt><dd>{longDate(user.birthday)}</dd></div>
+        <div><dt>Age group</dt><dd>{ageGroup(user.birthday)}</dd></div>
+        <div><dt>Email</dt><dd>{user.email}</dd></div>
+        <div><dt>Member since</dt><dd>{monthYear(user.joined)}</dd></div>
+      </dl>
+      {ageFrom(user.birthday) < 18 && <p className="muted small account-note">Learners under 18 need a parent or guardian’s consent before their study records are stored. Consent given.</p>}
+    </>
+  )
+}
+
+const availabilityText = {
+  'no-client-id': 'Spotify linking isn’t switched on for this copy of DearIvy yet. You can still paste a playlist link in Settings.',
+  desktop: 'Spotify can only be linked in the browser version at dearivy.site. A playlist link pasted in Settings works here too.',
+  localhost: 'Open DearIvy at 127.0.0.1 instead of localhost to link Spotify, because Spotify only accepts that address.',
+} as const
+
+function SpotifyConnection({ user, setUser, spotifyUrl, onPlay, notice }: { user: User; setUser: (u: User) => void; spotifyUrl: string | null; onPlay: (u: string | null) => void; notice: string | null }) {
+  const link = user.spotify
+  const avail = spotifyAvailability()
+  const [lists, setLists] = useState<SpotifyPlaylist[] | null>(null)
+  const [err, setErr] = useState<string | null>(notice)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!link) { setLists(null); return }
+    let live = true
+    ;(async () => {
+      try {
+        const fresh = await freshLink(link)
+        if (fresh !== link) setUser(updateUser(user.id, { spotify: fresh }))
+        const ls = await myPlaylists(fresh.accessToken)
+        if (live) setLists(ls)
+      } catch (x) { if (live) setErr((x as Error).message) }
+    })()
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link?.id])
+
+  const connect = async () => { setBusy(true); setErr(null); try { await startSpotifyLink(user.id) } catch { setBusy(false); setErr('Spotify could not be opened. Please try again.') } }
+  const disconnect = () => {
+    if (lists?.some((l) => l.url === spotifyUrl)) onPlay(null)
+    setUser(updateUser(user.id, { spotify: null }))
+    setLists(null); setErr(null)
+  }
+
+  return (
+    <div className="connection">
+      <div className="toggle-row conn-row">
+        <span className="conn-logo" aria-hidden="true"><SpotifyLogo /></span>
+        <div>
+          <span>Spotify</span>
+          <small>{link ? <>Connected as <b>{link.name}</b> since {longDate(link.connectedAt)}</>
+            : avail === 'ready' ? 'Link your Spotify account to play your own playlists while you study. Free accounts work too.'
+              : availabilityText[avail]}</small>
+        </div>
+        {link ? <button className="btn btn-ghost sm" onClick={disconnect}>Disconnect</button>
+          : <button className="btn btn-spotify sm" disabled={avail !== 'ready' || busy} onClick={() => void connect()}>{busy ? 'Opening Spotify…' : 'Connect'}</button>}
+      </div>
+      {err && <p className="form-error" role="alert">{err}</p>}
+      {link && (
+        <div className="playlists">
+          <p className="muted small">{lists === null ? 'Loading your playlists…' : lists.length ? 'Pick a playlist to play it in the music player.' : 'You don’t have any playlists on Spotify yet.'}</p>
+          {lists && lists.length > 0 && (
+            <div className="playlist-grid">
+              {lists.map((l) => (
+                <button key={l.id} className={`playlist ${spotifyUrl === l.url ? 'on' : ''}`} aria-pressed={spotifyUrl === l.url} onClick={() => onPlay(l.url)} title={l.name}>
+                  {l.image ? <img src={l.image} alt="" loading="lazy" /> : <span className="playlist-blank"><SpotifyLogo /></span>}
+                  <span className="playlist-name">{l.name}</span>
+                  <small>{spotifyUrl === l.url ? 'In your music player' : l.count !== null ? `${l.count} songs` : l.owner}</small>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SpotifyLogo() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+      <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.6 14.4a.62.62 0 0 1-.86.2c-2.35-1.43-5.3-1.76-8.79-.96a.62.62 0 1 1-.28-1.21c3.81-.87 7.09-.5 9.73 1.12.3.18.39.56.2.85zm1.22-2.73a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.63-1.1 8.15-.57 11.24 1.33.37.22.48.7.25 1.07zm.1-2.84C14.7 8.92 9.37 8.75 6.29 9.68a.94.94 0 1 1-.54-1.8c3.53-1.07 9.41-.86 13.13 1.35a.94.94 0 0 1-.96 1.6z" />
+    </svg>
+  )
+}
+
+function PasswordRow({ user }: { user: User }) {
+  const [open, setOpen] = useState(false)
+  const [cur, setCur] = useState('')
+  const [next, setNext] = useState('')
+  const [again, setAgain] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [done, setDone] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const bad = passwordProblem(next) ?? (next !== again ? 'The two new passwords don’t match.' : null)
+    if (bad) return setErr(bad)
+    setBusy(true); setErr(null)
+    try { await changePassword(user.id, cur, next); setDone(true); setOpen(false); setCur(''); setNext(''); setAgain('') } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <>
+      <div className="toggle-row">
+        <div><span>Password</span><small>{done ? 'Your password was changed.' : 'Change the password you use to log in.'}</small></div>
+        {!open && <button className="btn btn-ghost sm" onClick={() => { setOpen(true); setDone(false); setErr(null) }}>Change…</button>}
+      </div>
+      {open && (
+        <form className="pw-form" onSubmit={submit} noValidate>
+          <input type="text" autoComplete="username" value={user.email} readOnly hidden />
+          <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} autoFocus /></label>
+          <div className="field-row">
+            <label className="field"><span>New password</span><input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></label>
+            <label className="field"><span>New password again</span><input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+          </div>
+          {err && <p className="form-error" role="alert">{err}</p>}
+          <div className="panel-actions">
+            <button className="btn btn-accent sm" disabled={busy}>Update password</button>
+            <button type="button" className="btn btn-ghost sm" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </>
+  )
+}
+
+function ResetRow({ onAlert, onReset }: { onAlert: (on: boolean) => void; onReset: () => void }) {
   const [confirm, setConfirm] = useState(false)
   const [typed, setTyped] = useState('')
   const [done, setDone] = useState(false)
   const ask = (on: boolean) => { setConfirm(on); setTyped(''); onAlert(on) }
-
   return (
-    <div className="account">
-      <dl className="facts">
-        <div><dt>Name</dt><dd>{student.name}</dd></div>
-        <div><dt>Email</dt><dd>{student.email}</dd></div>
-        <div><dt>Age group</dt><dd>{student.ageGroup}</dd></div>
-        <div><dt>Member since</dt><dd>{student.joined}</dd></div>
-      </dl>
-      <p className="muted small">Learners under 18 need a parent or guardian’s consent before their study records are stored.</p>
-      <div className="panel-actions">
-        <button className="btn btn-ghost">Download my data</button>
-        <button className="btn btn-ghost">Sign out</button>
-      </div>
+    <>
       <div className="danger">
         <div>
           <strong>Reset learning progress</strong>
@@ -37,6 +240,38 @@ export function Account({ onAlert, onReset }: { onAlert: (on: boolean) => void; 
           <button type="button" className="btn btn-ghost" onClick={() => ask(false)}>Cancel</button>
         </form>
       )}
-    </div>
+    </>
+  )
+}
+
+function DeleteRow({ user, onAlert, onDeleted }: { user: User; onAlert: (on: boolean) => void; onDeleted: () => void }) {
+  const [confirm, setConfirm] = useState(false)
+  const [pw, setPw] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const ask = (on: boolean) => { setConfirm(on); setPw(''); setErr(null); onAlert(on) }
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    try { await deleteAccount(user.id, pw); onAlert(false); onDeleted() } catch (x) { setErr((x as Error).message) }
+  }
+  return (
+    <>
+      <div className="danger">
+        <div>
+          <strong>Delete account</strong>
+          <small>Removes your profile, photo and Spotify link from DearIvy for good.</small>
+        </div>
+        {!confirm && <button className="btn btn-ghost" onClick={() => ask(true)}>Delete…</button>}
+      </div>
+      {confirm && (
+        <form className="confirm" onSubmit={submit}>
+          <p><IvyMark mood="alert" size={18} /> This can’t be undone. Enter your password to delete your account.</p>
+          <input type="text" autoComplete="username" value={user.email} readOnly hidden />
+          <input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" autoFocus />
+          <button className="btn btn-danger" disabled={!pw}>Delete account</button>
+          <button type="button" className="btn btn-ghost" onClick={() => ask(false)}>Cancel</button>
+          {err && <p className="form-error">{err}</p>}
+        </form>
+      )}
+    </>
   )
 }

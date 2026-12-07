@@ -35,6 +35,15 @@ export function MusicPlayer({ onBreak, musicInBreaks, spotifyUrl = null }: Props
   const isSpotify = current?.id === 'spotify'
   const sounding = playing && !held && current !== null && !isSpotify
 
+  // A playlist picked in Account or pasted in Settings starts in the player straight away.
+  const lastUrl = useRef(spotifyUrl)
+  useEffect(() => {
+    if (spotifyUrl === lastUrl.current) return
+    lastUrl.current = spotifyUrl
+    if (embed) { setTrackId('spotify'); setHideSpotify(false); setPlaying(true) }
+    else if (trackId === 'spotify') { setTrackId(null); setPlaying(false) }
+  }, [spotifyUrl]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!open) return
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
@@ -103,7 +112,7 @@ export function MusicPlayer({ onBreak, musicInBreaks, spotifyUrl = null }: Props
           </div>
           <input ref={file} type="file" accept="audio/*" multiple hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
           <button className="music-item add" onClick={() => file.current?.click()}><span className="art sm"><Plus size={14} /></span> Add your own music…</button>
-          {!embed && <p className="list-hint">Spotify: paste a playlist link in Settings to play it here, free accounts work.</p>}
+          {!embed && <p className="list-hint">Spotify: connect your account under Account, or paste a playlist link in Settings. Free accounts work.</p>}
           {trackId !== null && (
             <button className="music-item muted" onClick={() => { setTrackId(null); setPlaying(false); setOpen(false) }}>Turn sounds off</button>
           )}
