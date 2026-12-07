@@ -665,7 +665,9 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .app.light .glass::before { opacity: 0.4; }
 .panel.glass { position: relative; }
 .z-bl, .z-br, .z-tr { transition: transform 0.4s var(--ease), box-shadow 0.4s; }
-.z-bl:hover, .z-br:hover, .z-tr:hover { transform: translateY(-2px); box-shadow: 0 16px 44px rgba(0,0,0,0.26), 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+.z-bl:hover, .z-br:hover, .z-tr:hover { transform: translateY(-2px); }
+/* the music zone is a bare wrapper: put the hover ring on its rounded card, never on the square box */
+.z-br:hover, .z-tr:hover, .z-bl:hover > .music { box-shadow: 0 16px 44px rgba(0,0,0,0.26), 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
 
 /* Timer: gradient arc, gradient numerals, a soft coloured halo */
 .rg-a { stop-color: var(--ring, var(--accent)); }
