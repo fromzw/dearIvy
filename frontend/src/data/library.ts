@@ -31,7 +31,11 @@ export interface Material {
   slides: SlideText[]
   cards: GenCard[]
   image?: string
+  /** Reader version. Notes read before parts and pictures were added have none. */
+  v?: number
 }
+
+const READER_V = 2
 
 // ---------- turning extracted text into parts and cards ----------
 
@@ -221,7 +225,11 @@ export async function setLibraryOwner(id: string) {
   try {
     const xs = (await tx<Material[]>('readonly', (s) => s.getAll())) ?? []
     if (owner !== id) return
-    items = xs.filter((m) => m.owner === id).sort((a, b) => a.addedAt.localeCompare(b.addedAt))
+    // Notes read by the old reader are cleared so they can be added again with parts and pictures.
+    const old = xs.filter((m) => (m.v ?? 1) < READER_V)
+    if (old.length) await tx('readwrite', (s) => { old.forEach((m) => s.delete(m.id)) })
+    if (owner !== id) return
+    items = xs.filter((m) => m.owner === id && (m.v ?? 1) >= READER_V).sort((a, b) => a.addedAt.localeCompare(b.addedAt))
     // A file still being read when the page closed can't finish now.
     items = items.map((m) => (m.status === 'reading' ? { ...m, status: 'failed', error: 'Reading stopped when the page closed. Remove it and add it again.' } : m))
   } catch { items = [] }
@@ -273,7 +281,7 @@ export async function addMaterial(opts: {
   const m: Material = {
     id: Math.random().toString(36).slice(2, 12), num: newNum(), owner, title, topic: opts.topic || MY_NOTES, kind: kind ?? 'text',
     source: opts.source, origin: opts.origin, fileName: opts.name, size: opts.size, addedAt: new Date().toISOString(),
-    status: 'reading', step: 'Opening the file', sections: [], slides: [], cards: [],
+    v: READER_V, status: 'reading', step: 'Opening the file', sections: [], slides: [], cards: [],
   }
   items = [...items, m]
   emit()
