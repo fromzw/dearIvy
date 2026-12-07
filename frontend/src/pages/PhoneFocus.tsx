@@ -1,39 +1,30 @@
 import { useEffect, useMemo, useState } from 'react'
-import { IvyMark } from '../components/IvyMark'
+import QRCode from 'qrcode'
+import { encodePair } from '../phone/pairing'
 import { fmt } from '../components/TimerRing'
 
-/** A QR-like pattern for the mock. The real one encodes a one-time pairing token (DEVICE_PAIRING). */
-function FakeQr({ seed }: { seed: number }) {
-  const n = 25
-  const cells = useMemo(() => {
-    let s = seed
-    const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
-    const out: [number, number][] = []
-    const finder = (x: number, y: number) => [[0, 0], [n - 7, 0], [0, n - 7]].some(([fx, fy]) => x >= fx && x < fx + 7 && y >= fy && y < fy + 7)
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      if (finder(x, y)) {
-        const [fx, fy] = x < 7 && y < 7 ? [0, 0] : x >= n - 7 ? [n - 7, 0] : [0, n - 7]
-        const dx = x - fx, dy = y - fy
-        const ring = dx === 0 || dy === 0 || dx === 6 || dy === 6
-        const core = dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4
-        if (ring || core) out.push([x, y])
-      } else if (rnd() > 0.52) out.push([x, y])
-    }
-    return out
-  }, [seed])
-  return (
-    <svg className="qr" viewBox={`-2 -2 ${n + 4} ${n + 4}`} role="img" aria-label="Pairing QR code">
-      <rect x="-2" y="-2" width={n + 4} height={n + 4} fill="#fff" rx="1.5" />
-      {cells.map(([x, y]) => <rect key={`${x}-${y}`} x={x} y={y} width="1.02" height="1.02" fill="#111" />)}
-    </svg>
-  )
+/** A real QR code carrying the timer, so the phone can count down by itself with no server. */
+function PairQr({ text }: { text: string }) {
+  const [svg, setSvg] = useState('')
+  useEffect(() => {
+    let live = true
+    QRCode.toString(text, { type: 'svg', margin: 2, errorCorrectionLevel: 'M', color: { dark: '#111111', light: '#ffffff' } })
+      .then((out) => { if (live) setSvg(out) })
+    return () => { live = false }
+  }, [text])
+  return <div className="qr" role="img" aria-label="Pairing QR code" dangerouslySetInnerHTML={{ __html: svg }} />
 }
 
 /** Phone focus mode (Figure 4.9a and b): pair by one-time QR code; the phone then shows a full-screen focus timer. */
-export function PhoneFocus({ remaining, label }: { remaining: number; label: string }) {
+export function PhoneFocus({ remaining, label, running, onBreak }: { remaining: number; label: string; running: boolean; onBreak: boolean }) {
   const [seed, setSeed] = useState(7)
   const [left, setLeft] = useState(120)
   const [paired, setPaired] = useState(false)
+  // Re-made when the code refreshes or the timer starts or stops; a running timer is sent as its end time.
+  const payload = useMemo(() => encodePair({
+    phase: onBreak ? 'break' : 'focus', end: running ? Date.now() + remaining * 1000 : 0, seconds: remaining, label,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [seed, running, onBreak])
 
   useEffect(() => {
     if (paired) return
@@ -55,23 +46,17 @@ export function PhoneFocus({ remaining, label }: { remaining: number; label: str
           </>
         ) : (
           <>
-            <p>Scan with your phone camera to lock your phone for this focus interval.</p>
-            <FakeQr seed={seed} />
+            <p>Open DearIvy on your phone and scan this code. Your phone becomes a full-screen timer for this interval.</p>
+            <PairQr text={payload} />
             <p className="muted small">Code expires in {fmt(left).replace(/^0/, '')} · works once</p>
             <button className="btn btn-ghost sm" onClick={() => setPaired(true)}>Simulate a scan</button>
           </>
         )}
         <p className="tip">Tip: turn on Do Not Disturb as well. A web page can’t silence other apps.</p>
       </div>
-      <div className="phone" aria-label="Phone focus screen preview">
-        <p>Phone locked for focus</p>
-        <div className="phone-ring">
-          <strong className="display">{fmt(remaining)}</strong>
-          <small>{label}</small>
-        </div>
-        <p className="muted small">Keep this screen open. Leaving it resets your focus interval.</p>
-        <span className="phone-ivy"><IvyMark size={22} /></span>
-        <small className="muted">{paired ? 'Paired with laptop' : 'Preview'}</small>
+      <div className="phone landscape" aria-label="Phone focus screen preview">
+        <span className="pt-phase">{onBreak ? 'Break' : 'Focus'}</span>
+        <strong className="display">{fmt(remaining)}</strong>
       </div>
     </div>
   )
