@@ -1164,25 +1164,24 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
   .auth-card { padding: 24px 20px 18px; }
 }
 
-/* Splash: the timer ring sweeps round, shrinks down, and the top-bar ivy grows up out of it */
+/* Splash: the timer ring sweeps round, shrinks away to a point, and the top-bar ivy grows from that point */
 .sprout-mark { color: var(--accent); overflow: visible; filter: drop-shadow(0 10px 30px color-mix(in srgb, var(--accent) 30%, transparent)); }
 .sprout-mark .sm-shrink { transform-box: view-box; transform-origin: 20px 20px; animation: smShrink 0.75s 1.45s cubic-bezier(0.65, 0, 0.35, 1) both; }
-@keyframes smShrink { from { transform: none; } to { transform: translate(-7px, 11px) scale(0.36); } }
-.sprout-mark .sm-track { stroke: rgba(255, 255, 255, 0.1); stroke-width: 1.6; animation: smThick 0.75s 1.45s cubic-bezier(0.65, 0, 0.35, 1) both; }
-.sprout-mark .sm-ring { stroke: currentColor; stroke-width: 1.6; stroke-dasharray: 1; stroke-dashoffset: 1; animation: smDraw 1.15s 0.15s cubic-bezier(0.7, 0, 0.25, 1) both, smThick 0.75s 1.45s cubic-bezier(0.65, 0, 0.35, 1) both; }
-@keyframes smThick { from { stroke-width: 1.6; } to { stroke-width: 6.4; } }
+@keyframes smShrink { from { transform: none; } 70% { opacity: 1; } to { transform: translate(-4.4px, 14.2px) scale(0); opacity: 0; } }
+.sprout-mark .sm-track { stroke: rgba(255, 255, 255, 0.1); stroke-width: 1.6; }
+.sprout-mark .sm-ring { stroke: currentColor; stroke-width: 1.6; stroke-dasharray: 1; stroke-dashoffset: 1; animation: smDraw 1.15s 0.15s cubic-bezier(0.7, 0, 0.25, 1) both; }
 .sprout-mark .sm-pulse { stroke: currentColor; stroke-width: 0.8; opacity: 0; transform-box: fill-box; transform-origin: center; animation: smPulse 0.9s 1.2s ease-out both; }
 @keyframes smPulse { 0% { opacity: 0.7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.22); } }
 .sprout-mark .sm-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: smDraw 0.55s cubic-bezier(0.65, 0, 0.35, 1) both; }
 @keyframes smDraw { 0% { stroke-dashoffset: 1; opacity: 0; } 2% { opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 1; } }
-.sprout-mark .sm-stem { animation-duration: 0.85s; animation-delay: 2s; }
+.sprout-mark .sm-stem { animation-duration: 0.85s; animation-delay: 2.05s; }
 .sprout-mark .sm-leaf { fill: currentColor; fill-opacity: 0; animation-name: smDraw, leafFill; animation-duration: 0.5s, 0.5s; animation-fill-mode: both, forwards; }
 .sprout-mark .sm-l1 { animation-delay: 2.4s, 2.75s; } .sprout-mark .sm-l2 { animation-delay: 2.6s, 2.95s; } .sprout-mark .sm-l3 { animation-delay: 2.8s, 3.15s; }
 @keyframes leafFill { to { fill-opacity: 0.4; } }
-.sprout-mark .sm-sway { transform-box: view-box; transform-origin: 13px 31px; animation: smSway 3.4s 3.4s ease-in-out infinite; }
+.sprout-mark .sm-sway { transform-box: view-box; transform-origin: 15.6px 34.2px; animation: smSway 3.4s 3.4s ease-in-out infinite; }
 @keyframes smSway { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(3deg); } }
 .sprout-mark + .splash-word { margin-top: 4px; }
 .splash-mark:has(.sprout-mark) .splash-word { animation-delay: 3s; }
 .splash-mark:has(.sprout-mark) .splash-tag { animation-delay: 3.3s; }
 .splash:has(.sprout-mark) .splash-skip { animation-delay: 1s; }
-@media (prefers-reduced-motion: reduce) { .sprout-mark * { animation: none !important; stroke-dashoffset: 0 !important; opacity: 1 !important; } .sprout-mark .sm-pulse { opacity: 0 !important; } .sprout-mark .sm-leaf { fill-opacity: 0.4; } .sprout-mark .sm-shrink { transform: translate(-7px, 11px) scale(0.36); } .sprout-mark .sm-ring, .sprout-mark .sm-track { stroke-width: 6.4; } }
+@media (prefers-reduced-motion: reduce) { .sprout-mark * { animation: none !important; stroke-dashoffset: 0 !important; opacity: 1 !important; } .sprout-mark .sm-pulse { opacity: 0 !important; } .sprout-mark .sm-leaf { fill-opacity: 0.4; } .sprout-mark .sm-shrink { display: none; } }
