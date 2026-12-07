@@ -42,12 +42,13 @@ export interface Prefs {
   bgBlur: number // 0 to 24 px
   splash: boolean
   font: FontPair
+  muteNotifs: boolean
 }
 
 export const defaultPrefs: Prefs = {
   theme: 'Ivy', bg: 'Chrome', scene: 'Rain', focusMin: 25, cardTiming: 'after',
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false,
-  customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic',
+  customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true,
 }
 
 const KEY = 'dearivy.prefs.v1'

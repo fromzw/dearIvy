@@ -8,6 +8,7 @@ interface Props {
   timer: ReturnType<typeof usePomodoro>
   longEvery: number
   guardOn: boolean
+  muted?: boolean
   reading: boolean
   setReading: (r: boolean) => void
   subIdx: number
@@ -17,7 +18,7 @@ interface Props {
 }
 
 /** Focus mode (Figure 4.1 and 4.2): the Pomodoro ring, or the reading sheet with a small timer. */
-export function FocusMode({ timer, longEvery, guardOn, reading, setReading, subIdx, setSubIdx, finished, onFinish }: Props) {
+export function FocusMode({ timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish }: Props) {
   const sub = note.subChapters[subIdx]
   // After a long break the dots start again; during the long break all four stay lit.
   const done = timer.phase === 'long' ? longEvery : timer.completed % longEvery
@@ -49,7 +50,7 @@ export function FocusMode({ timer, longEvery, guardOn, reading, setReading, subI
         <button className="btn btn-ghost" onClick={timer.reset} disabled={timer.progress === 0}>Reset</button>
         <button className="btn btn-ghost" onClick={() => setReading(true)}><Book size={17} /> Open note</button>
       </div>
-      <p className="guard"><Shield size={14} /> {guardOn ? 'Focus guard on · leaving this page restarts the interval' : 'Focus guard is off'}</p>
+      <p className="guard"><Shield size={14} /> {guardOn ? 'Focus guard on · leaving this page restarts the interval' : 'Focus guard is off'}{muted ? ' · notifications muted' : ''}</p>
     </div>
   )
 }

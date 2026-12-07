@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Image as ImageIcon } from '../components/Icons'
 import { shrinkImage } from '../lib/image'
 import { fontPairs, type FontPair } from '../fonts'
+import { isMac, type QuietState } from '../hooks/useQuietMode'
 import { backgrounds, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
 
 const bgHint: Partial<Record<Background, string>> = { Chrome: 'default · animated', Aurora: 'animated', Sunset: 'animated' }
@@ -29,7 +30,7 @@ function Segmented<T extends string | number>({ label, value, options, set }: { 
 }
 
 /** Settings (Figure 4.8): backgrounds, scenes, theme colours, timer, card timing and switches. */
-export function Settings({ prefs, set, saveError }: { prefs: Prefs; set: (p: Partial<Prefs>) => void; saveError: boolean }) {
+export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Prefs; set: (p: Partial<Prefs>) => void; saveError: boolean; quiet?: QuietState }) {
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -101,6 +102,19 @@ export function Settings({ prefs, set, saveError }: { prefs: Prefs; set: (p: Par
       <div className="toggles">
         <Toggle label="Reduce transparency" sub="Solid panels instead of glass, for easier reading" on={prefs.reduceTransparency} set={(v) => set({ reduceTransparency: v })} />
         <Toggle label="Focus guard" sub="Restart the interval if you leave the study page" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />
+        <Toggle label="Mute notifications during focus" on={prefs.muteNotifs} set={(v) => set({ muteNotifs: v })}
+          sub={quiet === 'web' ? 'Works in the desktop app. On a phone, turn on Do Not Disturb yourself.' : isMac() ? 'Turns on a Focus while the timer runs, and off again after' : 'Hides notification pop-ups while the timer runs, then brings them back'} />
+        {prefs.muteNotifs && quiet === 'needs-setup' && (
+          <div className="setup-note" role="note">
+            <strong>One-time setup on Mac</strong>
+            <ol>
+              <li>Open the <b>Shortcuts</b> app and make a new shortcut called <b>DearIvy Quiet On</b>.</li>
+              <li>Add the action <b>Set Focus</b>, choose <b>Do Not Disturb</b>, and set it to <b>Turn On</b>.</li>
+              <li>Make a second shortcut called <b>DearIvy Quiet Off</b> with Set Focus set to <b>Turn Off</b>.</li>
+            </ol>
+            <small>Apple doesn’t let apps switch Focus directly, so DearIvy runs these two shortcuts for you.</small>
+          </div>
+        )}
         <Toggle label="Music during breaks" sub="Keep focus sounds playing when the timer is on a break" on={prefs.musicInBreaks} set={(v) => set({ musicInBreaks: v })} />
         <Toggle label="Splash screen" sub="Show Ivy growing in when DearIvy opens" on={prefs.splash} set={(v) => set({ splash: v })} />
         <div className="toggle-row">

@@ -14,6 +14,7 @@ import { note, type Rating } from './data/mock'
 import { rateCard, resetTopic, topicState, type SupportLevel } from './data/mockApi'
 import { QuoteCard } from './components/QuoteCard'
 import { applyFont } from './fonts'
+import { useQuietMode } from './hooks/useQuietMode'
 import { lecture, notes, reviewQueue, topics as sampleTopics, week } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
@@ -131,6 +132,8 @@ export default function App() {
     setMood('playful')
   }, [timer])
   useFocusGuard(guardActive, onLeave)
+  // Quiet mode: the computer's notification pop-ups stay muted while a focus interval runs.
+  const quiet = useQuietMode(prefs.muteNotifs && timer.running && timer.phase === 'focus' && mode !== 'ambient')
 
   const sub = note.subChapters[subIdx]
   const finish = () => {
@@ -206,11 +209,11 @@ export default function App() {
             {page === 'notes' && <NotesCards onOpenNote={() => { goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
             {page === 'phone' && <PhoneFocus remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : 'Break'} />}
-            {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} />}
+            {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account onAlert={setAlert} onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }} />}
           </Panel>
         ) : mode === 'focus' ? (
-          <FocusMode timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} reading={reading} setReading={setReading}
+          <FocusMode timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
             subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish} />
         ) : mode === 'lecture' ? (
           <LectureMode slide={slide} setSlide={setSlide} />

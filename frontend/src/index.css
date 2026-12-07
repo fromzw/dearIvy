@@ -796,3 +796,6 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .quote-text { font-size: calc(1.22rem * var(--display-scale, 1)); }
 .quote.compact .quote-text { font-size: calc(0.95rem * var(--display-scale, 1)); }
 .clock { font-size: calc(clamp(5rem, 13vw, 9.5rem) * var(--timer-scale, 1)); white-space: nowrap; }
+.setup-note { margin: 4px 0 10px; padding: 14px 16px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 12%, var(--tile)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); font-size: 0.86rem; line-height: 1.5; }
+.setup-note ol { margin: 6px 0 6px; padding-left: 20px; }
+.setup-note small { color: var(--ink-soft); }
