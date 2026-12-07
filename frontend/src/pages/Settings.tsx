@@ -4,6 +4,7 @@ import { shrinkImage } from '../lib/image'
 import { fontPairs, type FontPair } from '../fonts'
 import { isMac, type QuietState } from '../hooks/useQuietMode'
 import { phoneSite } from '../phone/pairing'
+import { spotifyEmbed } from '../lib/spotify'
 import { animatedBgs, backgrounds, clockStyles, cornerStyles, glassStyles, glows, motions, overlays, ringStyles, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
 
 const bgHint = (b: Background) => (b === 'Chrome' ? 'default · animated' : animatedBgs.includes(b) ? 'animated' : '')
@@ -27,6 +28,29 @@ function Segmented<T extends string | number>({ label, value, options, set }: { 
           <button key={String(v)} role="radio" aria-checked={v === value} className={v === value ? 'on' : ''} onClick={() => set(v)}>{text}</button>
         ))}
       </div>
+    </div>
+  )
+}
+
+function SpotifyRow({ url, set }: { url: string | null; set: (v: string | null) => void }) {
+  const [draft, setDraft] = useState(url ?? '')
+  const [bad, setBad] = useState(false)
+  const connect = () => { if (spotifyEmbed(draft)) { set(draft.trim()); setBad(false) } else setBad(true) }
+  return (
+    <div className="toggle-row site-row spotify-row">
+      <div>
+        <span>Spotify</span>
+        <small>{url ? 'Connected · choose Spotify in the music player. Works with free accounts.'
+          : 'Paste a playlist, album or song link from Spotify. Works with free accounts: sign in to Spotify in this browser for full songs, otherwise it plays 30-second previews.'}</small>
+        {bad && <small className="form-error">That doesn’t look like a Spotify link. In Spotify, choose Share › Copy link.</small>}
+      </div>
+      {url ? <button className="btn btn-ghost sm" onClick={() => { set(null); setDraft('') }}>Disconnect</button> : (
+        <span className="spotify-connect">
+          <input className="site-input" type="url" placeholder="https://open.spotify.com/playlist/…" value={draft}
+            onChange={(e) => { setDraft(e.target.value); setBad(false) }} onKeyDown={(e) => { if (e.key === 'Enter') connect() }} aria-label="Spotify link" />
+          <button className="btn btn-accent sm" onClick={connect}>Connect</button>
+        </span>
+      )}
     </div>
   )
 }
@@ -145,10 +169,7 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         </div>
         <Toggle label="Music during breaks" sub="Keep focus sounds playing when the timer is on a break" on={prefs.musicInBreaks} set={(v) => set({ musicInBreaks: v })} />
         <Toggle label="Splash screen" sub="Show Ivy growing in when DearIvy opens" on={prefs.splash} set={(v) => set({ splash: v })} />
-        <div className="toggle-row">
-          <div><span>Spotify</span><small>Play your own playlist inside DearIvy (Premium only) · coming soon</small></div>
-          <button className="btn btn-ghost sm" disabled>Connect</button>
-        </div>
+        <SpotifyRow url={prefs.spotifyUrl} set={(spotifyUrl) => set({ spotifyUrl })} />
       </div>
     </div>
   )

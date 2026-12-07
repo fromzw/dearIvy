@@ -12,6 +12,8 @@ let glue: DynamicsCompressorNode
 let reverb: ConvolverNode
 let stopCurrent: (() => void) | null = null
 let volume = 0.6
+let analyser: AnalyserNode | null = null
+let bins: Uint8Array<ArrayBuffer> | null = null
 
 function ac() {
   if (!ctx) {
@@ -21,6 +23,9 @@ function ac() {
     glue = ctx.createDynamicsCompressor()
     glue.threshold.value = -14; glue.knee.value = 10; glue.ratio.value = 4; glue.attack.value = 0.004; glue.release.value = 0.2
     glue.connect(master).connect(ctx.destination)
+    analyser = ctx.createAnalyser(); analyser.fftSize = 256; analyser.smoothingTimeConstant = 0.82
+    glue.connect(analyser)
+    bins = new Uint8Array(analyser.frequencyBinCount)
     reverb = ctx.createConvolver()
     reverb.buffer = impulse(ctx, 2.6, 2.8)
     const wet = ctx.createGain()
@@ -40,6 +45,14 @@ export function unlockAudio() {
   const c = ac()
   const b = c.createBuffer(1, 1, c.sampleRate)
   const src = c.createBufferSource(); src.buffer = b; src.connect(c.destination); src.start()
+}
+
+/** How loud the music is right now, 0 to 1, in three bands: for visuals that move with it. */
+export function levels() {
+  if (!analyser || !bins || !stopCurrent || ctx?.state !== 'running') return null
+  analyser.getByteFrequencyData(bins)
+  const avg = (a: number, b: number) => { let s = 0; for (let i = a; i < b; i++) s += bins![i]; return s / (b - a) / 255 }
+  return { bass: avg(1, 6), mid: avg(6, 30), high: avg(30, 90), bands: Array.from(bins.slice(1, 49)) }
 }
 
 /** Whether the browser is actually letting sound out (false while it waits for a tap). */
@@ -104,31 +117,40 @@ function kit(c: AudioContext, out: AudioNode) {
     o.frequency.setValueAtTime(150 * punch, t); o.frequency.exponentialRampToValueAtTime(46, t + 0.12)
     env(g, t, 0.9 * gain, 0.003, 0.42)
     o.connect(g).connect(out); o.start(t); o.stop(t + 0.45)
-    hit(t, 0.012, 0.25 * gain, filt(c, 'highpass', 3000)) // beater click
+    hit(t, 0.006, 0.1 * gain, filt(c, 'highpass', 3000)) // beater click
   }
   const snare = (t: number, gain = 1) => {
     const o = c.createOscillator(); const g = c.createGain(); o.type = 'triangle'
     o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(160, t + 0.08)
     env(g, t, 0.35 * gain, 0.002, 0.12); o.connect(g).connect(out); o.start(t); o.stop(t + 0.15)
-    hit(t, 0.2, 0.42 * gain, filt(c, 'bandpass', 2200, 0.6))
+    hit(t, 0.09, 0.16 * gain, filt(c, 'bandpass', 1800, 1.2))
   }
   const clap = (t: number, gain = 1) => {
-    for (let i = 0; i < 3; i++) hit(t + i * 0.011, 0.02, 0.32 * gain, filt(c, 'bandpass', 1300, 1.2))
-    hit(t + 0.033, 0.22, 0.3 * gain, filt(c, 'bandpass', 1200, 0.9))
+    for (let i = 0; i < 3; i++) hit(t + i * 0.011, 0.015, 0.22 * gain, filt(c, 'bandpass', 1300, 1.6))
+    hit(t + 0.033, 0.08, 0.14 * gain, filt(c, 'bandpass', 1200, 1.4))
   }
   const snap = (t: number, gain = 1) => {
-    hit(t, 0.05, 0.45 * gain, filt(c, 'bandpass', 2600, 2.2))
+    hit(t, 0.03, 0.22 * gain, filt(c, 'bandpass', 2600, 3))
     const o = c.createOscillator(); const g = c.createGain(); o.frequency.value = 1900
     env(g, t, 0.08 * gain, 0.001, 0.03); o.connect(g).connect(out); o.start(t); o.stop(t + 0.04)
   }
-  const hat = (t: number, gain = 1, open = false) => hit(t, open ? 0.28 : 0.045, (open ? 0.12 : 0.13) * gain, filt(c, 'highpass', open ? 7500 : 8500))
-  const shaker = (t: number, gain = 1) => hit(t, 0.07, 0.07 * gain, filt(c, 'bandpass', 6500, 1.5))
+  // Hats, shakers and brushes are tonal (a soft metallic tick), not noise, so nothing hisses.
+  const tick = (t: number, dur: number, peak: number, freq: number) => {
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = freq
+    const m = c.createOscillator(); m.frequency.value = freq * 1.47
+    const mi = c.createGain(); mi.gain.value = freq * 0.6
+    const g = c.createGain(); env(g, t, peak, 0.001, dur)
+    m.connect(mi).connect(o.frequency); o.connect(g).connect(out)
+    o.start(t); m.start(t); o.stop(t + dur + 0.02); m.stop(t + dur + 0.02)
+  }
+  const hat = (t: number, gain = 1, open = false) => tick(t, open ? 0.16 : 0.035, (open ? 0.03 : 0.035) * gain, open ? 5200 : 6400)
+  const shaker = (t: number, gain = 1) => tick(t, 0.03, 0.02 * gain, 5600)
   const rim = (t: number, gain = 1) => {
     const o = c.createOscillator(); const g = c.createGain(); o.type = 'square'; o.frequency.value = 820
     env(g, t, 0.07 * gain, 0.001, 0.04); o.connect(filt(c, 'bandpass', 1700, 3)).connect(g).connect(out); o.start(t); o.stop(t + 0.06)
   }
-  const brush = (t: number, gain = 1) => hit(t, 0.16, 0.06 * gain, filt(c, 'bandpass', 5000, 0.5))
-  const crackle = (t: number) => hit(t, 0.004, 0.06 + Math.random() * 0.06, filt(c, 'highpass', 2500))
+  const brush = (t: number, gain = 1) => tick(t, 0.05, 0.018 * gain, 4300)
+  const crackle = (_t: number) => { /* removed: no vinyl hiss */ }
   return { kick, snare, clap, snap, hat, shaker, rim, brush, crackle }
 }
 

@@ -29,7 +29,7 @@ export const cornerStyles = ['Sharp', 'Soft', 'Round'] as const
 export type Corners = (typeof cornerStyles)[number]
 export const glows = ['Off', 'Soft', 'Vivid'] as const
 export type Glow = (typeof glows)[number]
-export const overlays = ['None', 'Bokeh', 'Sparkle', 'Waves'] as const
+export const overlays = ['None', 'Pulse', 'Sparkle', 'Waves'] as const
 export type Overlay = (typeof overlays)[number]
 export const ringStyles = ['Gradient', 'Solid', 'Thin', 'Bold'] as const
 export type RingStyle = (typeof ringStyles)[number]
@@ -53,7 +53,8 @@ export interface Prefs {
   reduceTransparency: boolean
   guardOn: boolean
   musicInBreaks: boolean
-  spotify: boolean
+  spotify: boolean // unused, kept so older saved settings still load
+  spotifyUrl: string | null // a Spotify playlist, album or track link the student pasted
   customBg: string | null // a downscaled JPEG data URL of the student's own picture
   bgDim: number // 0 to 70, percent darkening over a custom picture
   bgBlur: number // 0 to 24 px
@@ -73,7 +74,7 @@ export interface Prefs {
 
 export const defaultPrefs: Prefs = {
   theme: 'Ivy', bg: 'Chrome', scene: 'Rain', focusMin: 25, cardTiming: 'after',
-  reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false,
+  reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
   motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', clock: 'Ring', accentShift: false,
 }
@@ -92,6 +93,7 @@ export function loadPrefs(): Prefs {
     if (!glassStyles.includes(p.glass)) p.glass = defaultPrefs.glass
     if (!cornerStyles.includes(p.corners)) p.corners = defaultPrefs.corners
     if (!glows.includes(p.glow)) p.glow = defaultPrefs.glow
+    if ((p.overlay as string) === 'Bokeh') p.overlay = 'Pulse'
     if (!overlays.includes(p.overlay)) p.overlay = defaultPrefs.overlay
     if (!ringStyles.includes(p.ring)) p.ring = defaultPrefs.ring
     if (!clockStyles.includes(p.clock)) p.clock = defaultPrefs.clock
