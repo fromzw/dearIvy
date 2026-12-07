@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Sequence
 
 from fsrs import Card, Scheduler
@@ -17,6 +18,9 @@ from .config import FSRS, FSRSParams
 from .ratings import SelfRating
 from .recall_model import RecallModel, Review
 from .scheduler import make_scheduler, retrievability as fsrs_retrievability, review as fsrs_review
+
+
+DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / "gru_recall.json"
 
 
 @dataclass(frozen=True)
@@ -75,3 +79,10 @@ class MemoryEngine:
         """Mean recall now over a topic's reviewed cards; None when none has been reviewed."""
         values = [self.recall_now(h, now) for h in cards if h]
         return sum(values) / len(values) if values else None
+
+
+def load_engine(model_path: str | Path | None = DEFAULT_MODEL_PATH, params: FSRSParams = FSRS) -> MemoryEngine:
+    """The engine the services use: the trained GRU if its file exists, otherwise FSRS-6."""
+    if model_path is not None and Path(model_path).exists():
+        return MemoryEngine(RecallModel.load(model_path), params)
+    return MemoryEngine(None, params)

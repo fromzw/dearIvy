@@ -43,3 +43,9 @@ def test_recall_falls_over_time_and_mastery_averages(model):
 def test_source_names_the_engine():
     assert MemoryEngine(None).source == "fsrs6"
     assert MemoryEngine(_random_model()).source == "gru"
+
+
+def test_load_engine_falls_back_to_fsrs_without_a_model_file(tmp_path):
+    from app.engines.memory import load_engine
+    assert load_engine(tmp_path / "missing.json").source == "fsrs6"
+    assert load_engine(None).source == "fsrs6"
