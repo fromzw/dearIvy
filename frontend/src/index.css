@@ -1185,3 +1185,11 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .splash-mark:has(.sprout-mark) .splash-tag { animation-delay: 3.3s; }
 .splash:has(.sprout-mark) .splash-skip { animation-delay: 1s; }
 @media (prefers-reduced-motion: reduce) { .sprout-mark * { animation: none !important; stroke-dashoffset: 0 !important; opacity: 1 !important; } .sprout-mark .sm-pulse { opacity: 0 !important; } .sprout-mark .sm-leaf { fill-opacity: 0.4; } .sprout-mark .sm-shrink { display: none; } }
+/* Username field with a fixed @, and the playlist sort switch */
+.at-input { position: relative; display: block; }
+.at-input b { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--ink-soft); font-weight: 500; font-size: 0.95rem; pointer-events: none; }
+.at-input input { padding-left: 30px; }
+.playlists-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.playlists-head p { margin: 0; }
+.segmented.sort { padding: 3px; border-radius: 12px; }
+.segmented.sort button { padding: 6px 12px; font-size: 0.8rem; flex: none; }
