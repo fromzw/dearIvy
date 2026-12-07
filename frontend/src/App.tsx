@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AmbientScene } from './components/AmbientScene'
-import { ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
+import { BackdropOverlay, ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
 import { Splash } from './components/Splash'
 import { CornerStat } from './components/CornerStat'
 import { Dock } from './components/Dock'
@@ -29,7 +29,7 @@ import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
-import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs } from './prefs'
+import { animatedBgs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
 
 // ?fast makes a focus interval 30 s, for demos and screenshots.
 const params = new URLSearchParams(location.search)
@@ -181,9 +181,10 @@ export default function App() {
   const bgClass = light ? 'bg-light' : mode === 'ambient' ? `scene-${prefs.scene.split(' ')[0].toLowerCase()}` : `bg-${prefs.bg.toLowerCase()}`
 
   return (
-    <div ref={appRef} className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.reduceTransparency ? 'solid' : ''}`}
-      style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
-      {!light && mode !== 'ambient' && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as 'chrome' | 'aurora' | 'sunset'} />}
+    <div ref={appRef} className={`app ${bgClass} ${light ? 'light' : ''} ${prefs.glass === 'Solid' ? 'solid' : ''} glass-${prefs.glass.toLowerCase()} motion-${prefs.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${prefs.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${prefs.accentShift ? 'accent-shift' : ''}`}
+      style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--base-accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
+      {!light && mode !== 'ambient' && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
+      {!light && mode !== 'ambient' && <BackdropOverlay kind={prefs.overlay} />}
       {!light && mode !== 'ambient' && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
       {mode === 'ambient' && !page && <AmbientScene scene={prefs.scene} />}
 

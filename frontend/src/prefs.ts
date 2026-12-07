@@ -15,9 +15,24 @@ export const themes = {
 } as const
 export type Theme = keyof typeof themes
 
-// Animated: Chrome (default), Aurora and Sunset drift under a heavy blur and follow the pointer a little.
-export const backgrounds = ['Chrome', 'Aurora', 'Sunset', 'Sage', 'Ocean', 'Dusk', 'Lavender', 'Forest', 'Midnight', 'Graphite', 'Custom'] as const
-export const animatedBgs: readonly Background[] = ['Chrome', 'Aurora', 'Sunset']
+// Animated backgrounds drift under a heavy blur and follow the pointer a little. Chrome is the default.
+export const backgrounds = ['Chrome', 'Aurora', 'Sunset', 'Nebula', 'Lagoon', 'Ember', 'Blossom', 'Prism', 'Matcha', 'Sage', 'Ocean', 'Dusk', 'Lavender', 'Forest', 'Midnight', 'Graphite', 'Custom'] as const
+export const animatedBgs: readonly Background[] = ['Chrome', 'Aurora', 'Sunset', 'Nebula', 'Lagoon', 'Ember', 'Blossom', 'Prism', 'Matcha']
+export type Variant = 'chrome' | 'aurora' | 'sunset' | 'nebula' | 'lagoon' | 'ember' | 'blossom' | 'prism' | 'matcha'
+
+// Appearance options beyond colour and font
+export const motions = ['Still', 'Calm', 'Lively'] as const
+export type Motion = (typeof motions)[number]
+export const glassStyles = ['Frosted', 'Clear', 'Tinted', 'Solid'] as const
+export type GlassStyle = (typeof glassStyles)[number]
+export const cornerStyles = ['Sharp', 'Soft', 'Round'] as const
+export type Corners = (typeof cornerStyles)[number]
+export const glows = ['Off', 'Soft', 'Vivid'] as const
+export type Glow = (typeof glows)[number]
+export const overlays = ['None', 'Bokeh', 'Sparkle', 'Waves'] as const
+export type Overlay = (typeof overlays)[number]
+export const ringStyles = ['Gradient', 'Solid', 'Thin', 'Bold'] as const
+export type RingStyle = (typeof ringStyles)[number]
 export type Background = (typeof backgrounds)[number]
 
 export const scenes = ['Rain', 'Starry night', 'Fireflies', 'Snow', 'Plain'] as const
@@ -44,12 +59,20 @@ export interface Prefs {
   font: FontPair
   muteNotifs: boolean
   phoneSite: string | null // the web address phones open when they scan the laptop's code
+  motion: Motion
+  glass: GlassStyle
+  corners: Corners
+  glow: Glow
+  overlay: Overlay
+  ring: RingStyle
+  accentShift: boolean // let the accent colour slowly cycle through neighbouring hues
 }
 
 export const defaultPrefs: Prefs = {
   theme: 'Ivy', bg: 'Chrome', scene: 'Rain', focusMin: 25, cardTiming: 'after',
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
+  motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', accentShift: false,
 }
 
 const KEY = 'dearivy.prefs.v1'
@@ -62,6 +85,13 @@ export function loadPrefs(): Prefs {
     const p = { ...defaultPrefs, ...JSON.parse(raw) } as Prefs
     if (!(p.theme in themes)) p.theme = defaultPrefs.theme
     if (!(p.font in fontPairs)) p.font = defaultPrefs.font
+    if (!motions.includes(p.motion)) p.motion = defaultPrefs.motion
+    if (!glassStyles.includes(p.glass)) p.glass = defaultPrefs.glass
+    if (!cornerStyles.includes(p.corners)) p.corners = defaultPrefs.corners
+    if (!glows.includes(p.glow)) p.glow = defaultPrefs.glow
+    if (!overlays.includes(p.overlay)) p.overlay = defaultPrefs.overlay
+    if (!ringStyles.includes(p.ring)) p.ring = defaultPrefs.ring
+    if (p.reduceTransparency) { p.glass = 'Solid'; p.reduceTransparency = false }
     if (!backgrounds.includes(p.bg) || (p.bg === 'Custom' && !p.customBg)) p.bg = defaultPrefs.bg
     return p
   } catch { return defaultPrefs }

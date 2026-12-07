@@ -4,9 +4,10 @@ import { shrinkImage } from '../lib/image'
 import { fontPairs, type FontPair } from '../fonts'
 import { isMac, type QuietState } from '../hooks/useQuietMode'
 import { phoneSite } from '../phone/pairing'
-import { backgrounds, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
+import { animatedBgs, backgrounds, cornerStyles, glassStyles, glows, motions, overlays, ringStyles, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
 
-const bgHint: Partial<Record<Background, string>> = { Chrome: 'default · animated', Aurora: 'animated', Sunset: 'animated' }
+const bgHint = (b: Background) => (b === 'Chrome' ? 'default · animated' : animatedBgs.includes(b) ? 'animated' : '')
+const opts = <T extends string>(xs: readonly T[]): [T, string][] => xs.map((x) => [x, x])
 
 function Toggle({ label, sub, on, set }: { label: string; sub: string; on: boolean; set: (v: boolean) => void }) {
   return (
@@ -43,11 +44,11 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
   }
   return (
     <div className="settings">
-      <p className="section-label">Focus background <span>· slow, calm gradients for Focus and Review</span></p>
+      <p className="section-label">Focus background <span>· for Focus and Review · animated ones drift slowly</span></p>
       <div className="tiles">
         {backgrounds.filter((b) => b !== 'Custom').map((b) => (
-          <button key={b} className={`tile-pick bgt-${b.toLowerCase()} ${prefs.bg === b ? 'on' : ''}`} aria-pressed={prefs.bg === b} onClick={() => set({ bg: b as Background })}>
-            <span>{b}</span>{bgHint[b] && <small>{bgHint[b]}</small>}
+          <button key={b} className={`tile-pick bgt-${b.toLowerCase()} ${animatedBgs.includes(b) ? 'anim' : ''} ${prefs.bg === b ? 'on' : ''}`} aria-pressed={prefs.bg === b} onClick={() => set({ bg: b as Background })}>
+            <span>{b}</span>{bgHint(b) && <small>{bgHint(b)}</small>}
           </button>
         ))}
         <button className={`tile-pick bgt-custom ${prefs.bg === 'Custom' ? 'on' : ''}`} aria-pressed={prefs.bg === 'Custom'}
@@ -84,6 +85,19 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
           </button>
         ))}
       </div>
+      <label className="shift-row">
+        <input type="checkbox" checked={prefs.accentShift} onChange={(e) => set({ accentShift: e.target.checked })} />
+        <span>Colour drift</span><small>the theme colour slowly shifts through neighbouring hues</small>
+      </label>
+      <p className="section-label appearance-head">Appearance</p>
+      <div className="seg-row appearance">
+        <Segmented label="Motion" value={prefs.motion} set={(v) => set({ motion: v })} options={opts(motions)} />
+        <Segmented label="Panels" value={prefs.glass} set={(v) => set({ glass: v })} options={opts(glassStyles)} />
+        <Segmented label="Corners" value={prefs.corners} set={(v) => set({ corners: v })} options={opts(cornerStyles)} />
+        <Segmented label="Glow" value={prefs.glow} set={(v) => set({ glow: v })} options={opts(glows)} />
+        <Segmented label="Floating light" value={prefs.overlay} set={(v) => set({ overlay: v })} options={opts(overlays)} />
+        <Segmented label="Timer ring" value={prefs.ring} set={(v) => set({ ring: v })} options={opts(ringStyles)} />
+      </div>
       <p className="section-label">Font <span>· all built in, work offline</span></p>
       <div className="font-picks" role="radiogroup" aria-label="Font">
         {(Object.keys(fontPairs) as FontPair[]).map((f) => (
@@ -101,7 +115,6 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
           options={[['after', 'After focus'], ['now', 'Right away'], ['session', 'End of session']]} />
       </div>
       <div className="toggles">
-        <Toggle label="Reduce transparency" sub="Solid panels instead of glass, for easier reading" on={prefs.reduceTransparency} set={(v) => set({ reduceTransparency: v })} />
         <Toggle label="Focus guard" sub="Restart the interval if you leave the study page" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />
         <Toggle label="Mute notifications during focus" on={prefs.muteNotifs} set={(v) => set({ muteNotifs: v })}
           sub={quiet === 'web' ? 'Works in the desktop app. On a phone, turn on Do Not Disturb yourself.' : isMac() ? 'Turns on a Focus while the timer runs, and off again after' : 'Hides notification pop-ups while the timer runs, then brings them back'} />
