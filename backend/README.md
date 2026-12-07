@@ -9,6 +9,8 @@ They hold no database or web code, so FastAPI services can call them and they ca
 | `app/engines/scheduler.py` | 4.8.3 FSRS scheduling, wrapping the official `fsrs` package (FSRS-6) |
 | `app/engines/support.py` | 4.8.5 Support levels and difficulty tiers (Tables 3.8, 4.15) |
 | `app/engines/queue.py` | 4.8.6 Review queue prioritisation |
+| `app/engines/recall_model.py` | DearIvy's GRU recall model at run time (numpy only), trained in `ml/` |
+| `app/engines/memory.py` | Next review date, recall now and topic mastery: GRU model when loaded, FSRS-6 otherwise |
 | `app/engines/config.py` | All tunable parameters (NFR9) |
 
 ```bash
