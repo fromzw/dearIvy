@@ -1,10 +1,19 @@
-// Student accounts (the USER table in the ERD). Until the FastAPI auth endpoints exist, accounts live
-// in this browser: passwords are salted and hashed with PBKDF2-SHA256 and never stored as typed.
-// Each function matches one planned endpoint, so swapping in fetch() later leaves the screens alone:
-//   signUp → POST /auth/signup   logIn → POST /auth/login   logOut → POST /auth/logout
-//   updateUser → PATCH /users/me   changePassword → POST /users/me/password   deleteAccount → DELETE /users/me
+// Student accounts (the USER table in the ERD), kept on DearIvy's server (functions/api, a D1 database),
+// so a student can log in on any device. This file talks to it:
+//   signUp → POST /api/auth/signup   logIn → POST /api/auth/login   logOut → POST /api/auth/logout
+//   refreshMe → GET /api/me   saveProfile → PATCH /api/me   changePassword → POST /api/me/password
+//   deleteAccount → DELETE /api/me
+// The signed-in profile is cached on the device so the app opens instantly and works offline.
+// Spotify and Google Classroom links stay on the device they were made on: each device holds its own
+// tokens, because Spotify replaces a refresh token each time it is used.
+// Passwords are never sent as typed: the app stretches each one into a password key first (see passwordKey).
 
 import type { GoogleLink } from '../lib/googleClassroom'
+import {
+  ageFrom, birthdayProblem, CONSENT_NEEDED, emailOk, nameProblem, normEmail, normUsername, passwordProblem, usernameProblem,
+} from './accountRules'
+
+export { ageFrom, ageGroup, birthdayProblem, emailOk, MIN_AGE, MIN_PASSWORD, passwordProblem, USERNAME_RULE, usernameProblem } from './accountRules'
 
 export interface SpotifyLink {
   id: string
@@ -20,170 +29,232 @@ export interface SpotifyLink {
 export interface User {
   id: string
   name: string
-  username: string // unique handle, lower case; empty on accounts made before usernames existed
+  username: string // unique handle, lower case
   email: string
   birthday: string // YYYY-MM-DD
   photo: string | null // a small square JPEG data URL
   joined: string // ISO date
   guardianConsent: boolean
-  spotify: SpotifyLink | null
-  google?: GoogleLink | null // Google Classroom; missing on accounts made before it existed
+  spotify: SpotifyLink | null // on this device only
+  google?: GoogleLink | null // Google Classroom, on this device only
 }
 
-interface Stored extends User { salt: string; hash: string }
+type Profile = Omit<User, 'spotify' | 'google'>
+interface Links { spotify: SpotifyLink | null; google: GoogleLink | null }
 
-const ACCOUNTS = 'dearivy.accounts.v1'
-const SESSION = 'dearivy.session.v1'
-export const MIN_AGE = 13
-export const MIN_PASSWORD = 8
+const TOKEN = 'dearivy.token.v1'
+const ME = 'dearivy.me.v1'
+const LINKS = 'dearivy.links.v1'
+// Before the server, accounts lived only in this browser. They move online the next time the student logs in.
+const LEGACY_ACCOUNTS = 'dearivy.accounts.v1'
+const LEGACY_SESSION = 'dearivy.session.v1'
 
-const load = (): Stored[] => {
-  try { return JSON.parse(localStorage.getItem(ACCOUNTS) ?? '[]') as Stored[] } catch { return [] }
-}
-const save = (xs: Stored[]) => {
-  try { localStorage.setItem(ACCOUNTS, JSON.stringify(xs)) } catch { throw new Error('This browser’s storage is full, so the account could not be saved. Try a smaller photo.') }
-}
-const strip = ({ salt: _s, hash: _h, ...u }: Stored): User => ({ ...u, username: u.username ?? '' })
-const norm = (email: string) => email.trim().toLowerCase()
+// The web app calls its own site. The desktop app has no server of its own, so it calls the published one.
+const onWeb = /^https?:$/.test(location.protocol) && location.hostname !== 'tauri.localhost'
+const API = ((import.meta.env.VITE_API_BASE as string | undefined)?.trim() || (onWeb ? '' : 'https://dearivy.site')).replace(/\/$/, '') + '/api'
 
 const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('')
 const unhex = (s: string) => new Uint8Array(s.match(/../g)!.map((h) => parseInt(h, 16)))
+const read = <T>(store: Storage, key: string): T | null => { try { return JSON.parse(store.getItem(key) ?? 'null') as T | null } catch { return null } }
 
-async function hashPassword(password: string, salt: string): Promise<string> {
+async function pbkdf2(password: string, salt: Uint8Array<ArrayBuffer>): Promise<string> {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(salt), iterations: 210_000 }, key, 256)
-  return hex(bits)
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 210_000 }, key, 256))
 }
+
+/** Stretches a password into the key the server stores a salted hash of, so the password itself never leaves the device. */
+const passwordKey = (password: string) => pbkdf2(password, new TextEncoder().encode('dearivy.site/password-key/v1'))
 
 /** Compares two hex strings in constant time. */
 const same = (a: string, b: string) => a.length === b.length && [...a].reduce((d, c, i) => d | (c.charCodeAt(0) ^ b.charCodeAt(i)), 0) === 0
 
-/** Whole years between a YYYY-MM-DD birthday and today. */
-export function ageFrom(birthday: string, now = new Date()): number {
-  const [y, m, d] = birthday.split('-').map(Number)
-  let age = now.getFullYear() - y
-  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age--
-  return age
+class ApiError extends Error {
+  status: number
+  code?: string
+  constructor(message: string, status: number, code?: string) { super(message); this.status = status; this.code = code }
 }
 
-export function ageGroup(birthday: string): string {
-  const a = ageFrom(birthday)
-  return a < 18 ? 'Under 18' : a <= 24 ? '18 to 24' : a <= 34 ? '25 to 34' : '35 and over'
+const sessionStore = (): Storage | null => localStorage.getItem(TOKEN) ? localStorage : sessionStorage.getItem(TOKEN) ? sessionStorage : null
+const token = () => sessionStore()?.getItem(TOKEN) ?? null
+
+let endedListeners: (() => void)[] = []
+/** Calls back when the server says this device's session is over (expired, or the password was changed elsewhere). */
+export function onSessionEnded(cb: () => void) {
+  endedListeners.push(cb)
+  return () => { endedListeners = endedListeners.filter((x) => x !== cb) }
 }
 
-export const USERNAME_RULE = '3 to 20 letters, numbers, dots or underscores'
-export function usernameProblem(name: string, exceptId?: string): string | null {
-  const u = name.trim().toLowerCase()
-  if (!/^[a-z0-9._]{3,20}$/.test(u)) return `Usernames are ${USERNAME_RULE}.`
-  if (/^[._]|[._]$/.test(u)) return 'Usernames can’t start or end with a dot or underscore.'
-  if (load().some((x) => x.username === u && x.id !== exceptId)) return 'That username is taken. Try another.'
-  return null
+async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+  const t = token()
+  let res: Response
+  try {
+    res = await fetch(API + path, {
+      method,
+      headers: { ...(data !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(t ? { Authorization: `Bearer ${t}` } : {}) },
+      body: data !== undefined ? JSON.stringify(data) : undefined,
+    })
+  } catch { throw new ApiError('Can’t reach DearIvy right now. Check your connection and try again.', 0) }
+  const out = (await res.json().catch(() => null)) as (T & { error?: string; code?: string }) | null
+  if (!res.ok) {
+    if (res.status === 401 && out?.code === 'signed_out' && t) { clearSession(); endedListeners.forEach((cb) => cb()) }
+    throw new ApiError(out?.error ?? 'Something went wrong on DearIvy’s side. Please try again.', res.status, out?.code)
+  }
+  return out as T
 }
 
-export const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim())
-
-export function birthdayProblem(birthday: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday)) return 'Please enter your birthday.'
-  const a = ageFrom(birthday)
-  if (a > 120 || new Date(birthday) > new Date()) return 'Please check your birthday.'
-  if (a < MIN_AGE) return `DearIvy is for learners aged ${MIN_AGE} and over.`
-  return null
+function linksFor(id: string): Links {
+  const all = read<Record<string, Links>>(localStorage, LINKS) ?? {}
+  return { spotify: all[id]?.spotify ?? null, google: all[id]?.google ?? null }
+}
+function saveLinks(id: string, l: Links | null) {
+  const all = read<Record<string, Links>>(localStorage, LINKS) ?? {}
+  if (l) all[id] = l; else delete all[id]
+  localStorage.setItem(LINKS, JSON.stringify(all))
 }
 
-export function passwordProblem(p: string): string | null {
-  if (p.length < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters.`
-  if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) return 'Mix letters and at least one number.'
-  return null
-}
+const withLinks = (p: Profile): User => ({ ...p, ...linksFor(p.id) })
 
-function startSession(id: string, remember: boolean) {
-  localStorage.removeItem(SESSION)
-  sessionStorage.removeItem(SESSION)
-  ;(remember ? localStorage : sessionStorage).setItem(SESSION, id)
+function startSession(t: string, me: Profile, remember: boolean) {
+  clearSession()
+  const store = remember ? localStorage : sessionStorage
+  store.setItem(TOKEN, t)
+  store.setItem(ME, JSON.stringify(me))
 }
+function clearSession() {
+  for (const s of [localStorage, sessionStorage]) { s.removeItem(TOKEN); s.removeItem(ME) }
+  localStorage.removeItem(LEGACY_SESSION)
+  sessionStorage.removeItem(LEGACY_SESSION)
+}
+function cacheMe(me: Profile) { sessionStore()?.setItem(ME, JSON.stringify(me)) }
 
-/** The signed-in student, or null. */
+/** The signed-in student as last seen by the server, or null. */
 export function currentUser(): User | null {
-  const id = localStorage.getItem(SESSION) ?? sessionStorage.getItem(SESSION)
-  const u = id ? load().find((x) => x.id === id) : undefined
-  return u ? strip(u) : null
+  const s = sessionStore()
+  const me = s ? read<Profile>(s, ME) : null
+  return me ? withLinks(me) : null
 }
+
+/** Asks the server for the latest profile (it may have changed on another device). Keeps the cached one when offline. */
+export async function refreshMe(): Promise<User | null> {
+  if (!token()) return null
+  try {
+    const { user } = await api<{ user: Profile }>('/me')
+    cacheMe(user)
+    return withLinks(user)
+  } catch (e) {
+    return (e as ApiError).status === 401 ? null : currentUser()
+  }
+}
+
+// ---- Accounts made in this browser before the server existed ----
+
+interface Legacy extends Profile { salt: string; hash: string; spotify?: SpotifyLink | null; google?: GoogleLink | null }
+const legacyAccounts = () => read<Legacy[]>(localStorage, LEGACY_ACCOUNTS) ?? []
+
+/** The account that was signed in on this device before accounts moved online, if it hasn't been moved yet. */
+export function accountToMove(): { email: string; username: string } | null {
+  const id = localStorage.getItem(LEGACY_SESSION) ?? sessionStorage.getItem(LEGACY_SESSION)
+  const u = legacyAccounts().find((x) => x.id === id)
+  return u ? { email: u.email, username: u.username ?? '' } : null
+}
+
+/** If the log-in matches an account saved only in this browser, moves it to the server with the same id. */
+async function moveLegacy(login: string, password: string, key: string, remember: boolean): Promise<User | null> {
+  const k = normEmail(login).replace(/^@/, '')
+  const all = legacyAccounts()
+  const u = all.find((x) => (k.includes('@') ? x.email === k : x.username === k))
+  if (!u || !same(await pbkdf2(password, unhex(u.salt)), u.hash)) return null
+  // Accounts from before usernames existed get one made from their email; it can be changed in Account.
+  const base = (u.email.split('@')[0].replace(/[^a-z0-9._]/g, '').replace(/^[._]+|[._]+$/g, '') || 'learner').slice(0, 14).padEnd(3, '0')
+  const tryNames = u.username ? [u.username] : [base, ...Array.from({ length: 4 }, () => `${base}${Math.floor(Math.random() * 900000 + 100000)}`)]
+  let res: { token: string; user: Profile } | null = null
+  for (const username of tryNames) {
+    try {
+      res = await api('/auth/signup', 'POST', {
+        name: u.name, username, email: u.email, birthday: u.birthday, photo: u.photo, guardianConsent: u.guardianConsent,
+        key, remember, legacy: { id: u.id, joined: u.joined },
+      })
+      break
+    } catch (e) {
+      if ((e as ApiError).code !== 'username_taken' || u.username) throw e
+    }
+  }
+  if (!res) throw new Error('Your account couldn’t be moved online. Please try again.')
+  saveLinks(u.id, { spotify: u.spotify ?? null, google: u.google ?? null })
+  localStorage.setItem(LEGACY_ACCOUNTS, JSON.stringify(all.filter((x) => x.id !== u.id)))
+  startSession(res.token, res.user, remember)
+  return withLinks(res.user)
+}
+
+// ---- Account actions ----
 
 export interface SignUp { name: string; username: string; email: string; password: string; birthday: string; photo: string | null; guardianConsent: boolean }
 
 export async function signUp(f: SignUp): Promise<User> {
-  const name = f.name.trim()
-  if (!name) throw new Error('Please enter your name.')
-  if (!emailOk(f.email)) throw new Error('Please enter a valid email address.')
-  const bad = usernameProblem(f.username) ?? birthdayProblem(f.birthday) ?? passwordProblem(f.password)
+  const bad = nameProblem(f.name) ?? (emailOk(f.email) ? null : 'Please enter a valid email address.')
+    ?? usernameProblem(f.username) ?? birthdayProblem(f.birthday) ?? passwordProblem(f.password)
   if (bad) throw new Error(bad)
-  if (ageFrom(f.birthday) < 18 && !f.guardianConsent) throw new Error('A parent or guardian needs to agree before we store study records for learners under 18.')
-  const all = load()
-  if (all.some((x) => x.email === norm(f.email))) throw new Error('There is already an account with that email. Log in instead.')
-  const salt = hex(crypto.getRandomValues(new Uint8Array(16)))
-  const u: Stored = {
-    id: crypto.randomUUID(), name, username: norm(f.username), email: norm(f.email), birthday: f.birthday, photo: f.photo,
-    joined: new Date().toISOString(), guardianConsent: f.guardianConsent, spotify: null, google: null,
-    salt, hash: await hashPassword(f.password, salt),
-  }
-  save([...all, u])
-  startSession(u.id, true)
-  return strip(u)
+  if (ageFrom(f.birthday) < 18 && !f.guardianConsent) throw new Error(CONSENT_NEEDED)
+  const { token: t, user } = await api<{ token: string; user: Profile }>('/auth/signup', 'POST', {
+    name: f.name.trim(), username: normUsername(f.username), email: normEmail(f.email), birthday: f.birthday, photo: f.photo,
+    guardianConsent: f.guardianConsent, key: await passwordKey(f.password), remember: true,
+  })
+  startSession(t, user, true)
+  return withLinks(user)
 }
 
 /** Logs in with either the email or the username. */
 export async function logIn(login: string, password: string, remember: boolean): Promise<User> {
-  const key = norm(login).replace(/^@/, '')
-  const u = load().find((x) => (key.includes('@') ? x.email === key : x.username === key))
-  // Hash even when the email is unknown, so both failures take the same time and read the same.
-  const h = await hashPassword(password, u?.salt ?? '00'.repeat(16))
-  if (!u || !same(h, u.hash)) throw new Error('That username or email and password don’t match an account on this device.')
-  startSession(u.id, remember)
-  return strip(u)
+  const key = await passwordKey(password)
+  try {
+    const { token: t, user } = await api<{ token: string; user: Profile }>('/auth/login', 'POST', { login: login.trim(), key, remember })
+    startSession(t, user, remember)
+    return withLinks(user)
+  } catch (e) {
+    if ((e as ApiError).code === 'no_match') { const moved = await moveLegacy(login, password, key, remember); if (moved) return moved }
+    throw e
+  }
 }
 
 export function logOut() {
-  localStorage.removeItem(SESSION)
-  sessionStorage.removeItem(SESSION)
+  const t = token()
+  if (t) void fetch(`${API}/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${t}` } }).catch(() => {})
+  clearSession()
 }
 
-export type ProfilePatch = Partial<Pick<User, 'name' | 'username' | 'birthday' | 'photo' | 'guardianConsent' | 'spotify' | 'google'>>
+export type ProfilePatch = Partial<Pick<User, 'name' | 'username' | 'birthday' | 'photo' | 'guardianConsent'>>
 
-export function updateUser(id: string, patch: ProfilePatch): User {
-  const all = load()
-  const i = all.findIndex((x) => x.id === id)
-  if (i < 0) throw new Error('This account no longer exists. Please log in again.')
-  if (patch.name !== undefined && !patch.name.trim()) throw new Error('Please enter your name.')
-  if (patch.username !== undefined) { const bad = usernameProblem(patch.username, id); if (bad) throw new Error(bad); patch = { ...patch, username: norm(patch.username) } }
+/** Saves profile changes on the server. */
+export async function saveProfile(patch: ProfilePatch): Promise<User> {
+  if (patch.name !== undefined) { const bad = nameProblem(patch.name); if (bad) throw new Error(bad) }
+  if (patch.username !== undefined) { const bad = usernameProblem(patch.username); if (bad) throw new Error(bad) }
   if (patch.birthday !== undefined) { const bad = birthdayProblem(patch.birthday); if (bad) throw new Error(bad) }
-  const next = { ...all[i], ...patch, ...(patch.name ? { name: patch.name.trim() } : {}) }
-  if (ageFrom(next.birthday) < 18 && !next.guardianConsent) throw new Error('Learners under 18 need a parent or guardian’s consent.')
-  all[i] = next
-  save(all)
-  return strip(next)
+  const { user } = await api<{ user: Profile }>('/me', 'PATCH', patch)
+  cacheMe(user)
+  return withLinks(user)
 }
 
-async function checkPassword(id: string, password: string): Promise<Stored[]> {
-  const all = load()
-  const u = all.find((x) => x.id === id)
-  if (!u || !same(await hashPassword(password, u.salt), u.hash)) throw new Error('That password isn’t right.')
-  return all
+export type LinkPatch = Partial<Links>
+
+/** Connects or disconnects Spotify or Google Classroom on this device. */
+export function updateUser(id: string, patch: LinkPatch): User {
+  const me = currentUser()
+  if (!me || me.id !== id) throw new Error('Please log in again, then connect it from Account.')
+  const next = { ...linksFor(id), ...patch }
+  saveLinks(id, next)
+  return { ...me, ...next }
 }
 
-export async function changePassword(id: string, current: string, next: string): Promise<void> {
-  const all = await checkPassword(id, current)
+export async function changePassword(_id: string, current: string, next: string): Promise<void> {
   const bad = passwordProblem(next)
   if (bad) throw new Error(bad)
-  const u = all.find((x) => x.id === id)!
-  u.salt = hex(crypto.getRandomValues(new Uint8Array(16)))
-  u.hash = await hashPassword(next, u.salt)
-  save(all)
+  await api('/me/password', 'POST', { key: await passwordKey(current), next: await passwordKey(next) })
 }
 
 export async function deleteAccount(id: string, password: string): Promise<void> {
-  const all = await checkPassword(id, password)
-  save(all.filter((x) => x.id !== id))
-  logOut()
+  await api('/me', 'DELETE', { key: await passwordKey(password) })
+  saveLinks(id, null)
+  clearSession()
 }
 
 /** Everything DearIvy holds about the student, as a JSON download. */
