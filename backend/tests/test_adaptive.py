@@ -35,3 +35,8 @@ def test_recall_source_falls_back_to_bkt_before_any_review():
 def test_unknown_source_is_rejected():
     with pytest.raises(ValueError):
         topic_state(0.5, CARDS, [], NOW, ENG, MasteryParams(source="other"))
+
+
+def test_default_source_is_the_recall_model():
+    from app.engines.config import MASTERY
+    assert MASTERY.source == "recall"

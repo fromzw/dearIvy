@@ -46,8 +46,10 @@ class MasteryParams:
     "bkt": Bayesian Knowledge Tracing (Section 4.8.4).
     "recall": the recall model's mean predicted recall of the topic's cards
     `horizon_days` from now, i.e. how much the student would still remember
-    after a week without review. Compared with BKT during testing."""
-    source: str = "bkt"
+    after a week without review. Chosen over BKT because it predicted recall
+    better on unseen students (ml/reports/final_results.md); BKT stays as the
+    comparison baseline and the fallback before a topic's first review."""
+    source: str = "recall"
     horizon_days: int = 7
 
 

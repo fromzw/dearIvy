@@ -11,7 +11,7 @@ They hold no database or web code, so FastAPI services can call them and they ca
 | `app/engines/queue.py` | 4.8.6 Review queue prioritisation |
 | `app/engines/recall_model.py` | DearIvy's GRU recall model at run time (numpy only), trained in `ml/` |
 | `app/engines/memory.py` | Next review date, recall now and topic mastery: GRU model when loaded, FSRS-6 otherwise |
-| `app/engines/adaptive.py` | Topic mastery and support level after a rating, from BKT or the recall model (`config.MASTERY`) |
+| `app/engines/adaptive.py` | Topic mastery and support level after a rating, from the recall model by default, BKT selectable (`config.MASTERY`) |
 | `app/models/gru_recall.json` | The trained recall model (see `ml/reports/final_results.md`) |
 | `app/engines/config.py` | All tunable parameters (NFR9) |
 
