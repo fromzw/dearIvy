@@ -7,6 +7,8 @@ import { decodePair, encodePair, type PairPayload } from './pairing'
 import { ResetNotice } from '../components/ResetNotice'
 import { listenLink, sendLink, sendPing, type LinkPhase, type LinkState } from './link'
 import { QrScanner } from './QrScanner'
+import { useKeepAwake } from './keepAwake'
+import { allowLockDetection, canTellLock, lockedSince, onLock, startIfAllowed } from './screenLock'
 import { applyFont } from '../fonts'
 import { loadPrefs } from '../prefs'
 
@@ -64,11 +66,30 @@ export default function PhoneApp() {
           {notice && <p className="pair-notice" role="status">{notice}</p>}
           <p className="pair-sub">On your laptop, open the menu and choose <b>Phone focus mode</b>, then point your camera at the code.</p>
           <QrScanner onCode={onCode} />
+          {homeScreenTip && <p className="pair-tip">For full screen on iPhone, tap <b>Share</b> then <b>Add to Home Screen</b>, open DearIvy from your Home Screen and scan the code here instead of with the Camera app.</p>}
         </main>
       )}
       {splash && <Splash onDone={endSplash} />}
     </div>
   )
+}
+
+/** iPhone Safari only lets videos go full screen; a page opened from the Home Screen runs without the browser bars. */
+const homeScreenTip = (() => {
+  const nav = navigator as Navigator & { standalone?: boolean }
+  const ios = /iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const standalone = nav.standalone === true || window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches
+  return ios && !standalone && !document.documentElement.requestFullscreen
+})()
+
+/** Enter full screen where the browser allows it (Android, iPad), then try for landscape. */
+function goFullscreen() {
+  const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void }
+  const d = document as Document & { webkitFullscreenElement?: Element | null }
+  if (document.fullscreenElement || d.webkitFullscreenElement) return
+  const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
+  const req = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.()
+  Promise.resolve(req).then(() => o.lock?.('landscape')).catch(() => {})
 }
 
 /** Channels this phone has opened. A pairing works once, so a reload or a second scan of the same code unpairs. */
@@ -107,7 +128,13 @@ function usePhoneGuard(active: boolean, h: { leave: () => void; away: (closing: 
     if (!active) return
     let leftAt: number | null = null
     let timer: number | undefined
-    const fire = () => { window.clearTimeout(timer); leftAt = null; cb.current.leave() }
+    // Locking the phone isn't leaving: where the browser can tell (see screenLock.ts), a lock is let through.
+    const fire = () => {
+      window.clearTimeout(timer)
+      const locked = leftAt !== null && lockedSince(leftAt)
+      leftAt = null
+      if (locked) cb.current.stay(); else cb.current.leave()
+    }
     const away = (closing = false) => {
       if (leftAt !== null) return
       leftAt = Date.now()
@@ -237,14 +264,43 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     return () => { pings.forEach(window.clearTimeout); stop() }
   }, [ch])
 
-  // Keep the screen awake and try for landscape (Android allows the lock in full screen; iPhone shows a rotate hint).
+  // Keep the screen on for as long as the timer is open, so the phone can't lock itself and count as leaving.
+  const { awake, mode: awakeMode, keepAwake } = useKeepAwake()
+  const [lockAware, setLockAware] = useState(false)
+  // One tap to start: it gives the browser the gesture it wants for the wake lock, sound and full screen.
+  const [tapped, setTapped] = useState(false)
+  // If the lock is lost later (after a lock screen, say) and can't be taken back without a tap, ask for one again.
+  const wasAwake = useRef(false)
   useEffect(() => {
-    let lock: { release: () => Promise<void> } | null = null
-    const wl = (navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock
-    wl?.request('screen').then((l) => { lock = l }).catch(() => {})
-    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
-    document.documentElement.requestFullscreen?.().then(() => o.lock?.('landscape')).catch(() => {})
-    return () => { void lock?.release().catch(() => {}); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) }
+    if (wasAwake.current && !awake) {
+      const t = window.setTimeout(() => setTapped(false), 800)
+      return () => window.clearTimeout(t)
+    }
+    wasAwake.current = awake
+  }, [awake])
+  const startTap = () => {
+    setTapped(true)
+    void keepAwake()
+    if (canTellLock && !lockAware) void allowLockDetection().then(setLockAware) // same tap: Android asks once about locking
+    unlockAudio()
+    goFullscreen()
+  }
+  const awakeGate = !awake && !tapped ? (
+    <button className="awake-gate" onClick={startTap}>
+      <IvyMark size={40} />
+      <b className="display">Tap to start</b>
+      <span>This keeps your screen on, so your phone can’t lock itself and count as leaving.</span>
+      {homeScreenTip && <span className="gate-tip">For full screen, add DearIvy to your Home Screen (Share, then Add to Home Screen) and pair from there.</span>}
+    </button>
+  ) : !awake ? (
+    <span className="pt-awake" role="status">{awakeMode === 'video'
+      ? 'This browser may still let the screen turn off. Set Auto-Lock to Never while you study.'
+      : 'This browser can’t keep the screen on. Set Auto-Lock to Never (or turn off Low Power Mode) while you study.'}</span>
+  ) : null
+  // Try for landscape (Android allows the lock in full screen; iPhone shows a rotate hint).
+  useEffect(() => {
+    goFullscreen()
+    return () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) }
   }, [])
 
   // Focus guard: leaving during a running focus interval throws away the unfinished part and stops the timer.
@@ -263,6 +319,10 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     close: () => saveLeft({ code, lost: spent() }),
     stay: () => saveLeft(null),
   })
+
+  // Screen lock: where the browser can tell a lock from a switch, a lock doesn't count. It needs permission once.
+  useEffect(() => { void startIfAllowed().then(setLockAware) }, [])
+  useEffect(() => onLock(() => sendLink(ch, 'locked')), [ch])
 
   // Tell the laptop whenever this page is hidden or shown, in focus and in breaks alike, so it can't count focus
   // while the timer isn't on screen. A beacon is used on the way out, since the page may be frozen right after.
@@ -319,6 +379,8 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     return (
       <main className="phone-timer phone-hold" onPointerDown={unlockAudio}>
         <button className="pt-pair" onClick={pairAgain}>Pair again</button>
+        {awakeGate}
+        {canTellLock && !lockAware && <button className="pt-lockok" onClick={() => void allowLockDetection().then(setLockAware)}>Allow locking the phone</button>}
         <span className="pt-phase">{free ? 'Ivy mode' : view.mode === 'lecture' ? 'Lecture mode' : 'Review mode'}</span>
         <IvyMark size={44} mood={free ? 'welcome' : 'playful'} />
         <span className="pt-hold display">{free ? 'Phone free' : 'You gotta lock in'}</span>
@@ -339,6 +401,8 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     <>
     <main className={`phone-timer ${remaining === 0 && !ch ? 'done' : ''} ${onBreak ? 'on-break' : ''} ${soon ? 'soon' : ''}`} onPointerDown={unlockAudio}>
       <button className="pt-pair" onClick={pairAgain}>Pair again</button>
+      {awakeGate}
+      {canTellLock && !lockAware && <button className="pt-lockok" onClick={() => void allowLockDetection().then(setLockAware)}>Allow locking the phone</button>}
       <span className="pt-phase">{phaseName}</span>
       <span className="pt-time display">{fmt(remaining)}</span>
       <span className="pt-bar" aria-hidden="true"><i style={{ transform: `scaleX(${progress})` }} /></span>

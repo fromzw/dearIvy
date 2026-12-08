@@ -235,7 +235,7 @@ export default function App() {
       if (e === 'hello') { setPhonePaired(true); setPhoneAway(false); sendState(phoneChannel, r.phoneState()) }
       else if (e === 'unpair') { setPhonePaired(false); setPhoneAway(false) }
       else if (e === 'away') setPhoneAway(true)
-      else if (e === 'back') setPhoneAway(false)
+      else if (e === 'back' || e === 'locked') setPhoneAway(false) // a locked phone isn't being used
       else if (e === 'reset') resetForPhone()
       else {
         // Restart or End on the phone: answer the reset notice here the same way.
@@ -252,14 +252,14 @@ export default function App() {
   const studyNoTimer = (mode === 'lecture' || mode === 'review') && !timer.running
   useEffect(() => {
     if (!phonePaired || !phoneAway || !studyNoTimer) { setPhoneGone(false); return }
-    const t = window.setTimeout(() => { setPhoneGone(true); setMood('playful') }, 2500)
+    const t = window.setTimeout(() => { setPhoneGone(true); setMood('playful') }, 4000)
     return () => window.clearTimeout(t)
   }, [phonePaired, phoneAway, studyNoTimer])
   // No phone, no focus: if the phone unpairs while focus runs, the timer stops.
   useEffect(() => { if (needPhone && focusRunning) timer.pause() }, [needPhone, focusRunning, timer])
   useEffect(() => {
     if (!phonePaired || !phoneAway || !focusRunning) return
-    const t = window.setTimeout(resetForPhone, 2500)
+    const t = window.setTimeout(resetForPhone, 4000) // long enough for a 'locked' to follow 'away'
     return () => window.clearTimeout(t)
   }, [phonePaired, phoneAway, focusRunning, resetForPhone])
   // Send the phone every start, pause, reset and change of phase.

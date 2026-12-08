@@ -7,6 +7,7 @@
  *   hello   the phone opened the timer (the laptop answers with its state)
  *   away    the page was hidden or closed (the laptop waits out the grace period, since a frozen phone can't say more)
  *   back    the page came back within the grace period
+ *   locked  the page was hidden because the screen was locked, which doesn't count as leaving
  *   reset   the phone reset the interval because the student left
  *   restart the student restarted the interval on the phone
  *   end     the student ended the session on the phone
@@ -16,8 +17,8 @@
  * Clock check: the phone sends P|<its time> and the laptop answers Q|<phone time>|<laptop time>, so the phone can
  * tell how far apart the two clocks are and show the laptop's end time exactly, whatever the relay's delay.
  */
-export type LinkEvent = 'hello' | 'away' | 'back' | 'reset' | 'restart' | 'end' | 'unpair' | 'gone'
-const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'reset', 'restart', 'end', 'unpair', 'gone']
+export type LinkEvent = 'hello' | 'away' | 'back' | 'locked' | 'reset' | 'restart' | 'end' | 'unpair' | 'gone'
+const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'locked', 'reset', 'restart', 'end', 'unpair', 'gone']
 
 export type LinkPhase = 'focus' | 'short' | 'long'
 /** The laptop's timer. endsAt is on the laptop's clock; leftMs is the time left when the message was sent. */
