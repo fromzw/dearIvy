@@ -9,8 +9,12 @@ type WakeLockApi = { request: (t: 'screen') => Promise<Sentinel> }
  * and sometimes on its own, so it is taken again each time the page comes back, and on any tap. Browsers without the
  * Wake Lock API get the older trick: a tiny silent video playing in a loop, which also stops the screen dimming.
  */
+export type AwakeMode = 'lock' | 'video' | 'off'
+
 export function useKeepAwake() {
-  const [awake, setAwake] = useState(false)
+  // 'lock' is the real Wake Lock. 'video' is the fallback, which not every phone honours. Opening the page from the
+  // camera gives it no tap, and some browsers only grant a wake lock after one, so the page asks for a tap.
+  const [mode, setMode] = useState<AwakeMode>('off')
   const lock = useRef<Sentinel | null>(null)
   const video = useRef<HTMLVideoElement | null>(null)
 
@@ -22,9 +26,9 @@ export function useKeepAwake() {
       try {
         const s = await wl.request('screen')
         lock.current = s
-        setAwake(true)
+        setMode('lock')
         s.addEventListener('release', () => {
-          setAwake(false)
+          setMode('off')
           if (!document.hidden) void acquire() // dropped while still on screen (battery saver and the like): take it again
         })
         return
@@ -42,7 +46,7 @@ export function useKeepAwake() {
       document.body.appendChild(v)
       video.current = v
     }
-    try { await video.current.play(); setAwake(true) } catch { setAwake(false) }
+    try { await video.current.play(); setMode((m) => (m === 'lock' ? m : 'video')) } catch { setMode((m) => (m === 'lock' ? m : 'off')) }
   }, [])
 
   useEffect(() => {
@@ -64,5 +68,5 @@ export function useKeepAwake() {
     }
   }, [acquire])
 
-  return { awake, keepAwake: acquire }
+  return { mode, awake: mode === 'lock', keepAwake: acquire }
 }

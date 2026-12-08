@@ -246,7 +246,38 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
   }, [ch])
 
   // Keep the screen on for as long as the timer is open, so the phone can't lock itself and count as leaving.
-  const { awake, keepAwake } = useKeepAwake()
+  const { awake, mode: awakeMode, keepAwake } = useKeepAwake()
+  const [lockAware, setLockAware] = useState(false)
+  // One tap to start: it gives the browser the gesture it wants for the wake lock, sound and full screen.
+  const [tapped, setTapped] = useState(false)
+  // If the lock is lost later (after a lock screen, say) and can't be taken back without a tap, ask for one again.
+  const wasAwake = useRef(false)
+  useEffect(() => {
+    if (wasAwake.current && !awake) {
+      const t = window.setTimeout(() => setTapped(false), 800)
+      return () => window.clearTimeout(t)
+    }
+    wasAwake.current = awake
+  }, [awake])
+  const startTap = () => {
+    setTapped(true)
+    void keepAwake()
+    if (canTellLock && !lockAware) void allowLockDetection().then(setLockAware) // same tap: Android asks once about locking
+    unlockAudio()
+    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().then(() => o.lock?.('landscape')).catch(() => {})
+  }
+  const awakeGate = !awake && !tapped ? (
+    <button className="awake-gate" onClick={startTap}>
+      <IvyMark size={40} />
+      <b className="display">Tap to start</b>
+      <span>This keeps your screen on, so your phone can’t lock itself and count as leaving.</span>
+    </button>
+  ) : !awake ? (
+    <span className="pt-awake" role="status">{awakeMode === 'video'
+      ? 'This browser may still let the screen turn off. Set Auto-Lock to Never while you study.'
+      : 'This browser can’t keep the screen on. Set Auto-Lock to Never (or turn off Low Power Mode) while you study.'}</span>
+  ) : null
   // Try for landscape (Android allows the lock in full screen; iPhone shows a rotate hint).
   useEffect(() => {
     const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
@@ -272,7 +303,6 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
   })
 
   // Screen lock: where the browser can tell a lock from a switch, a lock doesn't count. It needs permission once.
-  const [lockAware, setLockAware] = useState(false)
   useEffect(() => { void startIfAllowed().then(setLockAware) }, [])
   useEffect(() => onLock(() => sendLink(ch, 'locked')), [ch])
 
@@ -331,7 +361,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     return (
       <main className="phone-timer phone-hold" onPointerDown={unlockAudio}>
         <button className="pt-pair" onClick={pairAgain}>Pair again</button>
-        {!awake && <button className="pt-awake" onClick={() => void keepAwake()}>Screen may turn off · tap to keep it on</button>}
+        {awakeGate}
         {canTellLock && !lockAware && <button className="pt-lockok" onClick={() => void allowLockDetection().then(setLockAware)}>Allow locking the phone</button>}
         <span className="pt-phase">{free ? 'Ivy mode' : view.mode === 'lecture' ? 'Lecture mode' : 'Review mode'}</span>
         <IvyMark size={44} mood={free ? 'welcome' : 'playful'} />
@@ -353,7 +383,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     <>
     <main className={`phone-timer ${remaining === 0 && !ch ? 'done' : ''} ${onBreak ? 'on-break' : ''} ${soon ? 'soon' : ''}`} onPointerDown={unlockAudio}>
       <button className="pt-pair" onClick={pairAgain}>Pair again</button>
-      {!awake && <button className="pt-awake" onClick={() => void keepAwake()}>Screen may turn off · tap to keep it on</button>}
+      {awakeGate}
       {canTellLock && !lockAware && <button className="pt-lockok" onClick={() => void allowLockDetection().then(setLockAware)}>Allow locking the phone</button>}
       <span className="pt-phase">{phaseName}</span>
       <span className="pt-time display">{fmt(remaining)}</span>

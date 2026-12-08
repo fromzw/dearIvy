@@ -1367,3 +1367,11 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .pt-lockok { position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 3;
   font: inherit; font-size: 0.78rem; color: var(--ink-soft); background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
   border-radius: 999px; padding: 6px 14px; cursor: pointer; white-space: nowrap; }
+/* One tap to start on the phone: the browser needs it to keep the screen on. */
+.awake-gate { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: 24px; border: 0; font: inherit; color: var(--ink); text-align: center; cursor: pointer;
+  background: rgba(10, 14, 12, 0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.awake-gate b { font-size: min(9vw, 18vh); line-height: 1; color: var(--accent); }
+.awake-gate span { max-width: 460px; font-size: 0.95rem; line-height: 1.45; color: var(--ink-soft); }
+.awake-gate .ivy-mark { color: var(--accent); }
+span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
