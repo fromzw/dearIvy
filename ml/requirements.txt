@@ -6,3 +6,6 @@ scikit-learn>=1.4
 matplotlib>=3.8
 huggingface_hub>=0.23
 pytest>=8
+transformers>=4.40
+datasets>=2.19
+scipy>=1.11

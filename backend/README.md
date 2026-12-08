@@ -14,6 +14,7 @@ They hold no database or web code, so FastAPI services can call them and they ca
 | `app/engines/adaptive.py` | Topic mastery and support level after a rating, from the recall model by default, BKT selectable (`config.MASTERY`) |
 | `app/models/gru_recall.json` | The trained recall model (see `ml/reports/final_results.md`) |
 | `app/engines/grading.py` | System rating of typed answers: grader score and answer time to Again / Hard / Good / Easy, with student override |
+| `app/engines/answer_grader.py` | Scores a typed answer 0-1: the trained grader in `app/models/grader` (needs `transformers`), word overlap otherwise |
 | `app/engines/config.py` | All tunable parameters (NFR9) |
 
 ```bash

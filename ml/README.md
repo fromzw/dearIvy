@@ -64,3 +64,32 @@ student against GRU (ours)), `metrics.json`, `per_user_log_loss.json`,
 `calibration.png`, `gru_recall.pt` and `gru_recall.json` (the exported model),
 `fsrs6_fitted_weights.json` and `train.log`. Combine runs on different splits
 with `python -m recall.aggregate results_seed1 results_seed2 ... --out summary.md`.
+
+# Answer grader
+
+Students type their answer instead of rating themselves; the grader marks it
+and `backend/app/engines/grading.py` turns the mark and the answer time into
+Again / Hard / Good / Easy.
+
+**Model** (`grader/`). A cross-encoder (default base:
+`cross-encoder/stsb-distilroberta-base`) reads "question + model answer" and
+the student's answer together and outputs incorrect / partial / correct. The
+score is `P(correct) + 0.5 P(partial)`.
+
+**Data.** SemEval-2013 Task 7 (SciEntsBank and Beetle, CC BY 4.0, Hugging
+Face `nkazi/SciEntsBank`, `nkazi/Beetle`): about 8,900 graded student
+answers. Validation holds out 10% of training questions whole.
+
+**Baselines.** Word overlap (token F1 with the model answer) and
+sentence-embedding similarity (all-MiniLM-L6-v2), each with two thresholds
+tuned on the training set.
+
+**Metrics.** 3-way and 2-way macro-F1 and accuracy on every test split. The
+unseen-questions and unseen-domains splits matter most for DearIvy, where
+every card is a new question.
+
+```bash
+python -m grader.train --out grader_results   # downloads the data and base models
+```
+
+Copy `grader_results/grader_model/*` into `backend/app/models/grader/` to use it.
