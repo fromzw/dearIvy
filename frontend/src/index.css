@@ -791,7 +791,8 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 @keyframes scan { to { top: 88%; } }
 .scan-msg { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 28px; font-size: 0.92rem; line-height: 1.5; color: var(--ink-soft); }
 
-.phone-timer { position: relative; z-index: 2; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; user-select: none; -webkit-user-select: none; }
+.phone-timer { position: relative; z-index: 2; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; user-select: none; -webkit-user-select: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
 .pt-phase { text-transform: uppercase; letter-spacing: 0.3em; font-size: clamp(0.7rem, 2.4vh, 1rem); color: var(--ink-soft); }
 .pt-time { font-size: min(34vw, 62vh); line-height: 0.9; font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 45%, var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -1375,3 +1376,5 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .awake-gate span { max-width: 460px; font-size: 0.95rem; line-height: 1.45; color: var(--ink-soft); }
 .awake-gate .ivy-mark { color: var(--accent); }
 span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
+.pair-tip { margin: 14px 0 0; font-size: 0.85rem; line-height: 1.45; color: var(--ink-soft); }
+.awake-gate .gate-tip { margin-top: 6px; font-size: 0.85rem; opacity: 0.85; }

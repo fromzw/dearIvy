@@ -66,11 +66,30 @@ export default function PhoneApp() {
           {notice && <p className="pair-notice" role="status">{notice}</p>}
           <p className="pair-sub">On your laptop, open the menu and choose <b>Phone focus mode</b>, then point your camera at the code.</p>
           <QrScanner onCode={onCode} />
+          {homeScreenTip && <p className="pair-tip">For full screen on iPhone, tap <b>Share</b> then <b>Add to Home Screen</b>, open DearIvy from your Home Screen and scan the code here instead of with the Camera app.</p>}
         </main>
       )}
       {splash && <Splash onDone={endSplash} />}
     </div>
   )
+}
+
+/** iPhone Safari only lets videos go full screen; a page opened from the Home Screen runs without the browser bars. */
+const homeScreenTip = (() => {
+  const nav = navigator as Navigator & { standalone?: boolean }
+  const ios = /iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const standalone = nav.standalone === true || window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches
+  return ios && !standalone && !document.documentElement.requestFullscreen
+})()
+
+/** Enter full screen where the browser allows it (Android, iPad), then try for landscape. */
+function goFullscreen() {
+  const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void }
+  const d = document as Document & { webkitFullscreenElement?: Element | null }
+  if (document.fullscreenElement || d.webkitFullscreenElement) return
+  const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
+  const req = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.()
+  Promise.resolve(req).then(() => o.lock?.('landscape')).catch(() => {})
 }
 
 /** Channels this phone has opened. A pairing works once, so a reload or a second scan of the same code unpairs. */
@@ -264,14 +283,14 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     void keepAwake()
     if (canTellLock && !lockAware) void allowLockDetection().then(setLockAware) // same tap: Android asks once about locking
     unlockAudio()
-    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
-    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().then(() => o.lock?.('landscape')).catch(() => {})
+    goFullscreen()
   }
   const awakeGate = !awake && !tapped ? (
     <button className="awake-gate" onClick={startTap}>
       <IvyMark size={40} />
       <b className="display">Tap to start</b>
       <span>This keeps your screen on, so your phone can’t lock itself and count as leaving.</span>
+      {homeScreenTip && <span className="gate-tip">For full screen, add DearIvy to your Home Screen (Share, then Add to Home Screen) and pair from there.</span>}
     </button>
   ) : !awake ? (
     <span className="pt-awake" role="status">{awakeMode === 'video'
@@ -280,8 +299,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
   ) : null
   // Try for landscape (Android allows the lock in full screen; iPhone shows a rotate hint).
   useEffect(() => {
-    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
-    document.documentElement.requestFullscreen?.().then(() => o.lock?.('landscape')).catch(() => {})
+    goFullscreen()
     return () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) }
   }, [])
 
