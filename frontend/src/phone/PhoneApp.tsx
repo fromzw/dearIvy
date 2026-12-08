@@ -19,30 +19,49 @@ const startPair = query.get('pair')
 
 /** Phone companion: splash, scan the laptop's QR code, then a landscape timer and nothing else. */
 export default function PhoneApp() {
-  const [splash, setSplash] = useState(!noSplash && !startPair) // a scanned link goes straight to the timer
+  // A code works once: reloading the phone page, or opening a code this phone already used, unpairs.
+  const [notice, setNotice] = useState<string | null>(null)
+  const [pair, setPair] = useState<PairPayload | null>(() => {
+    const p = startPair ? decodePair(startPair) : null
+    if (p?.channel && usedChannel(p.channel)) {
+      sendLink(p.channel, 'unpair')
+      history.replaceState(null, '', location.pathname + '?phone&nosplash')
+      return null
+    }
+    return p
+  })
+  const [splash, setSplash] = useState(!noSplash && !pair) // a scanned link goes straight to the timer
   const endSplash = useCallback(() => setSplash(false), [])
-  const [pair, setPair] = useState<PairPayload | null>(() => (startPair ? decodePair(startPair) : null))
+  useEffect(() => {
+    if (startPair && !pair) setNotice('This page was refreshed, so your phone was unpaired. Scan the new code on your laptop.')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const onCode = useCallback((text: string) => {
     const p = decodePair(text)
     if (!p) return
+    if (p.channel && usedChannel(p.channel)) { setNotice('That code was already used. Refresh the code on your laptop and scan again.'); return }
     navigator.vibrate?.(40)
+    setNotice(null)
     setPair(p)
   }, [])
 
   // Pair again: back to the scanner, with the link in the address bar dropped so a reload doesn't reopen the old pair.
-  const pairAgain = useCallback(() => {
+  const pairAgain = useCallback((why?: string) => {
     setPair(null)
+    setNotice(why ?? null)
     history.replaceState(null, '', location.pathname + '?phone&nosplash')
   }, [])
+  const laptopGone = useCallback(() => pairAgain('Your laptop page was refreshed or closed, so your phone was unpaired. Scan the new code to carry on.'), [pairAgain])
 
   return (
     <div className="phone-app">
       <div className="app bg-chrome phone-bg"><ChromeBackdrop variant="chrome" /></div>
-      {pair ? <PhoneTimer key={encodePair(pair)} pair={pair} onExit={() => setPair(null)} onPairAgain={pairAgain} /> : (
+      {pair ? <PhoneTimer key={encodePair(pair)} pair={pair} onExit={() => pairAgain()} onPairAgain={() => pairAgain()} onLaptopGone={laptopGone} /> : (
         <main className="pair-screen">
           <span className="brand display"><IvyMark size={22} /> DearIvy</span>
           <h1 className="display">Scan to focus</h1>
+          {notice && <p className="pair-notice" role="status">{notice}</p>}
           <p className="pair-sub">On your laptop, open the menu and choose <b>Phone focus mode</b>, then point your camera at the code.</p>
           <QrScanner onCode={onCode} />
         </main>
@@ -50,6 +69,16 @@ export default function PhoneApp() {
       {splash && <Splash onDone={endSplash} />}
     </div>
   )
+}
+
+/** Channels this phone has opened. A pairing works once, so a reload or a second scan of the same code unpairs. */
+const USED_KEY = 'dearivy.phoneUsed'
+function usedList(): string[] {
+  try { return JSON.parse(localStorage.getItem(USED_KEY) ?? '[]') as string[] } catch { return [] }
+}
+function usedChannel(ch: string) { return usedList().includes(ch) }
+function markUsed(ch: string) {
+  try { localStorage.setItem(USED_KEY, JSON.stringify([ch, ...usedList().filter((c) => c !== ch)].slice(0, 30))) } catch { /* private mode */ }
 }
 
 /** A focus interval the phone walked away from, kept so that closing the tab and opening the link again cannot pick it back up. */
@@ -149,7 +178,7 @@ const WARN_S = 30
  * and breaks. Leaving the page during focus resets the interval on both. During a break the phone is free to use,
  * and it chimes and buzzes 30 seconds before focus starts again.
  */
-function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: () => void; onPairAgain: () => void }) {
+function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPayload; onExit: () => void; onPairAgain: () => void; onLaptopGone: () => void }) {
   const code = encodePair(pair)
   const ch = pair.channel
   // A code this phone already walked away from opens on the reset notice instead of carrying on.
@@ -171,6 +200,8 @@ function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: 
     return () => window.clearInterval(id)
   }, [])
 
+  const goneRef = useRef(onLaptopGone)
+  goneRef.current = onLaptopGone
   // Follow the laptop. The relay takes a second or two, so the phone uses the laptop's end time rather than the
   // time left on arrival. Phone clocks are normally set by the network and agree to well under a second; a few
   // clock checks (like NTP) catch one that is off, and its offset is used only when it is bigger than the checks'
@@ -188,8 +219,10 @@ function PhoneTimer({ pair, onExit, onPairAgain }: { pair: PairPayload; onExit: 
       else if (s.reset != null) setLost(s.reset) // the laptop reset focus because this phone was away
       else { setLost(null); saveLeft(null) } // the notice was answered on the laptop
     }
+    markUsed(ch)
     const stop = listenLink(ch, {
       state: apply,
+      event: (e) => { if (e === 'gone') { saveLeft(null); goneRef.current() } },
       pong: (sent, laptop) => {
         const now = Date.now(), rtt = now - sent
         if (rtt < 0 || rtt >= best) return
