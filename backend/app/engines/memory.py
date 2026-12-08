@@ -75,9 +75,12 @@ class MemoryEngine:
             return self.model.recall(to_model_reviews(history), gap)
         return fsrs_retrievability(self.scheduler, self._fsrs_card(history), now)
 
-    def topic_mastery(self, cards: Sequence[Sequence[RatedReview]], now: datetime) -> float | None:
-        """Mean recall now over a topic's reviewed cards; None when none has been reviewed."""
-        values = [self.recall_now(h, now) for h in cards if h]
+    def topic_mastery(self, cards: Sequence[Sequence[RatedReview]], now: datetime,
+                      horizon_days: int = 0) -> float | None:
+        """Mean predicted recall over a topic's reviewed cards, `horizon_days` after `now`;
+        None when no card has been reviewed."""
+        at = now + timedelta(days=horizon_days)
+        values = [self.recall_now(h, at) for h in cards if h]
         return sum(values) / len(values) if values else None
 
 

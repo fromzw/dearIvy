@@ -40,7 +40,19 @@ class QueueParams:
     daily_target: int = 50
 
 
+@dataclass(frozen=True)
+class MasteryParams:
+    """Where topic mastery for the support levels comes from.
+    "bkt": Bayesian Knowledge Tracing (Section 4.8.4).
+    "recall": the recall model's mean predicted recall of the topic's cards
+    `horizon_days` from now, i.e. how much the student would still remember
+    after a week without review. Compared with BKT during testing."""
+    source: str = "bkt"
+    horizon_days: int = 7
+
+
 BKT = BKTParams()
+MASTERY = MasteryParams()
 SUPPORT = SupportParams()
 FSRS = FSRSParams()
 QUEUE = QueueParams()
