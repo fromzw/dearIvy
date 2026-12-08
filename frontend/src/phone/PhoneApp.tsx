@@ -8,6 +8,7 @@ import { ResetNotice } from '../components/ResetNotice'
 import { listenLink, sendLink, sendPing, type LinkPhase, type LinkState } from './link'
 import { QrScanner } from './QrScanner'
 import { useKeepAwake } from './keepAwake'
+import { allowLockDetection, canTellLock, lockedSince, onLock, startIfAllowed } from './screenLock'
 import { applyFont } from '../fonts'
 import { loadPrefs } from '../prefs'
 
@@ -108,7 +109,13 @@ function usePhoneGuard(active: boolean, h: { leave: () => void; away: (closing: 
     if (!active) return
     let leftAt: number | null = null
     let timer: number | undefined
-    const fire = () => { window.clearTimeout(timer); leftAt = null; cb.current.leave() }
+    // Locking the phone isn't leaving: where the browser can tell (see screenLock.ts), a lock is let through.
+    const fire = () => {
+      window.clearTimeout(timer)
+      const locked = leftAt !== null && lockedSince(leftAt)
+      leftAt = null
+      if (locked) cb.current.stay(); else cb.current.leave()
+    }
     const away = (closing = false) => {
       if (leftAt !== null) return
       leftAt = Date.now()
@@ -264,6 +271,11 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     stay: () => saveLeft(null),
   })
 
+  // Screen lock: where the browser can tell a lock from a switch, a lock doesn't count. It needs permission once.
+  const [lockAware, setLockAware] = useState(false)
+  useEffect(() => { void startIfAllowed().then(setLockAware) }, [])
+  useEffect(() => onLock(() => sendLink(ch, 'locked')), [ch])
+
   // Tell the laptop whenever this page is hidden or shown, in focus and in breaks alike, so it can't count focus
   // while the timer isn't on screen. A beacon is used on the way out, since the page may be frozen right after.
   useEffect(() => {
@@ -319,8 +331,8 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     return (
       <main className="phone-timer phone-hold" onPointerDown={unlockAudio}>
         <button className="pt-pair" onClick={pairAgain}>Pair again</button>
-      {!awake && <button className="pt-awake" onClick={() => void keepAwake()}>Screen may turn off · tap to keep it on</button>}
         {!awake && <button className="pt-awake" onClick={() => void keepAwake()}>Screen may turn off · tap to keep it on</button>}
+        {canTellLock && !lockAware && <button className="pt-lockok" onClick={() => void allowLockDetection().then(setLockAware)}>Allow locking the phone</button>}
         <span className="pt-phase">{free ? 'Ivy mode' : view.mode === 'lecture' ? 'Lecture mode' : 'Review mode'}</span>
         <IvyMark size={44} mood={free ? 'welcome' : 'playful'} />
         <span className="pt-hold display">{free ? 'Phone free' : 'You gotta lock in'}</span>
@@ -342,6 +354,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     <main className={`phone-timer ${remaining === 0 && !ch ? 'done' : ''} ${onBreak ? 'on-break' : ''} ${soon ? 'soon' : ''}`} onPointerDown={unlockAudio}>
       <button className="pt-pair" onClick={pairAgain}>Pair again</button>
       {!awake && <button className="pt-awake" onClick={() => void keepAwake()}>Screen may turn off · tap to keep it on</button>}
+      {canTellLock && !lockAware && <button className="pt-lockok" onClick={() => void allowLockDetection().then(setLockAware)}>Allow locking the phone</button>}
       <span className="pt-phase">{phaseName}</span>
       <span className="pt-time display">{fmt(remaining)}</span>
       <span className="pt-bar" aria-hidden="true"><i style={{ transform: `scaleX(${progress})` }} /></span>

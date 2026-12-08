@@ -1364,3 +1364,6 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .pt-awake { position: absolute; top: max(14px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); z-index: 3;
   font: inherit; font-size: 0.78rem; color: var(--ink); background: color-mix(in srgb, var(--accent) 22%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.pt-lockok { position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 3;
+  font: inherit; font-size: 0.78rem; color: var(--ink-soft); background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 999px; padding: 6px 14px; cursor: pointer; white-space: nowrap; }
