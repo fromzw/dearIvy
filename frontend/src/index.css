@@ -1359,3 +1359,4 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .sheet-foot .foot-nav { display: flex; align-items: center; gap: 12px; }
 .sheet-foot .btn-ghost:disabled, .sheet-foot .btn-accent:disabled { opacity: 0.45; cursor: default; }
 @media (max-width: 640px) { .sheet-foot { flex-wrap: wrap; gap: 8px; } }
+.pair-notice { margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; font-size: 0.9rem; line-height: 1.45; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }

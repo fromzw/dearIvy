@@ -34,7 +34,7 @@ import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
-import { listenLink, newChannel, sendPong, sendState, type LinkState } from './phone/link'
+import { listenLink, newChannel, sendGone, sendPong, sendState, type LinkState } from './phone/link'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
 import { animatedBgs, defaultPrefs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
@@ -51,7 +51,6 @@ const noSplash = params.has('nosplash') || spotifyReturn
 // Demo shortcuts skip the welcome screen so screenshots open straight on the screen asked for.
 const demoLink = ['page', 'mode', 'nosplash', 'fast'].some((k) => params.has(k))
 const GUEST = 'dearivy.guest'
-const PHONE_LINK = 'dearivy.phoneLink'
 
 const moodHints: Partial<Record<IvyMood, string>> = {
   playful: 'back again? Let’s give it another go.',
@@ -198,18 +197,19 @@ export default function App() {
   // ('away') or shown again ('back'). Focus can't run while the phone is away: after a 2.5 s grace period the
   // interval resets, whether focus was already running, was restarted here, or began after a break.
   // Pairing is required for Focus, Lecture and Review; Ivy mode works without a phone.
-  // The link is kept for this browser tab, so reloading the laptop page doesn't drop the phone.
-  const savedLink = useMemo(() => {
-    try { return JSON.parse(sessionStorage.getItem(PHONE_LINK) ?? 'null') as { channel: string; paired: boolean } | null } catch { return null }
-  }, [])
-  const [phoneChannel, setPhoneChannel] = useState<string | null>(savedLink?.channel ?? null)
-  const [phonePaired, setPhonePaired] = useState(savedLink?.paired ?? false)
+  // Every page load starts unpaired. Refreshing or closing the laptop page tells the phone, which unpairs too,
+  // so the student has to scan a new code.
+  const [phoneChannel, setPhoneChannel] = useState<string | null>(null)
+  const [phonePaired, setPhonePaired] = useState(false)
   const [phoneAway, setPhoneAway] = useState(false)
   const needPhone = mode !== 'ivy' && !phonePaired
   useEffect(() => { if ((page === 'phone' || needPhone) && !phoneChannel) setPhoneChannel(newChannel()) }, [page, needPhone, phoneChannel])
   useEffect(() => {
-    try { if (phoneChannel) sessionStorage.setItem(PHONE_LINK, JSON.stringify({ channel: phoneChannel, paired: phonePaired })) } catch { /* private mode */ }
-  }, [phoneChannel, phonePaired])
+    if (!phoneChannel) return
+    const bye = () => sendGone(phoneChannel)
+    window.addEventListener('pagehide', bye)
+    return () => window.removeEventListener('pagehide', bye)
+  }, [phoneChannel])
   const phoneLabel = timer.phase === 'focus' ? `Focus ${(timer.completed % settings.longEvery) + 1} of ${settings.longEvery}` : timer.phase === 'long' ? 'Long break' : 'Break'
   const phoneState = (): LinkState => ({
     phase: timer.phase, running: timer.running, total: timer.total, label: phoneLabel,
@@ -225,7 +225,8 @@ export default function App() {
     if (t.running && t.phase === 'focus') { setLostOnPhone(true); leave() }
   }, [])
   const unpairPhone = useCallback(() => {
-    setPhonePaired(false); setPhoneAway(false); setPhoneChannel(newChannel())
+    setPhoneChannel((old) => { if (old) sendGone(old); return newChannel() })
+    setPhonePaired(false); setPhoneAway(false)
   }, [])
   useEffect(() => {
     if (!phoneChannel) return

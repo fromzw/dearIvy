@@ -11,12 +11,13 @@
  *   restart the student restarted the interval on the phone
  *   end     the student ended the session on the phone
  *   unpair  the phone left to pair again
- * Laptop to phone: S|{timer state}, whenever the timer starts, pauses, resets or changes phase.
+ * Laptop to phone: S|{timer state}, whenever the timer starts, pauses, resets or changes phase, and
+ *   gone    the laptop page was refreshed or closed, so the phone unpairs and needs a new code
  * Clock check: the phone sends P|<its time> and the laptop answers Q|<phone time>|<laptop time>, so the phone can
  * tell how far apart the two clocks are and show the laptop's end time exactly, whatever the relay's delay.
  */
-export type LinkEvent = 'hello' | 'away' | 'back' | 'reset' | 'restart' | 'end' | 'unpair'
-const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'reset', 'restart', 'end', 'unpair']
+export type LinkEvent = 'hello' | 'away' | 'back' | 'reset' | 'restart' | 'end' | 'unpair' | 'gone'
+const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'reset', 'restart', 'end', 'unpair', 'gone']
 
 export type LinkPhase = 'focus' | 'short' | 'long'
 /** The laptop's timer. endsAt is on the laptop's clock; leftMs is the time left when the message was sent. */
@@ -43,6 +44,11 @@ function post(channel: string, body: string, leaving: boolean) {
 /** Phone side. Uses a beacon when the page is going away, since a normal request may be cut off. */
 export function sendLink(channel: string | null, event: LinkEvent, leaving = false) {
   if (channel) post(channel, event, leaving)
+}
+
+/** Laptop side: the page is going away or the phone was unpaired here, so the phone must unpair. */
+export function sendGone(channel: string) {
+  post(channel, 'gone', true)
 }
 
 /** Laptop side. */
