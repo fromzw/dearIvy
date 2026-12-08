@@ -791,7 +791,8 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 @keyframes scan { to { top: 88%; } }
 .scan-msg { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 28px; font-size: 0.92rem; line-height: 1.5; color: var(--ink-soft); }
 
-.phone-timer { position: relative; z-index: 2; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; user-select: none; -webkit-user-select: none; }
+.phone-timer { position: relative; z-index: 2; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; user-select: none; -webkit-user-select: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
 .pt-phase { text-transform: uppercase; letter-spacing: 0.3em; font-size: clamp(0.7rem, 2.4vh, 1rem); color: var(--ink-soft); }
 .pt-time { font-size: min(34vw, 62vh); line-height: 0.9; font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 45%, var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -1360,3 +1361,20 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .sheet-foot .btn-ghost:disabled, .sheet-foot .btn-accent:disabled { opacity: 0.45; cursor: default; }
 @media (max-width: 640px) { .sheet-foot { flex-wrap: wrap; gap: 8px; } }
 .pair-notice { margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; font-size: 0.9rem; line-height: 1.45; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
+/* Shown only if the phone couldn't be kept awake: a tap gives the browser the gesture it wants. */
+.pt-awake { position: absolute; top: max(14px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); z-index: 3;
+  font: inherit; font-size: 0.78rem; color: var(--ink); background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.pt-lockok { position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 3;
+  font: inherit; font-size: 0.78rem; color: var(--ink-soft); background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 999px; padding: 6px 14px; cursor: pointer; white-space: nowrap; }
+/* One tap to start on the phone: the browser needs it to keep the screen on. */
+.awake-gate { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: 24px; border: 0; font: inherit; color: var(--ink); text-align: center; cursor: pointer;
+  background: rgba(10, 14, 12, 0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.awake-gate b { font-size: min(9vw, 18vh); line-height: 1; color: var(--accent); }
+.awake-gate span { max-width: 460px; font-size: 0.95rem; line-height: 1.45; color: var(--ink-soft); }
+.awake-gate .ivy-mark { color: var(--accent); }
+span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
+.pair-tip { margin: 14px 0 0; font-size: 0.85rem; line-height: 1.45; color: var(--ink-soft); }
+.awake-gate .gate-tip { margin-top: 6px; font-size: 0.85rem; opacity: 0.85; }
