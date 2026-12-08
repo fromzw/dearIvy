@@ -7,6 +7,7 @@ import { decodePair, encodePair, type PairPayload } from './pairing'
 import { ResetNotice } from '../components/ResetNotice'
 import { listenLink, sendLink, sendPing, type LinkPhase, type LinkState } from './link'
 import { QrScanner } from './QrScanner'
+import { useKeepAwake } from './keepAwake'
 import { applyFont } from '../fonts'
 import { loadPrefs } from '../prefs'
 
@@ -237,14 +238,13 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     return () => { pings.forEach(window.clearTimeout); stop() }
   }, [ch])
 
-  // Keep the screen awake and try for landscape (Android allows the lock in full screen; iPhone shows a rotate hint).
+  // Keep the screen on for as long as the timer is open, so the phone can't lock itself and count as leaving.
+  const { awake, keepAwake } = useKeepAwake()
+  // Try for landscape (Android allows the lock in full screen; iPhone shows a rotate hint).
   useEffect(() => {
-    let lock: { release: () => Promise<void> } | null = null
-    const wl = (navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock
-    wl?.request('screen').then((l) => { lock = l }).catch(() => {})
     const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
     document.documentElement.requestFullscreen?.().then(() => o.lock?.('landscape')).catch(() => {})
-    return () => { void lock?.release().catch(() => {}); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) }
+    return () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) }
   }, [])
 
   // Focus guard: leaving during a running focus interval throws away the unfinished part and stops the timer.
@@ -319,6 +319,8 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     return (
       <main className="phone-timer phone-hold" onPointerDown={unlockAudio}>
         <button className="pt-pair" onClick={pairAgain}>Pair again</button>
+      {!awake && <button className="pt-awake" onClick={() => void keepAwake()}>Screen may turn off · tap to keep it on</button>}
+        {!awake && <button className="pt-awake" onClick={() => void keepAwake()}>Screen may turn off · tap to keep it on</button>}
         <span className="pt-phase">{free ? 'Ivy mode' : view.mode === 'lecture' ? 'Lecture mode' : 'Review mode'}</span>
         <IvyMark size={44} mood={free ? 'welcome' : 'playful'} />
         <span className="pt-hold display">{free ? 'Phone free' : 'You gotta lock in'}</span>
@@ -339,6 +341,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
     <>
     <main className={`phone-timer ${remaining === 0 && !ch ? 'done' : ''} ${onBreak ? 'on-break' : ''} ${soon ? 'soon' : ''}`} onPointerDown={unlockAudio}>
       <button className="pt-pair" onClick={pairAgain}>Pair again</button>
+      {!awake && <button className="pt-awake" onClick={() => void keepAwake()}>Screen may turn off · tap to keep it on</button>}
       <span className="pt-phase">{phaseName}</span>
       <span className="pt-time display">{fmt(remaining)}</span>
       <span className="pt-bar" aria-hidden="true"><i style={{ transform: `scaleX(${progress})` }} /></span>

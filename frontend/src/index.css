@@ -1360,3 +1360,7 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .sheet-foot .btn-ghost:disabled, .sheet-foot .btn-accent:disabled { opacity: 0.45; cursor: default; }
 @media (max-width: 640px) { .sheet-foot { flex-wrap: wrap; gap: 8px; } }
 .pair-notice { margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; font-size: 0.9rem; line-height: 1.45; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
+/* Shown only if the phone couldn't be kept awake: a tap gives the browser the gesture it wants. */
+.pt-awake { position: absolute; top: max(14px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); z-index: 3;
+  font: inherit; font-size: 0.78rem; color: var(--ink); background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
