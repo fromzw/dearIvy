@@ -1,15 +1,28 @@
 import type { Rating } from '../data/mock'
 
 /**
- * Typed-answer marking until the grading endpoint exists. Mirrors the
- * backend's fallback grader and rating rules (backend/app/engines/answer_grader.py,
- * grading.py): word-overlap score in [0, 1], then score + time -> rating.
- * With the API connected, the trained grader's score replaces `overlapScore`.
+ * Marking a typed answer. For a logged-in student the server's grader marks it on meaning
+ * (functions/lib/grade.ts, POST /api/me/grade); offline, as a guest, or if the grader doesn't answer,
+ * the word-overlap score below marks it here. Mirrors the backend's fallback grader and rating
+ * rules (backend/app/engines/answer_grader.py, grading.py): a score in [0, 1], then score + time -> rating.
+ * The student never rates themselves.
  */
 const STOP = new Set(('a an the of to in on at for and or is are was were be been it its this that these those ' +
   'with as by from into than then so if not no do does did').split(' '))
 
-const tokens = (t: string) => (t.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((w) => !STOP.has(w))
+/** A light stem, so "recalls", "recalled" and "recalling" count as the same word as "recall". */
+export function stem(w: string): string {
+  if (w.length <= 4) return w
+  for (const end of ['ations', 'ation', 'ings', 'ing', 'ies', 'ied', 'ers', 'er', 'ed', 'es', 'ly', 's']) {
+    if (w.endsWith(end) && w.length - end.length >= 3) {
+      const base = w.slice(0, -end.length)
+      return end === 'ies' || end === 'ied' ? `${base}y` : base
+    }
+  }
+  return w
+}
+
+const tokens = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOP.has(w)).map(stem)
 
 export function overlapScore(modelAnswer: string, answer: string): number {
   const ref = tokens(modelAnswer)
@@ -39,4 +52,12 @@ export function toRating(score: number, seconds: number, modelAnswer: string): R
 }
 
 export type Verdict = 'correct' | 'partial' | 'incorrect'
+
+/** Keeps a grader's score inside the band of its verdict, so the score and the verdict always agree. */
+export function bandScore(verdict: Verdict, score: number): number {
+  const s = Number.isFinite(score) ? Math.min(1, Math.max(0, score)) : 0.5
+  if (verdict === 'correct') return Math.max(GRADING.correctAt, s)
+  if (verdict === 'partial') return Math.min(GRADING.correctAt - 0.01, Math.max(GRADING.partialAt, s))
+  return Math.min(GRADING.partialAt - 0.01, s)
+}
 export const verdictOf = (r: Rating): Verdict => (r === 'again' ? 'incorrect' : r === 'hard' ? 'partial' : 'correct')

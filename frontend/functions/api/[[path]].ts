@@ -17,6 +17,8 @@
 //   POST   /api/me/password/check  check the password before a reset of learning progress
 //   POST   /api/me/explain       explain a highlighted term from the student's own slides (functions/lib/cards.ts)
 //   POST   /api/me/cards         draft and check study cards for one part of a note (functions/lib/cards.ts)
+//   POST   /api/me/grade         mark a typed answer to a study card (functions/lib/grade.ts)
+//   POST   /api/me/presence      this device opened DearIvy ({ device }); GET ?device=&since= asks if another one did (functions/lib/presence.ts)
 //
 // Passwords never reach the server as typed. The app stretches each one with PBKDF2-SHA256
 // (210,000 rounds) into a "password key" first; the server salts and hashes that key again
@@ -38,6 +40,8 @@ import { checkCode, CODE_TABLE, CodeError, codesOn, forgetCode, sendCode, type M
 import { deleteAllNotes, NOTE_TABLES, NoteError, notesRoute } from '../lib/notes'
 import { CARD_TABLE, CardError, draftCards, explainTerm, type CardEnv } from '../lib/cards'
 import { RELAY_TABLES, relayRoute } from '../lib/relay'
+import { GRADE_TABLE, GradeError, gradeAnswer } from '../lib/grade'
+import { PRESENCE_TABLE, presenceRoute } from '../lib/presence'
 
 // The parts of the D1 binding this file uses.
 interface D1Stmt {
@@ -155,6 +159,8 @@ const SCHEMA = [
   ...NOTE_TABLES,
   CARD_TABLE,
   ...RELAY_TABLES,
+  GRADE_TABLE,
+  PRESENCE_TABLE,
 ]
 
 // Tables are created on first use, so a new database needs no setup step.
@@ -469,6 +475,8 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
         ...deleteAllNotes(db, me.id),
         db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(me.id),
         db.prepare('DELETE FROM card_use WHERE user_id = ?').bind(me.id),
+        db.prepare('DELETE FROM grade_use WHERE user_id = ?').bind(me.id),
+        db.prepare('DELETE FROM presence WHERE user_id = ?').bind(me.id),
         db.prepare('DELETE FROM identities WHERE user_id = ?').bind(me.id),
         db.prepare('DELETE FROM users WHERE id = ?').bind(me.id),
       ])
@@ -503,6 +511,11 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
     }
     if (path === 'me/explain' && m === 'POST') return json(await explainTerm(env, db, me.id, await body(req)))
     if (path === 'me/cards' && m === 'POST') return json(await draftCards(env, db, me.id, await body(req)))
+    if (path === 'me/grade' && m === 'POST') return json(await gradeAnswer(env, db, me.id, await body(req)))
+    if (path === 'me/presence') {
+      const r = await presenceRoute(db, me.id, req, m === 'POST' ? await body(req) : {})
+      if (r) return json(r)
+    }
     const unlink = /^me\/logins\/(google)$/.exec(path)
     if (unlink && m === 'DELETE') {
       const { logins } = await publicUser(db, me)
@@ -526,7 +539,7 @@ export async function onRequest(ctx: Context): Promise<Response> {
     if (relayed) return relayed
     return await route(env.DB, env, request, path)
   } catch (e) {
-    if (e instanceof HttpError || e instanceof CodeError || e instanceof NoteError || e instanceof CardError) return json({ error: e.message, code: e.code }, e.status)
+    if (e instanceof HttpError || e instanceof CodeError || e instanceof NoteError || e instanceof CardError || e instanceof GradeError) return json({ error: e.message, code: e.code }, e.status)
     console.error(e)
     return json({ error: 'Something went wrong on DearIvy’s side. Please try again.' }, 500)
   }

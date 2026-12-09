@@ -8,7 +8,7 @@ export type SupportLevel = 'struggling' | 'progressing' | 'mastered'
 
 const DAY = 86_400_000
 
-// ---------- Table 4.13: one self-rating drives both FSRS and BKT ----------
+// ---------- Table 4.13: one rating drives both FSRS and BKT (worked out from the marked typed answer) ----------
 
 export const GRADE: Record<Rating, 1 | 2 | 3 | 4> = { again: 1, hard: 2, good: 3, easy: 4 }
 /** Again is an incorrect observation for BKT; Hard, Good and Easy are correct. */

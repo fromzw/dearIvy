@@ -29,6 +29,9 @@ import { applyFont } from './fonts'
 import { useQuietMode } from './hooks/useQuietMode'
 import type { ReviewCard, Topic } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
+import { usePresence } from './hooks/usePresence'
+import { useReviewReminder } from './hooks/useReviewReminder'
+import { askToNotify, chime, notify, unlockAudio } from './lib/alerts'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
 import { FocusMode } from './modes/FocusMode'
@@ -53,7 +56,8 @@ const PHONE_CHANNEL_KEY = 'dearivy.phoneChannel'
 const params = new URLSearchParams(location.search)
 const fast = params.has('fast')
 // ?mode=ambient still works for older links: Ambient mode is now Ivy mode.
-const startMode = (params.get('mode') === 'ambient' ? 'ivy' : params.get('mode') as Mode | null) ?? 'focus'
+// ?open=review comes from a review reminder; unlike ?mode it doesn't skip the welcome screen.
+const startMode = (params.get('mode') === 'ambient' ? 'ivy' : params.get('mode') as Mode | null) ?? (params.get('open') === 'review' ? 'review' : 'focus')
 // Coming back from Spotify's consent page lands on Account, without the splash.
 const spotifyReturn = isSpotifyReturn()
 const startPage = spotifyReturn ? 'account' : params.get('page') as Page | null
@@ -184,7 +188,15 @@ export default function App() {
 
   const settings = useMemo(() => fast
     ? { ...defaultSettings, focusMin: 0.5, shortMin: 0.25, longMin: 0.5 }
-    : { ...defaultSettings, focusMin: prefs.focusMin }, [prefs.focusMin])
+    : { focusMin: prefs.focusMin, shortMin: prefs.shortMin, longMin: prefs.longMin, longEvery: prefs.longEvery }, [prefs.focusMin, prefs.shortMin, prefs.longMin, prefs.longEvery])
+  // Break reminders (C6): a chime when a break starts and ends, and a notification if DearIvy isn't on screen.
+  const alertsRef = useRef(prefs.breakAlerts)
+  alertsRef.current = prefs.breakAlerts
+  useEffect(() => {
+    // Browsers only allow sound after a click, so the first click wakes it up for the chimes.
+    window.addEventListener('pointerdown', unlockAudio, { once: true })
+    return () => window.removeEventListener('pointerdown', unlockAudio)
+  }, [])
   // Reading time (NOTE_PROGRESS, Section 4.6.2): counted while a part is open on screen, and saved about once a minute.
   // intervalRead holds what was read during the current focus interval, which a reset takes back.
   const pendingRead = useRef<Record<number, number>>({})
@@ -205,6 +217,12 @@ export default function App() {
       intervalNote.current = null
     }
     setMood(p === 'focus' ? 'rest' : 'welcome')
+    if (alertsRef.current) {
+      chime(p === 'focus' ? 'break' : 'focus')
+      if (document.visibilityState !== 'visible') {
+        notify(p === 'focus' ? 'Focus done. Time for a break: stand up, stretch and look away from the screen.' : 'Break’s over. Back to DearIvy for your next focus interval.', 'dearivy-break')
+      }
+    }
   }, [settings.focusMin, flushReading])
   const timer = usePomodoro(settings, onPhaseEnd)
 
@@ -253,6 +271,25 @@ export default function App() {
     setMood('playful')
   }, [timer, flushReading])
   useFocusGuard(guardActive, onLeave)
+  // Opening DearIvy on another device (or in another tab) during focus resets the interval too (FR19).
+  const [lostReason, setLostReason] = useState<string | null>(null)
+  usePresence(user?.id ?? null, guardActive, useCallback(() => { setLostReason('DearIvy was opened on another device or tab'); onLeave() }, [onLeave]))
+  // The first focus interval asks once whether DearIvy may show break and review notifications.
+  useEffect(() => {
+    if (timer.running && (prefs.breakAlerts || prefs.reviewReminders) && typeof Notification !== 'undefined' && Notification.permission === 'default') void askToNotify()
+  }, [timer.running, prefs.breakAlerts, prefs.reviewReminders])
+  // 30 seconds before a break ends: a chime and, if DearIvy isn't on screen, a notification.
+  const breakEnd = timer.running && timer.phase !== 'focus' ? timer.endsAt : null
+  useEffect(() => {
+    if (breakEnd === null || !prefs.breakAlerts) return
+    const wait = breakEnd - 30_000 - Date.now()
+    if (wait <= 0) return
+    const t = window.setTimeout(() => {
+      chime('soon')
+      if (document.visibilityState !== 'visible') notify('Focus starts again in 30 seconds. Back to DearIvy.', 'dearivy-break')
+    }, wait)
+    return () => window.clearTimeout(t)
+  }, [breakEnd, prefs.breakAlerts])
 
   // Phone link: once the phone page has been opened, the laptop listens for the paired phone and sends it the
   // timer's state, so the phone shows the same countdown. The phone also says whenever its timer page is hidden
@@ -458,6 +495,9 @@ export default function App() {
   }, [timer.phase])
   // Quiet mode: the computer's notification pop-ups stay muted while a focus interval runs.
   const quiet = useQuietMode(prefs.muteNotifs && timer.running && timer.phase === 'focus' && mode !== 'ivy')
+  // Review reminders (E3): once a day at the student's time, when cards are due. Not during a focus interval.
+  const dueTimes = useMemo(() => Object.values(learner.cards).map((c) => c.memory.due).sort((a, b) => a - b), [learner.cards])
+  const [remind, dismissRemind] = useReviewReminder(prefs.reviewReminders, prefs.reminderAt, dueNow.length, dueTimes, timer.running && timer.phase === 'focus')
 
   const sub = activeNote.subChapters[subIdx] ?? activeNote.subChapters[0]
   // Count reading time while the part is open, the page is on screen and the student is in it.
@@ -530,6 +570,7 @@ export default function App() {
       return { id: i + 1, name, mastery: t.mastery, level: t.level ?? 'new', tier: t.tier }
     })
   }, [catalog, learner])
+  const questionById = useMemo(() => new Map(catalog.map((c) => [c.id, c.question])), [catalog])
   const noteTopic = topicOf(learner, activeNote.topic)
   // Spoiler lock: the review card left on screen with its answer still hidden.
   const reviewCard = mode !== 'review' && !revealed ? queue[reviewed] : undefined
@@ -618,7 +659,8 @@ export default function App() {
           </Panel>
         ) : page ? (
           <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours(), user?.name) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
-            {page === 'dashboard' && <Dashboard topics={topics} week={week} reviewsDue={dueNow.length} onReview={() => goMode('review')} parts={partsDone} />}
+            {page === 'dashboard' && <Dashboard topics={topics} week={week} reviewsDue={dueNow.length} onReview={() => goMode('review')} parts={partsDone}
+              learner={learner} questionOf={(id) => questionById.get(id)} />}
             {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')} />}
             {page === 'reports' && <Reports week={week} />}
             {page === 'phone' && phoneCode && <PhoneFocus code={phoneCode} paired={phonePaired} remembered={rememberedPhones} currentKey={phoneKey}
@@ -664,8 +706,8 @@ export default function App() {
         ) : mode === 'review' ? (
           <ReviewMode queue={queue} done={reviewed} onRevealChange={setRevealed} onBack={() => goMode('focus')}
             intervals={(c) => intervalLabels(learner, c.id)} struggling={(c) => learner.topics[c.topic]?.level === 'struggling'}
-            onRate={(c, r, revealMs) => {
-              const res = rate(c, r, 'review', revealMs)
+            onRate={(c, r, d) => {
+              const res = rate(c, r, 'review', Math.round(d.seconds * 1000), Date.now(), { score: d.score, answer: d.answer, by: d.by })
               setReviewed((n) => n + 1)
               if (reviewed + 1 >= queue.length) setMood('celebrate')
               else showMood(res)
@@ -686,6 +728,16 @@ export default function App() {
         <div key={hint} className="ivy-hint glass" role="status"><IvyMark mood={effMood} size={16} /> <span><b>Ivy</b> · {hint[0].toUpperCase() + hint.slice(1)}</span></div>
       )}
 
+      {/* Review reminder (E3) */}
+      {remind > 0 && !page && !gated && !popup && mode !== 'review' && (
+        <div className="remind-toast glass" role="status">
+          <IvyMark mood="welcome" size={18} />
+          <span><b>Ivy</b> · {remind} card{remind === 1 ? ' is' : 's are'} due for review today.</span>
+          <button className="btn btn-accent sm" onClick={() => { dismissRemind(); goMode('review') }}>Review now</button>
+          <button className="btn btn-ghost sm" onClick={dismissRemind}>Later</button>
+        </div>
+      )}
+
       {/* Zone 4: music */}
       <MusicPlayer onBreak={timer.running && timer.phase !== 'focus'} musicInBreaks={prefs.musicInBreaks} spotifyUrl={prefs.spotifyUrl} full={spotifyFull} />
 
@@ -699,8 +751,8 @@ export default function App() {
         <StudyCardModal key={popup.sub} title={popup.title} topic={popup.topic} cards={popup.cards}
           struggling={learner.topics[popup.topic]?.level === 'struggling'}
           intervals={(c) => intervalLabels(learner, c.id)}
-          onRate={(c, r, revealMs) => {
-            const res = rate({ id: c.id, topic: popup.topic }, r, 'popup', revealMs)
+          onRate={(c, r, d) => {
+            const res = rate({ id: c.id, topic: popup.topic }, r, 'popup', Math.round(d.seconds * 1000), Date.now(), { score: d.score, answer: d.answer, by: d.by })
             showMood(res)
             return res
           }}
@@ -734,11 +786,11 @@ export default function App() {
         </div>
       )}
       {lost !== null && (
-        <ResetNotice lostSeconds={lost} where={lostOnPhone ? 'the focus screen on your phone' : 'DearIvy'}
+        <ResetNotice lostSeconds={lost} where={lostOnPhone ? 'the focus screen on your phone' : 'DearIvy'} reason={lostOnPhone ? undefined : lostReason ?? undefined}
           blocked={phonePaired && phoneAway ? 'Open the DearIvy timer on your phone again to restart. Focus only counts while it’s on screen.' : undefined}
-          onUnpair={() => { unpairPhone(); setLost(null); setLostOnPhone(false); setMood('welcome') }}
-          onRestart={() => { setLost(null); setLostOnPhone(false); setMood('welcome'); timer.start() }}
-          onEnd={() => { setLost(null); setLostOnPhone(false); setMood('welcome') }} />
+          onUnpair={() => { unpairPhone(); setLost(null); setLostOnPhone(false); setLostReason(null); setMood('welcome') }}
+          onRestart={() => { setLost(null); setLostOnPhone(false); setLostReason(null); setMood('welcome'); timer.start() }}
+          onEnd={() => { setLost(null); setLostOnPhone(false); setLostReason(null); setMood('welcome') }} />
       )}
     </div>
   )

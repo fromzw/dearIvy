@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Rating, StudyCard } from '../data/mock'
 import type { RateResult } from '../learning/learner'
-import { AnswerCheck } from './AnswerCheck'
+import { AnswerCheck, type AnswerDetail } from './AnswerCheck'
 import { IvyMark } from './IvyMark'
 
 const levelText = { struggling: 'Struggling', progressing: 'Progressing', mastered: 'Mastered' }
@@ -13,7 +13,7 @@ interface Props {
   struggling: boolean
   /** The next interval for each rating, from the card's FSRS memory. */
   intervals: (card: StudyCard) => Record<Rating, string>
-  onRate: (card: StudyCard, rating: Rating, revealMs: number) => RateResult
+  onRate: (card: StudyCard, rating: Rating, detail: AnswerDetail) => RateResult
   /** Support actions for a Struggling topic (Table 4.15): read the part again, or with an extra Pomodoro. */
   onSupport: (action: 'reread' | 'extra-pomodoro' | null) => void
   onDone: () => void
@@ -31,9 +31,8 @@ export function StudyCardModal({ title, topic, cards, struggling, intervals, onR
   const [finished, setFinished] = useState(false)
   const card = cards[i]
 
-  // The answer time (shown to submitted) stands in for the old reveal time.
-  const rate = (r: Rating, seconds: number) => {
-    setResult(onRate(card, r, Math.round(seconds * 1000)))
+  const rate = (r: Rating, detail: AnswerDetail) => {
+    setResult(onRate(card, r, detail))
     if (i + 1 >= cards.length) return setFinished(true)
     setI(i + 1)
     setChecked(false)
@@ -88,8 +87,8 @@ export function StudyCardModal({ title, topic, cards, struggling, intervals, onR
         {!struggling && !hint && !checked && (
           <button className="btn btn-ghost btn-hint" onClick={() => setHint(true)}>Show hint</button>
         )}
-        <AnswerCheck key={card.id} modelAnswer={card.answer} intervals={intervals(card)}
-          onChecked={setChecked} onRated={(r, d) => rate(r, d.seconds)} autoFocus />
+        <AnswerCheck key={card.id} question={card.question} modelAnswer={card.answer} intervals={intervals(card)}
+          onChecked={setChecked} onRated={rate} autoFocus />
       </div>
     </div>
   )
