@@ -16,18 +16,18 @@ import { MusicPlayer } from './components/MusicPlayer'
 import { Panel } from './components/Panel'
 import { ResetNotice } from './components/ResetNotice'
 import { StudyCardModal } from './components/StudyCardModal'
-import { noNote, type Note, type Rating } from './data/mock'
+import { noNote, type Note } from './data/mock'
 import { setNotePassages, setQuizCards } from './data/chatApi'
 import { clearReads, markRead, setLibraryOwner, toNote, toReview, useLibrary, type Material } from './data/library'
 import { selectCards, type SupportLevel } from './learning/engines'
 import {
-  intervalLabels, learnerNow, markShown, noteSupport, rate, ratingsThisWeek, resetTopics, reviewQueue as dueQueue, setLearnerOwner, topicOf, useLearner, wasShown,
+  activity, intervalLabels, learnerNow, logFocus, logInterrupted, markShown, noteSupport, rate, resetTopics, reviewQueue as dueQueue, setLearnerOwner, topicOf, useLearner, wasShown,
 } from './learning/learner'
 import { syncLearner } from './learning/learnerSync'
 import { QuoteCard } from './components/QuoteCard'
 import { applyFont } from './fonts'
 import { useQuietMode } from './hooks/useQuietMode'
-import { week, type ReviewCard, type Topic } from './data/sample'
+import type { ReviewCard, Topic } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
@@ -176,14 +176,14 @@ export default function App() {
   const [slide, setSlide] = useState(1)
   const [reviewed, setReviewed] = useState(Number(params.get('reviewed') ?? 0))
   const [revealed, setRevealed] = useState(false)
-  const ratings = useMemo<Record<Rating, number>>(() => ratingsThisWeek(learner), [learner])
-  const [focusedMin, setFocusedMin] = useState(0)
+  // This week's focus time, streak and cards, worked out from the learner model, so they follow the account.
+  const week = useMemo(() => activity(learner), [learner])
 
   const settings = useMemo(() => fast
     ? { ...defaultSettings, focusMin: 0.5, shortMin: 0.25, longMin: 0.5 }
     : { ...defaultSettings, focusMin: prefs.focusMin }, [prefs.focusMin])
   const onPhaseEnd = useCallback((p: Phase) => {
-    if (p === 'focus') setFocusedMin((m) => m + settings.focusMin)
+    if (p === 'focus') logFocus(settings.focusMin)
     setMood(p === 'focus' ? 'rest' : 'welcome')
   }, [settings.focusMin])
   const timer = usePomodoro(settings, onPhaseEnd)
@@ -222,6 +222,7 @@ export default function App() {
   // The guard is off in Ivy mode, the relaxed one (Section 4.2.3).
   const guardActive = prefs.guardOn && mode !== 'ivy' && timer.running && timer.phase === 'focus'
   const onLeave = useCallback(() => {
+    logInterrupted()
     setLost(timer.total - timer.remaining)
     timer.reset()
     setMood('playful')
@@ -466,7 +467,7 @@ export default function App() {
   else if (mode === 'review') hint = reviewed >= queue.length ? 'that’s everything for today. Well done.' : revealed ? 'be honest. Again just means you’ll see it sooner.' : 'try to recall before you peek.'
 
   // Zone 6 follows the mode.
-  const weekMin = week.focusMinutes.reduce((a, b) => a + b, 0) + focusedMin
+  const weekMin = Math.round(week.focusWeek.reduce((a, b) => a + b, 0))
   const stat = mode === 'lecture'
     ? deck ? { value: (deck.start + slide) / deck.total, title: deck.title, sub: `Slides covered · ${deck.start + slide} of ${deck.total}` }
       : { value: 0, title: 'No slides yet', sub: 'Upload a PowerPoint or slide PDF' }
@@ -524,9 +525,9 @@ export default function App() {
           </Panel>
         ) : page ? (
           <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours(), user?.name) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
-            {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={dueNow.length} onReview={() => goMode('review')} />}
+            {page === 'dashboard' && <Dashboard topics={topics} week={week} reviewsDue={dueNow.length} onReview={() => goMode('review')} />}
             {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')} />}
-            {page === 'reports' && <Reports extraRatings={ratings} />}
+            {page === 'reports' && <Reports week={week} />}
             {page === 'phone' && phoneCode && <PhoneFocus code={phoneCode} paired={phonePaired} remembered={rememberedPhones} currentKey={phoneKey}
               onRemember={rememberPhone} onForget={forgetPhone} onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />}
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
@@ -534,7 +535,7 @@ export default function App() {
               onReset={() => { resetTopics(); clearReads(); setMood('welcome') }}
               spotifyUrl={prefs.spotifyUrl} onPlaySpotify={(spotifyUrl) => { spotifyFull.activate(); setPrefs({ spotifyUrl }) }} spotifyFull={spotifyFull}
               exportExtra={() => ({
-                settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, learnerModel: learnerNow(), cardRatings: ratings, focusMinutesThisVisit: focusedMin,
+                settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, learnerModel: learnerNow(), thisWeek: week,
                 notes: readyNotes.map((m) => ({ title: m.title, topic: m.topic, file: m.fileName, added: m.addedAt, parts: m.sections.map((x) => ({ title: x.title, text: x.paragraphs })), partsRead: m.read ?? [], cards: m.cards })),
               })} />}
           </Panel>

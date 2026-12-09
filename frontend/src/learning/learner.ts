@@ -45,7 +45,11 @@ interface State {
   support: SupportEntry[]
   resets?: Record<string, number> // when each topic was last reset (ms), so a merge doesn't bring old ratings back
   resetAll?: number // when every topic was last reset
+  focus?: FocusEntry[] // finished focus intervals (FOCUS_SESSION), for the dashboard and weekly report
+  interrupted?: number[] // when a focus interval was reset by leaving DearIvy or the phone's timer
 }
+/** A finished focus interval: when it ended (ms) and its length in minutes. */
+export interface FocusEntry { at: number; min: number }
 export type LearnerState = State
 
 const KEY = 'dearivy.learner.v1.'
@@ -168,6 +172,16 @@ export function markShown(sub: number) {
   if (!state.shown.includes(sub)) commit({ ...state, shown: [...state.shown, sub] })
 }
 
+const MAX_FOCUS = 5000
+/** Records a finished focus interval. */
+export function logFocus(min: number, at = Date.now()) {
+  commit({ ...state, focus: [...(state.focus ?? []), { at, min }].slice(-MAX_FOCUS) })
+}
+/** Records a focus interval that was reset because the student left DearIvy or the phone's timer. */
+export function logInterrupted(at = Date.now()) {
+  commit({ ...state, interrupted: [...(state.interrupted ?? []), at].slice(-MAX_FOCUS) })
+}
+
 export function noteSupport(topic: string, action: SupportEntry['action'], accepted: boolean) {
   commit({ ...state, support: [...state.support, { topic, action, accepted, at: Date.now() }].slice(-1000) })
 }
@@ -178,7 +192,8 @@ export function noteSupport(topic: string, action: SupportEntry['action'], accep
  * subsOf maps a topic to its sub-chapter ids, so their study cards appear again.
  */
 export function resetTopics(topics?: string[], subsOf: (topic: string) => number[] = () => [], at = Date.now()) {
-  if (!topics) return commit({ ...empty(), support: state.support, resetAll: at })
+  // Focus time is a record of study, not learning progress, so a reset keeps it.
+  if (!topics) return commit({ ...empty(), support: state.support, focus: state.focus, interrupted: state.interrupted, resetAll: at })
   const drop = new Set(topics)
   const subs = new Set(topics.flatMap(subsOf))
   commit({
@@ -192,6 +207,11 @@ export function resetTopics(topics?: string[], subsOf: (topic: string) => number
 }
 
 // ---------- joining two copies ----------
+
+function unionBy<T>(xs: T[], key: (x: T) => string, time: (x: T) => number): T[] {
+  const seen = new Set<string>()
+  return xs.filter((x) => { const k = key(x); if (seen.has(k)) return false; seen.add(k); return true }).sort((x, y) => time(x) - time(y))
+}
 
 /** A topic's model worked out again from its ratings, oldest first, as rate() would have made it. */
 function replayTopic(entries: LogEntry[]): TopicModel {
@@ -265,6 +285,8 @@ export function mergeLearner(a: State, b: State): State {
   return {
     v: 1, topics, cards, log: log.slice(-MAX_LOG), support,
     shown: [...new Set([...a.shown, ...b.shown])],
+    ...(a.focus?.length || b.focus?.length ? { focus: unionBy([...(a.focus ?? []), ...(b.focus ?? [])], (f) => `${f.at}|${f.min}`, (f) => f.at).slice(-MAX_FOCUS) } : {}),
+    ...(a.interrupted?.length || b.interrupted?.length ? { interrupted: [...new Set([...(a.interrupted ?? []), ...(b.interrupted ?? [])])].sort((x, y) => x - y).slice(-MAX_FOCUS) } : {}),
     ...(Object.keys(resets).length ? { resets } : {}),
     ...(resetAll ? { resetAll } : {}),
   }
@@ -299,4 +321,56 @@ export function ratingsThisWeek(s: State, at = Date.now()): Record<Rating, numbe
   const out: Record<Rating, number> = { again: 0, hard: 0, good: 0, easy: 0 }
   for (const e of s.log) if (at - e.at < 7 * 86_400_000) out[e.rating]++
   return out
+}
+
+// ---------- the student's week (dashboard and weekly report) ----------
+
+const DAY = 86_400_000
+const dayStart = (t: number) => new Date(t).setHours(0, 0, 0, 0)
+/** Midnight on the Monday of the week holding t, in local time. */
+export function weekStart(t: number): number {
+  const d = new Date(dayStart(t))
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+  return d.getTime()
+}
+const dayKey = (t: number) => new Date(t).toDateString()
+
+export interface Activity {
+  focusToday: number // minutes
+  focusWeek: number[] // minutes on each day of this week, Monday first
+  studiedWeek: boolean[] // whether the student focused or rated a card on each day of this week
+  streak: number // days in a row with some study, up to today (or yesterday, if today has none yet)
+  cardsWeek: number // cards rated this week
+  ratingsWeek: Record<Rating, number>
+  pomodorosWeek: number
+  resetsWeek: number
+}
+
+/** What the student did this week (Monday to Sunday) and their study streak, from the learner model. */
+export function activity(s: State, at = Date.now()): Activity {
+  const mon = weekStart(at), today = dayStart(at)
+  const inWeek = (t: number) => t >= mon && t < mon + 7 * DAY
+  const dayOf = (t: number) => Math.min(6, Math.floor((dayStart(t) - mon) / DAY + 0.5)) // + 0.5: days are 23 or 25 hours long when the clocks change
+  const focusWeek = [0, 0, 0, 0, 0, 0, 0], studiedWeek = [false, false, false, false, false, false, false]
+  const ratingsWeek: Record<Rating, number> = { again: 0, hard: 0, good: 0, easy: 0 }
+  const studied = new Set<string>()
+  let focusToday = 0, pomodorosWeek = 0, cardsWeek = 0
+  for (const f of s.focus ?? []) {
+    studied.add(dayKey(f.at))
+    if (f.at >= today && f.at < today + DAY) focusToday += f.min
+    if (inWeek(f.at)) { focusWeek[dayOf(f.at)] += f.min; studiedWeek[dayOf(f.at)] = true; pomodorosWeek++ }
+  }
+  for (const e of s.log) {
+    studied.add(dayKey(e.at))
+    if (inWeek(e.at)) { cardsWeek++; ratingsWeek[e.rating]++; studiedWeek[dayOf(e.at)] = true }
+  }
+  let streak = 0
+  const d = new Date(today)
+  if (!studied.has(d.toDateString())) d.setDate(d.getDate() - 1)
+  while (studied.has(d.toDateString())) { streak++; d.setDate(d.getDate() - 1) }
+  const round = (m: number) => Math.round(m * 10) / 10
+  return {
+    focusToday: round(focusToday), focusWeek: focusWeek.map(round), studiedWeek, streak, cardsWeek, ratingsWeek, pomodorosWeek,
+    resetsWeek: (s.interrupted ?? []).filter(inWeek).length,
+  }
 }
