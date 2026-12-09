@@ -62,7 +62,9 @@ export type HomeMessage = { kind: 'R' | 'K' | 'F' } | { kind: 'J'; code: string 
 export function listenHome(keys: string[], on: (key: string, m: HomeMessage) => void, onOpen?: (key: string) => void) {
   const sources = keys.map((key) => {
     const es = new EventSource(`${RELAY}${homeChannel(key)}/sse`)
-    es.onopen = () => onOpen?.(key)
+    // The relay's stream reconnects every half minute; only the first opening counts.
+    let opened = false
+    es.onopen = () => { if (!opened) { opened = true; onOpen?.(key) } }
     es.onmessage = (m) => {
       try {
         const data = JSON.parse(m.data) as { event?: string; message?: string }
