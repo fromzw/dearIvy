@@ -1388,3 +1388,10 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
 .phone-app.dimmed .phone-bg { opacity: 0; visibility: hidden; transition: opacity 1.2s ease, visibility 0s linear 1.2s; }
 .phone-app.dimmed .phone-timer { opacity: 0.6; }
 .phone-app.dimmed .pt-pair, .phone-app.dimmed .pt-lockok, .phone-app.dimmed .pt-awake { opacity: 0; }
+
+/* Pairing: remembered phones on the laptop, and the reconnect button on the phone's scan screen. */
+.pair-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.remembered { width: 100%; }
+.remembered ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.remembered li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.9rem; }
+.pair-remembered { margin: 14px 0 0; display: flex; gap: 8px; justify-content: center; }

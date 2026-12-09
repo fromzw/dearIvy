@@ -12,13 +12,17 @@
  *   restart the student restarted the interval on the phone
  *   end     the student ended the session on the phone
  *   unpair  the phone left to pair again
+ *   A|<name> the phone saved the key it was sent to be remembered, and says what kind of phone it is
  * Laptop to phone: S|{timer state}, whenever the timer starts, pauses, resets or changes phase, and
- *   gone    the laptop page was refreshed or closed, so the phone unpairs and needs a new code
+ *   gone    the laptop page was refreshed or closed, the code expired, or the phone was unpaired, so the phone
+ *           unpairs and needs a new code (a remembered phone reconnects by itself)
+ *   unpaired the student unpaired the phone on the laptop, so the phone unpairs and doesn't reconnect by itself
+ *   M|<key> remember this laptop with this key (see remember.ts)
  * Clock check: the phone sends P|<its time> and the laptop answers Q|<phone time>|<laptop time>, so the phone can
  * tell how far apart the two clocks are and show the laptop's end time exactly, whatever the relay's delay.
  */
-export type LinkEvent = 'hello' | 'away' | 'back' | 'locked' | 'reset' | 'restart' | 'end' | 'unpair' | 'gone'
-const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'locked', 'reset', 'restart', 'end', 'unpair', 'gone']
+export type LinkEvent = 'hello' | 'away' | 'back' | 'locked' | 'reset' | 'restart' | 'end' | 'unpair' | 'gone' | 'unpaired'
+const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'locked', 'reset', 'restart', 'end', 'unpair', 'gone', 'unpaired']
 
 export type LinkPhase = 'focus' | 'short' | 'long'
 /** The laptop's timer. endsAt is on the laptop's clock; leftMs is the time left when the message was sent. */
@@ -47,9 +51,22 @@ export function sendLink(channel: string | null, event: LinkEvent, leaving = fal
   if (channel) post(channel, event, leaving)
 }
 
-/** Laptop side: the page is going away or the phone was unpaired here, so the phone must unpair. */
+/** Laptop side: the page is going away or the code was replaced, so the phone must unpair. */
 export function sendGone(channel: string) {
   post(channel, 'gone', true)
+}
+/** Laptop side: the student unpaired the phone here. */
+export function sendUnpaired(channel: string) {
+  post(channel, 'unpaired', false)
+}
+
+/** Laptop side: ask the phone to remember this laptop. */
+export function sendRemember(channel: string, key: string) {
+  post(channel, 'M|' + key, false)
+}
+/** Phone side: the key was saved. */
+export function sendRemembered(channel: string, name: string) {
+  post(channel, 'A|' + name.replace(/[^\w -]/g, '').slice(0, 30), false)
 }
 
 /** Laptop side. */
@@ -70,6 +87,7 @@ export function sendPong(channel: string, phoneTime: number) {
 export function listenLink(channel: string, on: {
   event?: (e: LinkEvent) => void; state?: (s: LinkState) => void
   ping?: (phoneTime: number) => void; pong?: (phoneTime: number, laptopTime: number) => void
+  remember?: (key: string) => void; remembered?: (name: string) => void
 }) {
   const es = new EventSource(`${RELAY}${channel}/sse`)
   es.onmessage = (m) => {
@@ -85,6 +103,11 @@ export function listenLink(channel: string, on: {
       } else if (data.message.startsWith('Q|')) {
         const [, a, b] = data.message.split('|').map(Number)
         if (Number.isFinite(a) && Number.isFinite(b)) on.pong?.(a, b)
+      } else if (data.message.startsWith('M|')) {
+        const key = data.message.slice(2)
+        if (/^[0-9a-f]{32,64}$/.test(key)) on.remember?.(key)
+      } else if (data.message.startsWith('A|')) {
+        on.remembered?.(data.message.slice(2) || 'Phone')
       } else if (EVENTS.includes(data.message as LinkEvent)) on.event?.(data.message as LinkEvent)
     } catch { /* not ours */ }
   }
