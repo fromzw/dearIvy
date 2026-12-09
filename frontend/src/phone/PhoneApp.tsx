@@ -5,7 +5,7 @@ import { IvyMark } from '../components/IvyMark'
 import { fmt } from '../components/TimerRing'
 import { decodePair, encodePair, pairExpired, type PairPayload } from './pairing'
 import { ResetNotice } from '../components/ResetNotice'
-import { LAPTOP_SILENT_MS, listenLink, sendLink, sendPing, sendRemembered, type LinkPhase, type LinkState } from './link'
+import { HEARTBEAT_MS, LAPTOP_SILENT_MS, listenLink, sendLink, sendPing, sendRemembered, type LinkPhase, type LinkState } from './link'
 import { addRemembered, forgetRemembered, listenHome, loadRemembered, phoneName, post as postHome } from './remember'
 import { QrScanner } from './QrScanner'
 import { useKeepAwake } from './keepAwake'
@@ -102,8 +102,9 @@ export default function PhoneApp() {
     setNotice(why ?? null)
     history.replaceState(null, '', location.pathname + '?phone&nosplash')
   }, [])
-  const laptopGone = useCallback((why: 'gone' | 'unpaired' | 'silent') => {
+  const laptopGone = useCallback((why: 'gone' | 'unpaired' | 'silent' | 'left') => {
     if (why === 'unpaired') pairAgain('Your phone was unpaired on your laptop. Scan the new code to pair again.')
+    else if (why === 'left') pairAgain('You were away from the DearIvy timer too long, so your phone was unpaired. Scan the new code to pair again.', true)
     else if (why === 'silent') pairAgain('Your laptop didn’t answer, so this code may have been replaced. Scan the code on your laptop now.')
     else pairAgain('Your laptop page was refreshed or closed, so your phone was unpaired. Scan the new code to carry on.', true)
   }, [pairAgain])
@@ -285,7 +286,7 @@ const WARN_S = 30
  */
 function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
   pair: PairPayload; onExit: () => void; onPairAgain: () => void
-  onLaptopGone: (why: 'gone' | 'unpaired' | 'silent') => void; onRemember: (key: string) => void
+  onLaptopGone: (why: 'gone' | 'unpaired' | 'silent' | 'left') => void; onRemember: (key: string) => void
 }) {
   const code = encodePair(pair)
   const ch = pair.channel
@@ -347,7 +348,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
     try { sessionStorage.setItem(ACTIVE_KEY, ch) } catch { /* storage blocked */ }
     const stop = listenLink(ch, {
       state: apply,
-      event: (e) => { if (e === 'gone' || e === 'unpaired') { saveLeft(null); goneRef.current(e) } },
+      event: (e) => { if (e === 'gone' || e === 'unpaired' || e === 'left') { saveLeft(null); goneRef.current(e) } },
       remember: (key) => { rememberRef.current(key); sendRemembered(ch, phoneName()) },
       pong: (sent, laptop) => {
         const now = Date.now(), rtt = now - sent
@@ -360,18 +361,23 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
     })
     sendLink(ch, 'hello')
     const pings = [0, 1500, 4000, 9000].map((d) => window.setTimeout(() => sendPing(ch), d))
+    // Heartbeat the other way: while the timer is on screen the phone pings every 20 s, so the laptop can tell a
+    // phone that vanished without a word (browser closed, battery died, no signal) from one that is still here.
+    const beat = window.setInterval(() => { if (!document.hidden) sendPing(ch) }, HEARTBEAT_MS)
     // No answer at all means the laptop has moved on to a new code (or closed): back to the scanner. Once paired,
     // the laptop's state arrives at least every 20 s; a minute without it means its page was closed.
-    const silent = window.setTimeout(() => { if (!answered) goneRef.current('silent') }, 15_000)
+    // Either way the phone says so, in case the laptop is still there and thinks it is paired.
+    const silent = window.setTimeout(() => { if (!answered) { sendLink(ch, 'unpair'); goneRef.current('silent') } }, 15_000)
     // A phone freezes pages it isn't showing, so coming back starts the minute again.
     const onShow = () => { if (!document.hidden) heardAt = Date.now() }
     document.addEventListener('visibilitychange', onShow)
     const watchdog = window.setInterval(() => {
-      if (answered && Date.now() - heardAt > LAPTOP_SILENT_MS && !document.hidden) { saveLeft(null); goneRef.current('gone') }
+      if (answered && Date.now() - heardAt > LAPTOP_SILENT_MS && !document.hidden) { saveLeft(null); sendLink(ch, 'unpair'); goneRef.current('gone') }
     }, 5000)
     return () => {
       try { if (sessionStorage.getItem(ACTIVE_KEY) === ch) sessionStorage.removeItem(ACTIVE_KEY) } catch { /* storage blocked */ }
       pings.forEach(window.clearTimeout)
+      window.clearInterval(beat)
       window.clearTimeout(silent)
       window.clearInterval(watchdog)
       document.removeEventListener('visibilitychange', onShow)

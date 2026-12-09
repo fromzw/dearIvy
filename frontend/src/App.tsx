@@ -39,7 +39,7 @@ import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
-import { HEARTBEAT_MS, listenLink, newChannel, sendGone, sendPong, sendRemember, sendState, sendUnpaired, type LinkState } from './phone/link'
+import { AWAY_UNPAIR_MS, HEARTBEAT_MS, PHONE_SILENT_MS, listenLink, newChannel, sendGone, sendLeft, sendPong, sendRemember, sendState, sendUnpaired, type LinkState } from './phone/link'
 import { CODE_LIFE_MS, encodePair, pairPayload } from './phone/pairing'
 import { addRemembered, forgetRemembered, listenHome, loadRemembered, newKey, post as postHome } from './phone/remember'
 import { Reports } from './pages/Reports'
@@ -337,9 +337,18 @@ export default function App() {
     setRememberedPhones(loadRemembered('phones'))
     setPhoneKey((k) => (k === key ? null : k))
   }, [])
+  // When the phone was last heard from, whether it said its screen is locked, and whether it sends heartbeats
+  // (a phone page from before heartbeats only pings in its first seconds, so silence means nothing there).
+  const phoneHeard = useRef({ at: 0, pairedAt: 0, locked: false, beats: false })
   useEffect(() => {
     if (!phoneChannel) return
-    const stop = listenLink(phoneChannel, { ping: (t) => sendPong(phoneChannel, t), remembered: (name) => {
+    const heard = () => { phoneHeard.current.at = Date.now() }
+    const stop = listenLink(phoneChannel, { ping: (t) => {
+      const h = phoneHeard.current
+      heard()
+      if (h.pairedAt && Date.now() - h.pairedAt > 15_000) h.beats = true
+      sendPong(phoneChannel, t)
+    }, remembered: (name) => {
       const key = askedToRemember.current
       if (!key) return
       askedToRemember.current = null
@@ -348,7 +357,11 @@ export default function App() {
       setPhoneKey(key)
     }, event: (e) => {
       const r = phoneRef.current
+      heard()
+      if (e === 'locked') phoneHeard.current.locked = true
+      else if (e === 'back' || e === 'hello' || e === 'away') phoneHeard.current.locked = false
       if (e === 'hello') {
+        phoneHeard.current = { at: Date.now(), pairedAt: Date.now(), locked: false, beats: false }
         setPhonePaired(true); setPhoneAway(false); sendState(phoneChannel, r.phoneState())
         setPhoneKey(offered.current?.channel === phoneChannel ? offered.current.key : null)
       }
@@ -396,6 +409,27 @@ export default function App() {
     const t = window.setTimeout(() => { setPhoneGone(true); setMood('playful') }, 4000)
     return () => window.clearTimeout(t)
   }, [phonePaired, phoneAway, studyNoTimer])
+  // During a break and in Ivy mode the phone tells the student it is theirs to use, so going to another app then
+  // doesn't unpair it. Once focus (or Lecture or Review) needs it again, the checks below start over.
+  const phoneFree = mode === 'ivy' || (timer.phase !== 'focus' && (timer.running || mode === 'focus'))
+  // A phone that left its timer (page closed, or another app) and doesn't come back is no longer paired: the laptop
+  // shows a new code, so focus can't run again until the phone is back on the timer.
+  useEffect(() => {
+    if (!phonePaired || !phoneAway || !phoneChannel || phoneFree) return
+    const t = window.setTimeout(() => { sendLeft(phoneChannel); phoneLeft() }, AWAY_UNPAIR_MS)
+    return () => window.clearTimeout(t)
+  }, [phonePaired, phoneAway, phoneChannel, phoneFree, phoneLeft])
+  // A phone that has gone silent (closed without a word, battery, signal) is unpaired too, unless its screen is locked.
+  // A phone in another app sends nothing, so free time doesn't count: the minute starts again when it ends.
+  useEffect(() => {
+    if (!phonePaired || !phoneChannel || phoneFree) return
+    phoneHeard.current.at = Date.now()
+    const id = window.setInterval(() => {
+      const h = phoneHeard.current
+      if (h.beats && !h.locked && !document.hidden && Date.now() - h.at > PHONE_SILENT_MS) { sendLeft(phoneChannel); phoneLeft() }
+    }, 5000)
+    return () => window.clearInterval(id)
+  }, [phonePaired, phoneChannel, phoneFree, phoneLeft])
   // No phone, no focus: if the phone unpairs while focus runs, the timer stops.
   useEffect(() => { if (needPhone && focusRunning) timer.pause() }, [needPhone, focusRunning, timer])
   useEffect(() => {
@@ -506,6 +540,7 @@ export default function App() {
   useEffect(() => {
     if (mode !== 'review') return
     setQueue(dueQueue(learnerNow(), catalog, Date.now(), prefs.dailyReviews))
+    setRevealed(false) // Review opens on a hidden answer, so the spoiler lock must see it as hidden too
     if (!firstReview.current || !params.get('reviewed')) setReviewed(0)
     firstReview.current = false
     // eslint-disable-next-line react-hooks/exhaustive-deps
