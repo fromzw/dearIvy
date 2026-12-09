@@ -6,17 +6,8 @@ import { pictureToPhoto, preloadSocial, socialAvailable, socialCredential } from
 import { PhotoPicker } from './AuthForms'
 import { GoogleLogo } from './ClassroomBrowser'
 
-export function FacebookLogo({ size = 18 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
-      <circle cx="12" cy="12" r="12" fill="#0866FF" />
-      <path fill="#fff" d="M15.6 15.47 16.13 12H12.8V9.75c0-.95.47-1.88 1.96-1.88h1.51V4.92s-1.37-.23-2.68-.23c-2.74 0-4.53 1.66-4.53 4.66V12H6.02v3.47h3.04V24a12.1 12.1 0 0 0 3.74 0v-8.53h2.8z" />
-    </svg>
-  )
-}
-
-export const ProviderLogo = ({ provider, size }: { provider: Provider; size?: number }) =>
-  provider === 'google' ? <GoogleLogo size={size} /> : <FacebookLogo size={size} />
+// One logo per provider; Google is the only one for now.
+export const ProviderLogo = ({ size }: { provider: Provider; size?: number }) => <GoogleLogo size={size} />
 
 /** The social sign-ins that are switched on for this site (none in the desktop app or offline). */
 export function useProviders(): ProviderIds | null {
@@ -30,7 +21,7 @@ export function useProviders(): ProviderIds | null {
   return ids
 }
 
-/** "Continue with Google / Facebook". Logs straight in, or hands over a sign-up to finish. */
+/** "Continue with Google". Logs straight in, or hands over a sign-up to finish. */
 export function SocialButtons({ remember, onDone, onPending }: { remember: boolean; onDone: (u: User) => void; onPending: (p: SocialPending) => void }) {
   const ids = useProviders()
   const [busy, setBusy] = useState<Provider | null>(null)
@@ -48,6 +39,7 @@ export function SocialButtons({ remember, onDone, onPending }: { remember: boole
 
   return (
     <div className="social">
+      <p className="social-or" aria-hidden="true"><span>or</span></p>
       {on.map((p) => (
         <button key={p} type="button" className={`btn btn-social btn-${p}`} disabled={busy !== null} onClick={() => void go(p)}>
           <ProviderLogo provider={p} size={18} />
@@ -55,14 +47,13 @@ export function SocialButtons({ remember, onDone, onPending }: { remember: boole
         </button>
       ))}
       {err && <p className="form-error" role="alert">{err}</p>}
-      <p className="social-or" aria-hidden="true"><span>or</span></p>
     </div>
   )
 }
 
 const today = () => new Date().toISOString().slice(0, 10)
 
-/** After a first Google or Facebook sign-in: the details DearIvy needs that the provider doesn't share. */
+/** After a first Google sign-in: the details DearIvy needs that the provider doesn't share. */
 export function FinishSignUp({ pending, onDone, onCancel }: { pending: SocialPending; onDone: (u: User) => void; onCancel: () => void }) {
   const { profile } = pending
   const via = PROVIDER_NAME[profile.provider]

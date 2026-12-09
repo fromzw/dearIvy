@@ -1156,21 +1156,16 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .auth-switch { text-align: center; margin: 2px 0 0; }
 .auth-guest { align-self: center; margin-top: 10px; font-size: 0.84rem; }
 
-/* Continue with Google / Facebook */
+/* Continue with Google */
 .social { display: flex; flex-direction: column; gap: 8px; }
 .btn-social { justify-content: center; gap: 10px; width: 100%; padding: 11px 16px; font-weight: 600; }
 .btn-social:disabled { opacity: 0.6; cursor: not-allowed; }
 .btn-social.btn-google { background: #fff; color: #1f1f1f; border: 1px solid #dadce0; }
 .btn-social.btn-google:hover:not(:disabled) { background: #f1f3f4; }
-.btn-social.btn-facebook { background: #0866ff; color: #fff; border: 1px solid #0866ff; }
-.btn-social.btn-facebook:hover:not(:disabled) { background: #0759e0; }
-.btn-social.btn-facebook svg circle { fill: #fff; }
-.btn-social.btn-facebook svg path { fill: #0866ff; }
 .social .form-error { margin: 0; }
-.social-or { display: flex; align-items: center; gap: 12px; margin: 4px 0 0; color: var(--ink-soft); font-size: 0.8rem; }
+.social-or { display: flex; align-items: center; gap: 12px; margin: 0 0 2px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-soft); font-size: 0.8rem; }
 .social-or::before, .social-or::after { content: ''; flex: 1; height: 1px; background: var(--glass-border); }
 .auth-note svg { vertical-align: -2px; margin-right: 4px; }
-.conn-logo.facebook { background: #fff; }
 
 .avatar { display: inline-grid; place-items: center; flex: none; border-radius: 50%; overflow: hidden; font-weight: 600; letter-spacing: 0.02em;
   background: linear-gradient(135deg, var(--accent), var(--accent-deep)); color: #fff; box-shadow: 0 0 0 2px var(--glass-border); }

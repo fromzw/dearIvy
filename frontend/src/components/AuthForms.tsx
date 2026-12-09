@@ -60,7 +60,7 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [forgot, setForgot] = useState(false)
-  // A first Google or Facebook sign-in, waiting for a username and birthday.
+  // A first Google sign-in, waiting for a username and birthday.
   const [pending, setPending] = useState<SocialPending | null>(null)
   const minor = /^\d{4}-\d{2}-\d{2}$/.test(birthday) && ageFrom(birthday) < 18 && ageFrom(birthday) >= 13
 
@@ -92,7 +92,6 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
 
   return (
     <div className="auth">
-      <SocialButtons remember={remember} onDone={onDone} onPending={setPending} />
       <div className="segmented auth-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'login'} className={tab === 'login' ? 'on' : ''} onClick={() => go('login')}>Log in</button>
         <button type="button" role="tab" aria-selected={tab === 'signup'} className={tab === 'signup' ? 'on' : ''} onClick={() => go('signup')}>Sign up</button>
@@ -147,11 +146,12 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
         {forgot && tab === 'login' && <p className="muted small auth-note">Resetting a password by email isn’t available yet. If you’re still logged in on another device, you can change it there under Account. Otherwise, sign up again with a different email.</p>}
         {err && <p className="form-error" role="alert">{err}</p>}
         <button className="btn btn-accent auth-submit" disabled={busy}>{busy ? 'One moment…' : tab === 'signup' ? 'Create account' : 'Log in'}</button>
-        <p className="muted small auth-switch">
-          {tab === 'login' ? <>New to DearIvy? <button type="button" className="link-btn" onClick={() => go('signup')}>Create an account</button></>
-            : <>Already have an account? <button type="button" className="link-btn" onClick={() => go('login')}>Log in</button></>}
-        </p>
       </form>
+      <SocialButtons remember={remember} onDone={onDone} onPending={setPending} />
+      <p className="muted small auth-switch">
+        {tab === 'login' ? <>New to DearIvy? <button type="button" className="link-btn" onClick={() => go('signup')}>Create an account</button></>
+          : <>Already have an account? <button type="button" className="link-btn" onClick={() => go('login')}>Log in</button></>}
+      </p>
     </div>
   )
 }

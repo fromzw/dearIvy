@@ -1,10 +1,10 @@
-// Checks a sign-in from Google or Facebook and returns who it is.
+// Checks a sign-in from Google and returns who it is.
 // The app signs the student in with the provider in a pop-up and sends what the provider gave it
 // (an access token or an ID token). Nothing from the app is trusted as it is: each token is checked
 // with the provider, including that it was issued to DearIvy and not to some other app.
 // This file has no request handlers, so Cloudflare Pages does not turn it into a route.
 
-import { FACEBOOK_GRAPH, type Provider } from '../../src/data/providers'
+import type { Provider } from '../../src/data/providers'
 
 export interface SocialProfile {
   provider: Provider
@@ -40,27 +40,5 @@ export async function verifyGoogle(accessToken: string, clientId: string): Promi
     provider: 'google', subject: info.data.sub, email,
     emailVerified: Boolean(email) && String(me.data.email_verified ?? info.data.email_verified) === 'true',
     name: me.data.name ?? '', picture: me.data.picture ?? null,
-  }
-}
-
-// ---- Facebook: a user access token from the Facebook SDK ----
-
-export async function verifyFacebook(accessToken: string, appId: string): Promise<SocialProfile> {
-  const t = encodeURIComponent(accessToken)
-  const G = `https://graph.facebook.com/${FACEBOOK_GRAPH}`
-  // Asking for /app with the token says which app it was issued to.
-  const app = await getJson<{ id?: string }>(`${G}/app?access_token=${t}`)
-  if (!app.ok || !app.data.id) throw new SocialError('Facebook sign-in didn’t go through. Please try again.')
-  if (app.data.id !== appId) throw new SocialError('That Facebook sign-in was meant for a different app.')
-  const me = await getJson<{ id?: string; name?: string; email?: string; picture?: { data?: { url?: string; is_silhouette?: boolean } } }>(
-    `${G}/me?fields=id,name,email,picture.width(320).height(320)&access_token=${t}`)
-  if (!me.ok || !me.data.id) throw new SocialError('Facebook sign-in didn’t go through. Please try again.')
-  const pic = me.data.picture?.data
-  return {
-    provider: 'facebook', subject: me.data.id, email: me.data.email?.toLowerCase() || null,
-    // Facebook doesn't say whether the person has confirmed their email, so it is never used to
-    // join an existing DearIvy account on its own. The student logs in first and connects Facebook instead.
-    emailVerified: false,
-    name: me.data.name ?? '', picture: pic?.url && !pic.is_silhouette ? pic.url : null,
   }
 }

@@ -40,8 +40,8 @@ export interface User {
   photo: string | null // a small square JPEG data URL
   joined: string // ISO date
   guardianConsent: boolean
-  hasPassword?: boolean // false for accounts made with Google or Facebook until a password is set
-  logins?: Provider[] // Google and Facebook accounts that sign in to this one
+  hasPassword?: boolean // false for accounts made with Google until a password is set
+  logins?: Provider[] // Google accounts that sign in to this one
   spotify: SpotifyLink | null // on this device only
   google?: GoogleLink | null // Google Classroom, on this device only
 }
@@ -252,7 +252,7 @@ export function updateUser(id: string, patch: LinkPatch): User {
   return { ...me, ...next }
 }
 
-/** Changes the password, or sets a first one (current is then empty) for an account made with Google or Facebook. */
+/** Changes the password, or sets a first one (current is then empty) for an account made with Google. */
 export async function changePassword(_id: string, current: string, next: string): Promise<User | null> {
   const bad = passwordProblem(next)
   if (bad) throw new Error(bad)
@@ -269,12 +269,12 @@ export async function deleteAccount(id: string, password: string, confirm?: stri
   clearSession()
 }
 
-// ---- Google and Facebook ----
+// ---- Google ----
 
 let providersCache: Promise<ProviderIds> | null = null
 /** Which social sign-ins are switched on. Offline or on an older server, none are. */
 export function socialProviders(): Promise<ProviderIds> {
-  providersCache ??= api<ProviderIds>('/auth/providers').catch(() => { providersCache = null; return { google: null, facebook: null } })
+  providersCache ??= api<ProviderIds>('/auth/providers').catch(() => { providersCache = null; return { google: null } })
   return providersCache
 }
 
@@ -284,7 +284,7 @@ export interface SocialPending {
   profile: { provider: Provider; name: string; email: string | null; emailVerified: boolean; picture: string | null }
 }
 
-/** Signs in with a checked Google or Facebook token: logs in, or returns what's needed to finish signing up. */
+/** Signs in with a checked Google token: logs in, or returns what's needed to finish signing up. */
 export async function socialSignIn(c: SocialCredential, remember: boolean): Promise<User | SocialPending> {
   const r = await api<{ token: string; user: Profile } | SocialPending>('/auth/social', 'POST', { ...c, remember })
   if ('ticket' in r) return r
@@ -305,7 +305,7 @@ export async function finishSocialSignUp(f: SocialFinish): Promise<User> {
   return withLinks(user)
 }
 
-/** Connects a Google or Facebook account to the signed-in student, so it can be used to log in. */
+/** Connects a Google account to the signed-in student, so it can be used to log in. */
 export async function connectLogin(c: SocialCredential): Promise<User> {
   const { user } = await api<{ user: Profile }>('/me/logins', 'POST', c)
   cacheMe(user)
