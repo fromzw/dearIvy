@@ -32,7 +32,15 @@ export interface LogEntry {
   at: number
   revealMs: number | null // time from showing the question to submitting the typed answer
   mastery: number // topic mastery after this rating
+  // How the typed answer was marked: its score (0 to 1), what the student wrote (shortened) and which grader marked it.
+  score?: number
+  answer?: string
+  by?: Grader
 }
+export type Grader = 'model' | 'words'
+/** The system's mark of a typed answer, kept with the rating it produced. */
+export interface Mark { score: number; answer: string; by: Grader }
+const MAX_ANSWER = 160
 /** A support action Ivy recommended, and whether the student took it (Section 4.8.5). */
 export interface SupportEntry { topic: string; action: 'extra-pomodoro' | 'reread'; accepted: boolean; at: number }
 
@@ -143,10 +151,10 @@ export interface RateResult {
 }
 
 /**
- * One self-rating (Figure 4.17): the card's FSRS memory, the topic's BKT mastery, its support level
+ * One rating (Figure 4.17), worked out by the system from the student's typed answer: the card's FSRS memory, the topic's BKT mastery, its support level
  * and tier, and the review log, saved together.
  */
-export function rate(card: { id: number; topic: string }, rating: Rating, source: Source, revealMs: number | null = null, at = Date.now()): RateResult {
+export function rate(card: { id: number; topic: string }, rating: Rating, source: Source, revealMs: number | null = null, at = Date.now(), mark?: Mark): RateResult {
   const s = state
   const t = topicOf(s, card.topic)
   const memory = schedule(memoryOf(s, card.id), rating, at)
@@ -159,7 +167,10 @@ export function rate(card: { id: number; topic: string }, rating: Rating, source
     mastery, recent, level, tier: tier.tier, sinceChange: tier.sinceChange, ratings: t.ratings + 1,
     masteredAt: t.masteredAt ?? (level === 'mastered' ? new Date(at).toISOString() : null),
   }
-  const entry: LogEntry = { card: card.id, topic: card.topic, rating, source, at, revealMs, mastery }
+  const entry: LogEntry = {
+    card: card.id, topic: card.topic, rating, source, at, revealMs, mastery,
+    ...(mark ? { score: Math.round(mark.score * 100) / 100, answer: mark.answer.trim().slice(0, MAX_ANSWER), by: mark.by } : {}),
+  }
   commit({
     ...s,
     topics: { ...s.topics, [card.topic]: topic },

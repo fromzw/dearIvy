@@ -3,8 +3,8 @@
 A grader gives a score in [0, 1] for how well the student's answer matches the
 card's model answer. The score and the time taken become the same four
 ratings FSRS, the recall model and the reports already use, so nothing
-downstream changes. Students can overrule a mark they think is wrong; the
-override is kept beside the system rating so grader accuracy can be measured.
+downstream changes. The student cannot change the mark: every rating comes
+from the system.
 """
 from __future__ import annotations
 
@@ -19,9 +19,7 @@ from .ratings import SelfRating
 class GradedAnswer:
     score: float            # grader output, 0-1
     seconds: float          # time from showing the question to submitting
-    rating: SelfRating      # rating used for scheduling
-    system_rating: SelfRating
-    overridden: bool = False
+    rating: SelfRating      # rating used for scheduling, worked out by the system
 
 
 def normalise(text: str) -> str:
@@ -42,11 +40,5 @@ def to_rating(score: float, seconds: float, model_answer: str, params: GradingPa
 
 def grade(score: float, seconds: float, model_answer: str, params: GradingParams = GRADING) -> GradedAnswer:
     r = to_rating(score, seconds, model_answer, params)
-    return GradedAnswer(score, seconds, r, r)
+    return GradedAnswer(score, seconds, r)
 
-
-def override_correct(answer: GradedAnswer) -> GradedAnswer:
-    """The student says "I was right": count it as Good, keep the system's own rating for evaluation."""
-    if answer.rating is not SelfRating.AGAIN and answer.rating is not SelfRating.HARD:
-        return answer
-    return GradedAnswer(answer.score, answer.seconds, SelfRating.GOOD, answer.system_rating, True)

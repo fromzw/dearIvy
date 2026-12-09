@@ -5,17 +5,17 @@ const labels: Record<Rating, string> = { again: 'Again', hard: 'Hard', good: 'Go
 const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 const fullDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
-/** What to try next, from the week's ratings. */
+/** What to try next, from how the week's typed answers were marked. */
 function nextStep(r: Record<Rating, number>, total: number): string {
-  if (!total) return 'Rate a few study cards this week and I’ll suggest what to work on next.'
+  if (!total) return 'Answer a few study cards this week and I’ll suggest what to work on next.'
   const top = (Object.keys(labels) as Rating[]).reduce((a, b) => (r[b] > r[a] ? b : a))
-  if (top === 'again') return 'Again was your most common rating, so these cards are still new to you. Reread the parts before reviewing, and keep each review session short.'
-  if (top === 'hard') return 'Hard was your most common rating. Try recalling the answer out loud before you reveal it, and use the hints on Struggling topics.'
-  if (top === 'good') return 'Good was your most common rating, so your review intervals are growing. Keep the daily review short and steady.'
-  return 'Easy was your most common rating. Your cards are spacing out well, so this is a good week to add new notes.'
+  if (top === 'again') return 'Most of your answers this week were marked Again, so these cards are still new to you. Reread the parts before reviewing, and keep each review session short.'
+  if (top === 'hard') return 'Most of your answers were partly right (Hard). Check what the model answers add to yours, and use the hints on Struggling topics.'
+  if (top === 'good') return 'Most of your answers were correct (Good), so your review intervals are growing. Keep the daily review short and steady.'
+  return 'Most of your answers were correct and quick (Easy). Your cards are spacing out well, so this is a good week to add new notes.'
 }
 
-/** Weekly report (Figure 4.13): this week's focus time and self-ratings, from the student's own record. */
+/** Weekly report (Figure 4.13): this week's focus time and how the student's answers were marked, from the student's own record. */
 export function Reports({ week }: { week: Activity }) {
   const mins = week.focusWeek.map((m) => Math.round(m))
   const max = Math.max(1, ...mins)
@@ -42,7 +42,7 @@ export function Reports({ week }: { week: Activity }) {
             : 'No focus intervals finished yet this week. Start one in Focus mode.'}</p>
         </figure>
         <figure className="tile">
-          <figcaption>Self-ratings this week</figcaption>
+          <figcaption>Answers marked this week</figcaption>
           <ul className="hbars">
             {ratings.map(([k, n]) => (
               <li key={k}><span>{labels[k]}</span><span className="bar"><span style={{ width: `${(n / rmax) * 100}%` }} /></span><span>{n}</span></li>

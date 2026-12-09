@@ -6,7 +6,11 @@ import { isMac, type QuietState } from '../hooks/useQuietMode'
 import { phoneSite } from '../phone/pairing'
 import { spotifyEmbed } from '../lib/spotify'
 import { powerModes, type PowerMode } from '../lib/power'
-import { animatedBgs, backgrounds, clockStyles, glassStyles, glows, modeNames, motions, overlays, ringStyles, themes, type Background, type CardTiming, type Mode, type Prefs, type Theme } from '../prefs'
+import { askToNotify, canNotify, notifyAllowed, unlockAudio } from '../lib/alerts'
+import {
+  animatedBgs, backgrounds, clockStyles, focusLengths, glassStyles, glows, longBreaks, longEveryChoices, modeNames, motions, overlays, reminderTimes, ringStyles, shortBreaks, themes,
+  type Background, type CardTiming, type Mode, type Prefs, type Theme,
+} from '../prefs'
 
 const bgHint = (b: Background) => (b === 'Chrome' ? 'default · animated' : animatedBgs.includes(b) ? 'animated' : '')
 const lookNote = (ms: Mode[]) => {
@@ -71,6 +75,9 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [, setAsked] = useState(0) // redraws once the browser answers the notification question
+  const notifyNote = (on: boolean) => !on ? '' : notifyAllowed() ? ' · with a notification when DearIvy is in the background'
+    : canNotify() && Notification.permission === 'denied' ? ' · notifications are blocked for this site, so only inside DearIvy' : ''
   const upload = async (f: File) => {
     setErr(null)
     if (!f.type.startsWith('image/')) return setErr('Please choose a picture (JPEG, PNG or WebP).')
@@ -161,14 +168,29 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
       </div>
       <div className="seg-row">
         <Segmented label="Focus length" value={prefs.focusMin} set={(v) => set({ focusMin: v })}
-          options={[[15, '15 min'], [25, '25 min'], [45, '45 min'], [60, '60 min']]} />
+          options={focusLengths.map((m) => [m, `${m} min`])} />
+        <Segmented label="Short break" value={prefs.shortMin} set={(v) => set({ shortMin: v })}
+          options={shortBreaks.map((m) => [m, `${m} min`])} />
+        <Segmented label="Long break" value={prefs.longMin} set={(v) => set({ longMin: v })}
+          options={longBreaks.map((m) => [m, `${m} min`])} />
+        <Segmented label="Long break after" value={prefs.longEvery} set={(v) => set({ longEvery: v })}
+          options={longEveryChoices.map((n) => [n, `${n} intervals`])} />
         <Segmented<CardTiming> label="Show study cards" value={prefs.cardTiming} set={(v) => set({ cardTiming: v })}
           options={[['after', 'After focus'], ['now', 'Right away'], ['session', 'End of session']]} />
         <Segmented label="Daily review limit" value={prefs.dailyReviews} set={(v) => set({ dailyReviews: v })}
           options={[[20, '20 cards'], [50, '50 cards'], [100, '100 cards'], [200, '200 cards']]} />
       </div>
       <div className="toggles">
-        <Toggle label="Focus guard" sub="Restart the interval if you leave the study page" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />
+        <Toggle label="Focus guard" sub="Restart the interval if you leave the study page or open DearIvy on another device" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />
+        <Toggle label="Break reminders" on={prefs.breakAlerts}
+          set={(v) => { set({ breakAlerts: v }); if (v) { unlockAudio(); void askToNotify().then(() => setAsked((n) => n + 1)) } }}
+          sub={`A soft chime when a break starts, and again 30 seconds before focus comes back${notifyNote(prefs.breakAlerts)}`} />
+        <Toggle label="Review reminders" on={prefs.reviewReminders}
+          set={(v) => { set({ reviewReminders: v }); if (v) void askToNotify().then(() => setAsked((n) => n + 1)) }}
+          sub={`Once a day, when you have cards due${notifyNote(prefs.reviewReminders)}`} />
+        {prefs.reviewReminders && (
+          <Segmented label="Remind me at" value={prefs.reminderAt} set={(v) => set({ reminderAt: v })} options={reminderTimes.map((t) => [t, t])} />
+        )}
         <Toggle label="Mute notifications during focus" on={prefs.muteNotifs} set={(v) => set({ muteNotifs: v })}
           sub={quiet === 'web' ? 'Works in the desktop app. On a phone, turn on Do Not Disturb yourself.' : isMac() ? 'Turns on a Focus while the timer runs, and off again after' : 'Hides notification pop-ups while the timer runs, then brings them back'} />
         {prefs.muteNotifs && quiet === 'needs-setup' && (

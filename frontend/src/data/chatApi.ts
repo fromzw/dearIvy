@@ -101,8 +101,9 @@ const clock = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '
 const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)]
 let quiz: { q: string; a: string; topic: string } | null = null
 
+// Only topics with answers count: a topic not started has no mastery yet, just the model's starting value.
 function weakest(topics: Topic[]) {
-  return [...topics].sort((a, b) => a.mastery - b.mastery)[0]
+  return [...topics].filter((t) => t.level !== 'new').sort((a, b) => a.mastery - b.mastery)[0]
 }
 
 type Rule = [RegExp, (ctx: ChatContext, text: string) => IvyReply]
@@ -158,6 +159,11 @@ const rules: Rule[] = [
   })],
   [/what (should|do) i (review|study|revise)|\breview\b|\bdue\b|\bweak|struggl/i, (ctx) => {
     const w = weakest(ctx.topics)
+    if (!w && ctx.topics.length) return {
+      text: `You haven’t answered any cards yet, so no topic has a mastery score.${ctx.reviewsDue ? ` ${ctx.reviewsDue} new card${ctx.reviewsDue === 1 ? ' is' : 's are'} ready in Review to get you started.` : ' Finish a part in Focus mode and I’ll check in with a few.'}`,
+      actions: ctx.reviewsDue ? [{ label: 'Start reviewing', do: 'review' }] : undefined,
+      follow: ['Plan my next hour'],
+    }
     if (!w) return { text: 'There’s nothing to review yet. Upload your notes under Notes & cards and I’ll draft study cards from them.', follow: ['Plan my next hour'] }
     return {
       text: `You have ${ctx.reviewsDue} card${ctx.reviewsDue === 1 ? '' : 's'} due. ${w.name} needs the most care right now (${Math.round(w.mastery * 100)}% mastery), so I’d start there and finish with a couple of easy ones.`,

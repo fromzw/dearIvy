@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { AnswerCheck } from '../components/AnswerCheck'
+import { AnswerCheck, type AnswerDetail } from '../components/AnswerCheck'
 import { IvyMark } from '../components/IvyMark'
 import type { Rating } from '../data/mock'
 import type { ReviewCard } from '../data/sample'
@@ -11,7 +11,7 @@ interface Props {
   intervals: (card: ReviewCard) => Record<Rating, string>
   /** Cards of a Struggling topic show their hint (Section 4.6.4). */
   struggling: (card: ReviewCard) => boolean
-  onRate: (card: ReviewCard, r: Rating, revealMs: number) => void
+  onRate: (card: ReviewCard, r: Rating, detail: AnswerDetail) => void
   onRevealChange: (revealed: boolean) => void
   onBack: () => void
 }
@@ -25,8 +25,7 @@ export function ReviewMode({ queue, done, intervals, struggling, onRate, onRevea
   const total = queue.length
 
   useEffect(() => { onRevealChange(false) }, [done, onRevealChange])
-  // The answer time (shown to submitted) stands in for the old reveal time.
-  const rate = (r: Rating, seconds: number) => { onRevealChange(false); onRate(card, r, Math.round(seconds * 1000)) }
+  const rate = (r: Rating, detail: AnswerDetail) => { onRevealChange(false); onRate(card, r, detail) }
 
   if (!card) {
     return (
@@ -52,8 +51,8 @@ export function ReviewMode({ queue, done, intervals, struggling, onRate, onRevea
         <p className="review-meta">{card.topic} · Tier {card.tier}</p>
         <h2 className="display review-q">{card.question}</h2>
         {struggling(card) && card.hint && <p className="card-hint">Hint: {card.hint}</p>}
-        <AnswerCheck key={card.id} modelAnswer={card.answer} intervals={intervals(card)}
-          onChecked={onRevealChange} onRated={(r, d) => rate(r, d.seconds)} autoFocus />
+        <AnswerCheck key={card.id} question={card.question} modelAnswer={card.answer} intervals={intervals(card)}
+          onChecked={onRevealChange} onRated={rate} autoFocus />
       </article>
     </div>
   )
