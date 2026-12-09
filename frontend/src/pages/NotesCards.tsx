@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { ClassroomBrowser, GoogleLogo } from '../components/ClassroomBrowser'
 import { Back, Chevron, Close, Doc, Flag, Pen, Upload } from '../components/Icons'
 import type { User } from '../data/authApi'
-import { dropCard, editCard, MY_NOTES, removeMaterial, renameMaterial, uploadFiles, useLibrary, useSyncNotice, type Material } from '../data/library'
+import { addOwnCard, dropCard, editCard, MY_NOTES, removeMaterial, renameMaterial, uploadFiles, useLibrary, useSyncNotice, type Material } from '../data/library'
 import { ACCEPT, kindName } from '../lib/extract'
 import { googleAvailability } from '../lib/googleClassroom'
-import { TIERS } from '../learning/cardRules'
+import { LIMITS, TIERS, type Tier } from '../learning/cardRules'
 import { noteStudy, readingOf, useLearner } from '../learning/learner'
 
 const mins = (secs: number) => (secs < 60 ? `${Math.round(secs)} s` : secs < 3600 ? `${Math.round(secs / 60)} min` : `${Math.floor(secs / 3600)} h ${Math.round((secs % 3600) / 60)} min`)
@@ -85,6 +85,8 @@ export function NotesCards({ user, setUser, onStudy, onLecture, onAccount }: Pro
 function MaterialDetail({ m, onBack, onStudy, onLecture }: { m: Material; onBack: () => void; onStudy: () => void; onLecture: () => void }) {
   const [editing, setEditing] = useState<number | null>(null)
   const [text, setText] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [adding, setAdding] = useState(false)
   const [title, setTitle] = useState<string | null>(null)
   const [confirm, setConfirm] = useState(false)
   useEffect(() => setConfirm(false), [m.id])
@@ -134,20 +136,27 @@ function MaterialDetail({ m, onBack, onStudy, onLecture }: { m: Material; onBack
               : aiDone ? `DearIvy’s card writer has done ${aiDone} of ${m.sections.length} parts. The rest use quick cards drafted on this device until it gets to them.`
                 : 'Quick cards drafted on this device. Log in and DearIvy’s card writer replaces them with cards at all five levels, checked against your note.'}
           </p>
+          {adding ? <AddCard m={m} onClose={() => setAdding(false)} />
+            : <button className="btn btn-ghost sm add-card" onClick={() => setAdding(true)}>+ Write your own card</button>}
           {!m.cards.length && <p className="muted small">No cards could be drafted from this file. You can still read it in Focus mode and ask Ivy about it.</p>}
           <ul className="card-list">
             {m.cards.map((c) => (
               <li key={c.id}>
                 <small className="muted">Tier {c.tier} · {TIERS[c.tier]?.level} · {m.sections[c.section]?.title}</small>
                 {editing === c.id ? (
-                  <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) editCard(m.id, c.id, text.trim()); setEditing(null) }}>
-                    <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} autoFocus />
+                  <form onSubmit={(e) => { e.preventDefault(); if (text.trim() && answer.trim()) editCard(m.id, c.id, { question: text.trim(), answer: answer.trim() }); setEditing(null) }}>
+                    <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={LIMITS.question} autoFocus aria-label="Question" />
+                    <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={2} maxLength={LIMITS.answer} aria-label="Answer" />
                     <button className="btn btn-accent sm">Save</button>
+                    <button type="button" className="btn btn-ghost sm" onClick={() => setEditing(null)}>Cancel</button>
                   </form>
-                ) : <p>{c.question}</p>}
-                <p className="muted small card-answer">{c.answer}</p>
+                ) : <>
+                  <p>{c.question}</p>
+                  <p className="muted small card-answer">{c.answer}</p>
+                </>}
                 <div className="card-tools">
-                  <button className="link-btn" onClick={() => { setText(c.question); setEditing(c.id) }}><Pen size={14} /> Edit</button>
+                  {c.own && <small className="muted">Your card</small>}
+                  <button className="link-btn" onClick={() => { setText(c.question); setAnswer(c.answer); setEditing(c.id) }}><Pen size={14} /> Edit</button>
                   <button className="link-btn" onClick={() => dropCard(m.id, c.id)}><Flag size={14} /> Remove</button>
                 </div>
               </li>
@@ -163,5 +172,43 @@ function MaterialDetail({ m, onBack, onStudy, onLecture }: { m: Material; onBack
           : <button className="btn btn-ghost" onClick={() => setConfirm(true)}>Remove note</button>}
       </div>
     </div>
+  )
+}
+
+/** A card the student writes for a part of the note (Section 4.8.1: origin STUDENT, no checks). */
+function AddCard({ m, onClose }: { m: Material; onClose: () => void }) {
+  const [section, setSection] = useState(0)
+  const [tier, setTier] = useState<Tier>(1)
+  const [q, setQ] = useState('')
+  const [a, setA] = useState('')
+  const [hint, setHint] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const save = (e: FormEvent) => {
+    e.preventDefault()
+    if (!q.trim() || !a.trim()) return setErr('Write a question and its answer.')
+    if (!addOwnCard(m.id, { section, tier, question: q.trim(), answer: a.trim(), hint: hint.trim() || 'Think back to this part of your notes.' })) return setErr('This note has as many cards as it can hold. Remove a few first.')
+    setQ(''); setA(''); setHint(''); setErr(null); onClose()
+  }
+  return (
+    <form className="add-card-form" onSubmit={save}>
+      <div className="field-row">
+        <label className="field"><span>Part</span>
+          <select value={section} onChange={(e) => setSection(Number(e.target.value))}>{m.sections.map((s, i) => <option key={i} value={i}>{s.title}</option>)}</select>
+        </label>
+        <label className="field"><span>Level</span>
+          <select value={tier} onChange={(e) => setTier(Number(e.target.value) as Tier)}>
+            {([1, 2, 3, 4, 5] as Tier[]).map((t) => <option key={t} value={t}>Tier {t} · {TIERS[t].level}</option>)}
+          </select>
+        </label>
+      </div>
+      <label className="field"><span>Question</span><textarea value={q} onChange={(e) => setQ(e.target.value)} rows={2} maxLength={LIMITS.question} autoFocus /></label>
+      <label className="field"><span>Answer</span><textarea value={a} onChange={(e) => setA(e.target.value)} rows={2} maxLength={LIMITS.answer} /></label>
+      <label className="field"><span>Hint (optional)</span><input value={hint} onChange={(e) => setHint(e.target.value)} maxLength={LIMITS.hint} /></label>
+      {err && <p className="form-error" role="alert">{err}</p>}
+      <div className="panel-actions">
+        <button className="btn btn-accent sm">Add card</button>
+        <button type="button" className="btn btn-ghost sm" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
   )
 }

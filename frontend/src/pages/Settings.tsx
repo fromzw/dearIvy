@@ -164,6 +164,8 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
           options={[[15, '15 min'], [25, '25 min'], [45, '45 min'], [60, '60 min']]} />
         <Segmented<CardTiming> label="Show study cards" value={prefs.cardTiming} set={(v) => set({ cardTiming: v })}
           options={[['after', 'After focus'], ['now', 'Right away'], ['session', 'End of session']]} />
+        <Segmented label="Daily review limit" value={prefs.dailyReviews} set={(v) => set({ dailyReviews: v })}
+          options={[[20, '20 cards'], [50, '50 cards'], [100, '100 cards'], [200, '200 cards']]} />
       </div>
       <div className="toggles">
         <Toggle label="Focus guard" sub="Restart the interval if you leave the study page" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />

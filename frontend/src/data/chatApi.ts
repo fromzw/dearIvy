@@ -29,6 +29,8 @@ export interface ChatContext {
   nextPart: string
   topics: Topic[]
   focusMin: number
+  /** A study card on screen whose answer the student hasn't revealed yet (the spoiler lock, Section 4.6.6). */
+  hiddenCard?: { question: string; answer: string; topic: string; hint?: string } | null
 }
 
 export const starters = ['What should I review?', 'Quiz me', 'Plan my next hour', "I'm a bit tired"]
@@ -198,8 +200,35 @@ export function askIvy(text: string, ctx: ChatContext): Promise<IvyReply> {
   return new Promise((res) => setTimeout(() => res(reply), 650 + Math.min(1100, reply.text.length * 6)))
 }
 
+/**
+ * Spoiler lock (Section 4.6.6, FR18): while a study card's answer is still hidden, Ivy won't answer a question
+ * about that card. She asks the student to try recalling first, and answers once the answer is revealed.
+ */
+function spoils(text: string, card: NonNullable<ChatContext['hiddenCard']>): boolean {
+  const asked = new Set(terms(text))
+  if (!asked.size) return false
+  const about = new Set([...terms(card.question), ...terms(card.answer), ...terms(card.topic)])
+  return /\b(answer|card|this one|the question)\b/i.test(text) || [...asked].some((w) => about.has(w))
+}
+
 function respond(text: string, ctx: ChatContext): IvyReply {
   const t = text.trim()
+  if (ctx.hiddenCard && /\bhint\b/i.test(t) && !quiz) {
+    return {
+      text: ctx.hiddenCard.hint ? `Here’s a nudge for your card: ${ctx.hiddenCard.hint}` : 'Read the question again slowly and pick out its key word. What do your notes say about it?',
+      actions: [{ label: 'Back to my card', do: 'review' }],
+    }
+  }
+  if (ctx.hiddenCard && spoils(t, ctx.hiddenCard)) {
+    return {
+      text: pick([
+        'That sounds like the card you’re on, so I’ll keep it a secret for now. Have a go at recalling it first, even a rough guess helps it stick. Reveal the answer, then ask me again and I’ll explain.',
+        'Nice try! You have a card open with that answer still hidden. Give it your best recall first. Once you’ve revealed it, I’m happy to go through it with you.',
+      ]),
+      actions: [{ label: 'Back to my card', do: 'review' }],
+      follow: ['Give me a hint', 'Plan my next hour'],
+    }
+  }
   // An open quiz question: check the student's attempt against the card before anything else.
   if (quiz && !/hint|answer|give up|another|next|quiz|tell me/i.test(t)) {
     const want = new Set(terms(quiz.a))
