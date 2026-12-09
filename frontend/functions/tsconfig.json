@@ -11,5 +11,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["**/*.ts", "../src/data/accountRules.ts"]
+  "include": ["**/*.ts", "../src/data/accountRules.ts", "../src/data/providers.ts"]
 }
