@@ -17,7 +17,7 @@ self.addEventListener('fetch', (e) => {
   // Pages: network first so updates arrive, cache when offline.
   if (req.mode === 'navigate') {
     // Standalone pages (privacy, terms) are fetched as they are and never stand in for the app.
-    if (/\.html$/.test(new URL(req.url).pathname) && !/\/index\.html$/.test(new URL(req.url).pathname)) return
+    if (/^\/(privacy|terms)(\.html)?$/.test(new URL(req.url).pathname)) return
     e.respondWith(fetch(req).then((res) => { caches.open(CACHE).then((c) => c.put('./index.html', res.clone())); return res }).catch(() => caches.match('./index.html')))
     return
   }
