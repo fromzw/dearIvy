@@ -37,6 +37,7 @@ import { SocialError, verifyGoogle, type SocialProfile } from '../lib/social'
 import { checkCode, CODE_TABLE, CodeError, codesOn, forgetCode, sendCode, type MailEnv } from '../lib/emailCode'
 import { deleteAllNotes, NOTE_TABLES, NoteError, notesRoute } from '../lib/notes'
 import { CARD_TABLE, CardError, draftCards, explainTerm, type CardEnv } from '../lib/cards'
+import { RELAY_TABLES, relayRoute } from '../lib/relay'
 
 // The parts of the D1 binding this file uses.
 interface D1Stmt {
@@ -54,7 +55,7 @@ interface Env extends MailEnv, CardEnv {
   DB?: D1Database
   GOOGLE_CLIENT_ID?: string // defaults to DearIvy's own client
 }
-interface Context { request: Request; env: Env; params: { path?: string | string[] } }
+interface Context { request: Request; env: Env; params: { path?: string | string[] }; waitUntil?: (p: Promise<unknown>) => void }
 
 interface Row {
   id: string; name: string; username: string; email: string; birthday: string; photo: string | null
@@ -153,6 +154,7 @@ const SCHEMA = [
   CODE_TABLE,
   ...NOTE_TABLES,
   CARD_TABLE,
+  ...RELAY_TABLES,
 ]
 
 // Tables are created on first use, so a new database needs no setup step.
@@ -513,12 +515,15 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
   throw new HttpError(404, 'Not found.')
 }
 
-export async function onRequest({ request, env, params }: Context): Promise<Response> {
+export async function onRequest(ctx: Context): Promise<Response> {
+  const { request, env, params } = ctx
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
   const path = (Array.isArray(params.path) ? params.path : [params.path ?? '']).join('/')
   try {
     if (!env.DB) throw new HttpError(503, 'DearIvy’s account server isn’t set up yet. Please try again later.', 'no_database')
     await ensureSchema(env.DB)
+    const relayed = await relayRoute(env.DB, request, path, CORS, (p) => ctx.waitUntil?.(p))
+    if (relayed) return relayed
     return await route(env.DB, env, request, path)
   } catch (e) {
     if (e instanceof HttpError || e instanceof CodeError || e instanceof NoteError || e instanceof CardError) return json({ error: e.message, code: e.code }, e.status)

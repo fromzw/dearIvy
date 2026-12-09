@@ -1,6 +1,6 @@
 /**
  * The live link between a paired phone and the laptop. Both sides post short messages to a private, randomly named
- * channel on ntfy.sh (a free, open publish/subscribe service that needs no account) and listen on the same channel.
+ * channel on DearIvy's own relay (functions/lib/relay.ts) and listen on the same channel.
  * No names or notes are sent: only the timer's state and these words.
  *
  * Phone to laptop:
@@ -32,8 +32,10 @@ export interface LinkState {
   mode?: 'focus' | 'lecture' | 'review' | 'ivy' // the laptop's mode; Lecture and Review have no timer
 }
 
-/** The relay. VITE_RELAY points DearIvy at a self-hosted ntfy server instead. */
-export const RELAY: string = import.meta.env.VITE_RELAY || 'https://ntfy.sh/'
+/** The relay: this site's own when it is served from Cloudflare, otherwise the published site's. VITE_RELAY
+ * points DearIvy at another relay that speaks the same protocol (an ntfy server does). */
+const sameSite = typeof location !== 'undefined' && /^(dearivy\.site|([\w-]+\.)?dearivy\.pages\.dev)$/.test(location.hostname)
+export const RELAY: string = import.meta.env.VITE_RELAY || `${sameSite ? location.origin : 'https://dearivy.site'}/api/relay/`
 
 /** While paired the laptop resends its state this often; the phone unpairs after LAPTOP_SILENT_MS without a word. */
 export const HEARTBEAT_MS = 20_000
