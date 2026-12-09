@@ -13,6 +13,9 @@
 //   POST   /api/me/logins        connect Google to the signed-in account
 //   DELETE /api/me/logins/:name  disconnect one
 //   GET|PUT|DELETE /api/me/notes…, GET|PUT /api/me/learner  the student's notes and learner model (functions/lib/notes.ts)
+//   POST   /api/auth/reset       forgot password: email a code ({ email }), or set a new password ({ email, code, next })
+//   POST   /api/me/password/check  check the password before a reset of learning progress
+//   POST   /api/me/explain       explain a highlighted term from the student's own slides (functions/lib/cards.ts)
 //   POST   /api/me/cards         draft and check study cards for one part of a note (functions/lib/cards.ts)
 //
 // Passwords never reach the server as typed. The app stretches each one with PBKDF2-SHA256
@@ -33,7 +36,8 @@ import { GOOGLE_WEB_CLIENT_ID, PROVIDER_NAME, PROVIDERS, type Provider, type Pro
 import { SocialError, verifyGoogle, type SocialProfile } from '../lib/social'
 import { checkCode, CODE_TABLE, CodeError, codesOn, forgetCode, sendCode, type MailEnv } from '../lib/emailCode'
 import { deleteAllNotes, NOTE_TABLES, NoteError, notesRoute } from '../lib/notes'
-import { CARD_TABLE, CardError, draftCards, type CardEnv } from '../lib/cards'
+import { CARD_TABLE, CardError, draftCards, explainTerm, type CardEnv } from '../lib/cards'
+import { RELAY_TABLES, relayRoute } from '../lib/relay'
 
 // The parts of the D1 binding this file uses.
 interface D1Stmt {
@@ -51,7 +55,7 @@ interface Env extends MailEnv, CardEnv {
   DB?: D1Database
   GOOGLE_CLIENT_ID?: string // defaults to DearIvy's own client
 }
-interface Context { request: Request; env: Env; params: { path?: string | string[] } }
+interface Context { request: Request; env: Env; params: { path?: string | string[] }; waitUntil?: (p: Promise<unknown>) => void }
 
 interface Row {
   id: string; name: string; username: string; email: string; birthday: string; photo: string | null
@@ -150,6 +154,7 @@ const SCHEMA = [
   CODE_TABLE,
   ...NOTE_TABLES,
   CARD_TABLE,
+  ...RELAY_TABLES,
 ]
 
 // Tables are created on first use, so a new database needs no setup step.
@@ -279,6 +284,34 @@ async function login(db: D1Database, b: Record<string, unknown>) {
   }
   await db.prepare('DELETE FROM login_fails WHERE key = ?').bind(ident).run()
   return json({ user: await publicUser(db, user), ...(await newSession(db, user.id, b.remember !== false)) })
+}
+
+/**
+ * Forgot password. With only an email, a code is sent if an account has that email (the answer is the same
+ * either way, so it can't be used to find out who has an account). With the code and a new password key,
+ * the password is replaced, every other session ends and the student is logged in.
+ */
+async function resetPassword(db: D1Database, env: Env, b: Record<string, unknown>) {
+  if (!codesOn(env)) throw new HttpError(503, 'Resetting a password by email isn’t set up on this site yet.', 'no_email')
+  const email = normEmail(String(b.email ?? ''))
+  if (!emailOk(email)) throw new HttpError(400, 'Please enter the email you signed up with.')
+  if (await tooManyFails(db, `reset:${email}`)) throw new HttpError(429, 'Too many tries. Please wait 15 minutes and try again.')
+  const user = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first<Row>()
+  if (typeof b.code !== 'string' || !b.code.trim()) {
+    const wait = user ? await sendCode(env, db, email, user.name, 'reset') : 60
+    return json({ codeSent: true, email, wait })
+  }
+  const key = passwordKey(b.next)
+  if (!user) { await noteFail(db, `reset:${email}`); throw new HttpError(400, 'That code isn’t right. Check the email and try again.', 'bad_code') }
+  await checkCode(db, email, b.code)
+  const salt = randomHex(16)
+  await db.batch([
+    db.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?').bind(salt, await hashKey(key, salt), user.id),
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+    db.prepare('DELETE FROM login_fails WHERE key = ? OR key = ? OR key = ?').bind(email, user.username, `reset:${email}`),
+  ])
+  await forgetCode(db, email)
+  return json({ user: await publicUser(db, { ...user, hash: 'set' }), ...(await newSession(db, user.id, b.remember !== false)) })
 }
 
 async function updateMe(db: D1Database, me: Row, b: Record<string, unknown>) {
@@ -415,6 +448,7 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
   if (path === 'auth/signup' && m === 'POST') return signup(db, env, await body(req))
   if (path === 'auth/login' && m === 'POST') return login(db, await body(req))
   if (path === 'auth/providers' && m === 'GET') return json(providerIds(env))
+  if (path === 'auth/reset' && m === 'POST') return resetPassword(db, env, await body(req))
   if (path === 'auth/social' && m === 'POST') return socialLogin(db, env, await body(req))
   if (path === 'auth/social/finish' && m === 'POST') return socialFinish(db, env, await body(req))
   if (path === 'auth/logout' && m === 'POST') {
@@ -462,6 +496,12 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
       const r = await notesRoute(db, me.id, req, path, CORS)
       if (r) return r
     }
+    if (path === 'me/password/check' && m === 'POST') {
+      if (await tooManyFails(db, `check:${me.id}`)) throw new HttpError(429, 'Too many tries. Please wait 15 minutes and try again.')
+      try { await checkPassword(me, (await body(req)).key) } catch (e) { if ((e as HttpError).code === 'wrong_password') await noteFail(db, `check:${me.id}`); throw e }
+      return json({ ok: true })
+    }
+    if (path === 'me/explain' && m === 'POST') return json(await explainTerm(env, db, me.id, await body(req)))
     if (path === 'me/cards' && m === 'POST') return json(await draftCards(env, db, me.id, await body(req)))
     const unlink = /^me\/logins\/(google)$/.exec(path)
     if (unlink && m === 'DELETE') {
@@ -475,12 +515,15 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
   throw new HttpError(404, 'Not found.')
 }
 
-export async function onRequest({ request, env, params }: Context): Promise<Response> {
+export async function onRequest(ctx: Context): Promise<Response> {
+  const { request, env, params } = ctx
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
   const path = (Array.isArray(params.path) ? params.path : [params.path ?? '']).join('/')
   try {
     if (!env.DB) throw new HttpError(503, 'DearIvy’s account server isn’t set up yet. Please try again later.', 'no_database')
     await ensureSchema(env.DB)
+    const relayed = await relayRoute(env.DB, request, path, CORS, (p) => ctx.waitUntil?.(p))
+    if (relayed) return relayed
     return await route(env.DB, env, request, path)
   } catch (e) {
     if (e instanceof HttpError || e instanceof CodeError || e instanceof NoteError || e instanceof CardError) return json({ error: e.message, code: e.code }, e.status)
