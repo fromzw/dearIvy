@@ -88,7 +88,6 @@ function MusicPulse({ power }: { power: PowerLevel }) {
       const idle = 0.12 + Math.sin(now / 1600) * 0.06
       bass += ((lv ? lv.bass : idle) - bass) * (lv && pace.live ? Math.min(1, 0.35 * 60 / pace.live) : 0.35)
       el.style.setProperty('--beat', bass.toFixed(3))
-      el.style.setProperty('--shine', (lv ? lv.high : 0.05).toFixed(3))
       el.classList.toggle('live', !!lv)
       bars.forEach((b, i) => {
         const v = lv ? lv.bands[Math.floor((i / BARS) * lv.bands.length)] / 255 : 0.08 + Math.sin(now / 900 + i * 0.5) * 0.04

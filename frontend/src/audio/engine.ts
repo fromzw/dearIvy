@@ -597,26 +597,3 @@ export function setVolume(v: number) {
   volume = v
   if (ctx) master.gain.setTargetAtTime(v, ctx.currentTime, 0.1)
 }
-
-/** Renders a few seconds of a track offline, for tests and previews. */
-export async function renderPreview(id: SoundId, seconds = 8, sampleRate = 22050) {
-  const off = new OfflineAudioContext(2, sampleRate * seconds, sampleRate)
-  const out = off.createGain(); out.connect(off.destination)
-  const rv = off.createConvolver(); rv.buffer = impulse(off as unknown as AudioContext, 2.6, 2.8)
-  const wet = off.createGain(); wet.gain.value = 0.28; rv.connect(wet).connect(off.destination)
-  const prevRv = reverb; reverb = rv
-  const prevNoise = noiseBuf; noiseBuf = null
-  const c = off as unknown as AudioContext
-  const tr = tracks[id]
-  const level = c.createGain(); level.gain.value = tr.gain ?? 1; level.connect(out)
-  const tone = filt(c, 'lowpass', tr.lpf ?? 16000, 0.5); tone.connect(level)
-  const send = c.createGain(); send.gain.value = tr.gain ?? 1; send.connect(rv)
-  const k = kit(c, tone); const i = instruments(c, tone, send)
-  const d = 60 / tr.bpm / 4
-  for (let step = 0, t = 0.05; t < seconds; step++, t += d) {
-    const s = step % 16
-    tr.step(s, Math.floor(step / 16) % tr.bars, t + (s % 2 ? tr.swing * d : 0), d, k, i)
-  }
-  reverb = prevRv; noiseBuf = prevNoise
-  return off.startRendering()
-}
