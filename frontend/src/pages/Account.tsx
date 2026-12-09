@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { AuthForms, Avatar, PhotoPicker } from '../components/AuthForms'
 import { IvyMark } from '../components/IvyMark'
-import { ageFrom, changePassword, deleteAccount, exportData, logOut, passwordProblem, saveProfile, updateUser, type User } from '../data/authApi'
+import { ageFrom, changePassword, connectLogin, deleteAccount, disconnectLogin, exportData, logOut, passwordProblem, saveProfile, updateUser, type User } from '../data/authApi'
+import { PROVIDER_NAME, PROVIDERS, type Provider } from '../data/providers'
+import { ProviderLogo, useProviders } from '../components/SocialSignIn'
+import { socialCredential } from '../lib/socialSignIn'
 import { freshLink, myPlaylists, spotifyAvailability, startSpotifyLink, type SpotifyPlaylist } from '../lib/spotifyAuth'
 import type { SpotifyFull } from '../lib/spotifyPlayer'
 import { ClassroomBrowser, GoogleLogo } from '../components/ClassroomBrowser'
@@ -41,7 +44,8 @@ export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpo
       <SpotifyConnection user={user} setUser={setUser} spotifyUrl={spotifyUrl} onPlay={onPlaySpotify} notice={spotifyNotice} full={spotifyFull} />
       <GoogleConnection user={user} setUser={setUser} />
       <p className="section-label">Security</p>
-      <PasswordRow user={user} />
+      <PasswordRow user={user} setUser={setUser} />
+      <SignInMethods user={user} setUser={setUser} />
       <div className="panel-actions">
         <button className="btn btn-ghost" onClick={() => exportData(user, exportExtra())}>Download my data</button>
         <button className="btn btn-ghost" onClick={() => { logOut(); setUser(null) }}>Log out</button>
@@ -257,7 +261,46 @@ function SpotifyLogo() {
   )
 }
 
-function PasswordRow({ user }: { user: User }) {
+/** Account > Security: the Google, Apple and Facebook accounts that can log in to this one. */
+function SignInMethods({ user, setUser }: { user: User; setUser: (u: User) => void }) {
+  const ids = useProviders()
+  const [busy, setBusy] = useState<Provider | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const linked = user.logins ?? []
+  const shown = PROVIDERS.filter((p) => linked.includes(p) || ids?.[p])
+  if (!shown.length) return null
+  const noPassword = user.hasPassword === false
+
+  const run = async (p: Provider, f: () => Promise<User>) => {
+    setErr(null); setBusy(p)
+    try { setUser(await f()) } catch (x) { setErr((x as Error).message) } finally { setBusy(null) }
+  }
+  return (
+    <>
+      {shown.map((p) => {
+        const on = linked.includes(p)
+        const last = on && noPassword && linked.length <= 1
+        return (
+          <div key={p} className="toggle-row conn-row">
+            <span className={`conn-logo ${p}`} aria-hidden="true"><ProviderLogo provider={p} size={20} /></span>
+            <div>
+              <span>Sign in with {PROVIDER_NAME[p]}</span>
+              <small>{on ? (last ? `This is how you log in. Set a password above before disconnecting ${PROVIDER_NAME[p]}.` : `You can log in with your ${PROVIDER_NAME[p]} account.`)
+                : `Connect your ${PROVIDER_NAME[p]} account to log in with it next time.`}</small>
+            </div>
+            {on ? <button className="btn btn-ghost sm" disabled={busy !== null || last} onClick={() => void run(p, () => disconnectLogin(p))}>{busy === p ? 'One moment…' : 'Disconnect'}</button>
+              : <button className="btn btn-ghost sm" disabled={busy !== null || !ids} onClick={() => void run(p, async () => connectLogin(await socialCredential(p, ids!)))}>{busy === p ? `Waiting for ${PROVIDER_NAME[p]}…` : 'Connect'}</button>}
+          </div>
+        )
+      })}
+      {err && <p className="form-error" role="alert">{err}</p>}
+    </>
+  )
+}
+
+function PasswordRow({ user, setUser }: { user: User; setUser: (u: User) => void }) {
+  // Accounts made with Google, Apple or Facebook start without a password and can add one.
+  const first = user.hasPassword === false
   const [open, setOpen] = useState(false)
   const [cur, setCur] = useState('')
   const [next, setNext] = useState('')
@@ -270,25 +313,29 @@ function PasswordRow({ user }: { user: User }) {
     const bad = passwordProblem(next) ?? (next !== again ? 'The two new passwords don’t match.' : null)
     if (bad) return setErr(bad)
     setBusy(true); setErr(null)
-    try { await changePassword(user.id, cur, next); setDone(true); setOpen(false); setCur(''); setNext(''); setAgain('') } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+    try {
+      const u = await changePassword(user.id, first ? '' : cur, next)
+      if (u) setUser(u)
+      setDone(true); setOpen(false); setCur(''); setNext(''); setAgain('')
+    } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
   }
   return (
     <>
       <div className="toggle-row">
-        <div><span>Password</span><small>{done ? 'Your password was changed.' : 'Change the password you use to log in.'}</small></div>
-        {!open && <button className="btn btn-ghost sm" onClick={() => { setOpen(true); setDone(false); setErr(null) }}>Change…</button>}
+        <div><span>Password</span><small>{done ? 'Your password was saved.' : first ? 'You log in with Google, Apple or Facebook. Add a password to also log in with your username or email.' : 'Change the password you use to log in.'}</small></div>
+        {!open && <button className="btn btn-ghost sm" onClick={() => { setOpen(true); setDone(false); setErr(null) }}>{first ? 'Set…' : 'Change…'}</button>}
       </div>
       {open && (
         <form className="pw-form" onSubmit={submit} noValidate>
           <input type="text" autoComplete="username" value={user.email} readOnly hidden />
-          <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} autoFocus /></label>
+          {!first && <label className="field"><span>Current password</span><input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} autoFocus /></label>}
           <div className="field-row">
             <label className="field"><span>New password</span><input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></label>
             <label className="field"><span>New password again</span><input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
           </div>
           {err && <p className="form-error" role="alert">{err}</p>}
           <div className="panel-actions">
-            <button className="btn btn-accent sm" disabled={busy}>Update password</button>
+            <button className="btn btn-accent sm" disabled={busy}>{first ? 'Set password' : 'Update password'}</button>
             <button type="button" className="btn btn-ghost sm" onClick={() => setOpen(false)}>Cancel</button>
           </div>
         </form>
@@ -328,9 +375,10 @@ function DeleteRow({ user, onAlert, onDeleted }: { user: User; onAlert: (on: boo
   const [pw, setPw] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const ask = (on: boolean) => { setConfirm(on); setPw(''); setErr(null); onAlert(on) }
+  const noPassword = user.hasPassword === false
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    try { await deleteAccount(user.id, pw); if (user.google) disconnectGoogle(user.google); await clearLibrary(user.id); onAlert(false); onDeleted() } catch (x) { setErr((x as Error).message) }
+    try { await deleteAccount(user.id, pw, noPassword ? pw : undefined); if (user.google) disconnectGoogle(user.google); await clearLibrary(user.id); onAlert(false); onDeleted() } catch (x) { setErr((x as Error).message) }
   }
   return (
     <>
@@ -343,10 +391,15 @@ function DeleteRow({ user, onAlert, onDeleted }: { user: User; onAlert: (on: boo
       </div>
       {confirm && (
         <form className="confirm" onSubmit={submit}>
-          <p><IvyMark mood="alert" size={18} /> This can’t be undone. Enter your password to delete your account.</p>
-          <input type="text" autoComplete="username" value={user.email} readOnly hidden />
-          <input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" autoFocus />
-          <button className="btn btn-danger" disabled={!pw}>Delete account</button>
+          {noPassword ? <>
+            <p><IvyMark mood="alert" size={18} /> This can’t be undone. Type <strong>DELETE</strong> to delete your account.</p>
+            <input value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Type DELETE to confirm" autoFocus />
+          </> : <>
+            <p><IvyMark mood="alert" size={18} /> This can’t be undone. Enter your password to delete your account.</p>
+            <input type="text" autoComplete="username" value={user.email} readOnly hidden />
+            <input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Password" autoFocus />
+          </>}
+          <button className="btn btn-danger" disabled={noPassword ? pw !== 'DELETE' : !pw}>Delete account</button>
           <button type="button" className="btn btn-ghost" onClick={() => ask(false)}>Cancel</button>
           {err && <p className="form-error">{err}</p>}
         </form>

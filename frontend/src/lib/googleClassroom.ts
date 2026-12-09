@@ -6,6 +6,7 @@
 // It needs the Client ID of a "Web application" OAuth client in Google Cloud, with this page's origin
 // (https://dearivy.site, http://localhost:5173 …) listed under Authorised JavaScript origins.
 import type { FileKind } from './extract'
+import { GOOGLE_WEB_CLIENT_ID } from '../data/providers'
 
 export interface GoogleLink {
   email: string
@@ -18,7 +19,7 @@ export interface GoogleLink {
 }
 
 // The DearIvy app's Client ID. It is public by design (there is no secret); VITE_GOOGLE_CLIENT_ID overrides it.
-export const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || '54285931591-6dc02b7vblk39k4pbaf71nga2545ga5j.apps.googleusercontent.com'
+export const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || GOOGLE_WEB_CLIENT_ID
 
 const S = 'https://www.googleapis.com/auth/'
 export const GOOGLE_SCOPES = [
@@ -76,6 +77,21 @@ function requestToken(prompt: string, hint?: string): Promise<TokenResponse> {
 }
 
 const has = (scope: string, s: string) => scope.split(' ').includes(s)
+
+/** Signing in to DearIvy with Google: asks only for the name, email and photo, and returns an access token for the server to check. */
+export function googleSignInToken(clientId: string): Promise<string> {
+  return loadGis().then((g) => new Promise<string>((res, rej) => {
+    const client = g.accounts.oauth2.initTokenClient({
+      client_id: clientId, scope: 'openid email profile',
+      callback: (r) => (r.error ? rej(new Error(r.error === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google couldn’t complete the sign-in.')) : res(r.access_token)),
+      error_callback: (e) => rej(new Error(e.type === 'popup_closed' ? 'The Google window was closed before signing in finished.'
+        : e.type === 'popup_failed_to_open' ? 'Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.' : 'Google couldn’t complete the sign-in.')),
+    })
+    client.requestAccessToken({ prompt: 'select_account' })
+  }))
+}
+
+export const preloadGoogleScript = () => { void loadGis().catch(() => {}) }
 
 /** Opens Google's consent pop-up and returns the new link. Must run from a click. */
 export async function connectGoogle(): Promise<GoogleLink> {

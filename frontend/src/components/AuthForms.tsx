@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { accountToMove, ageFrom, birthdayProblem, emailOk, logIn, MIN_PASSWORD, passwordProblem, signUp, usernameProblem, type User } from '../data/authApi'
+import { accountToMove, ageFrom, birthdayProblem, emailOk, logIn, MIN_PASSWORD, passwordProblem, signUp, usernameProblem, type SocialPending, type User } from '../data/authApi'
 import { squareImage } from '../lib/image'
 import { Image as ImageIcon, User as UserIcon } from './Icons'
+import { FinishSignUp, SocialButtons } from './SocialSignIn'
 
 /** A round profile photo, or the student's initials on the accent colour. */
 export function Avatar({ name, photo, size = 44 }: { name: string; photo: string | null; size?: number }) {
@@ -59,6 +60,8 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [forgot, setForgot] = useState(false)
+  // A first Google, Apple or Facebook sign-in, waiting for a username and birthday.
+  const [pending, setPending] = useState<SocialPending | null>(null)
   const minor = /^\d{4}-\d{2}-\d{2}$/.test(birthday) && ageFrom(birthday) < 18 && ageFrom(birthday) >= 13
 
   const go = (t: typeof tab) => { setTab(t); setErr(null); setForgot(false) }
@@ -79,8 +82,17 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
     } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
   }
 
+  if (pending) {
+    return (
+      <div className="auth">
+        <FinishSignUp pending={pending} onDone={onDone} onCancel={() => setPending(null)} />
+      </div>
+    )
+  }
+
   return (
     <div className="auth">
+      <SocialButtons remember={remember} onDone={onDone} onPending={setPending} />
       <div className="segmented auth-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'login'} className={tab === 'login' ? 'on' : ''} onClick={() => go('login')}>Log in</button>
         <button type="button" role="tab" aria-selected={tab === 'signup'} className={tab === 'signup' ? 'on' : ''} onClick={() => go('signup')}>Sign up</button>

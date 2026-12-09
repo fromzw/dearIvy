@@ -3,12 +3,17 @@
 //   signUp → POST /api/auth/signup   logIn → POST /api/auth/login   logOut → POST /api/auth/logout
 //   refreshMe → GET /api/me   saveProfile → PATCH /api/me   changePassword → POST /api/me/password
 //   deleteAccount → DELETE /api/me
+//   socialProviders → GET /api/auth/providers   socialSignIn → POST /api/auth/social
+//   finishSocialSignUp → POST /api/auth/social/finish
+//   connectLogin → POST /api/me/logins   disconnectLogin → DELETE /api/me/logins/:provider
 // The signed-in profile is cached on the device so the app opens instantly and works offline.
 // Spotify and Google Classroom links stay on the device they were made on: each device holds its own
 // tokens, because Spotify replaces a refresh token each time it is used.
 // Passwords are never sent as typed: the app stretches each one into a password key first (see passwordKey).
 
 import type { GoogleLink } from '../lib/googleClassroom'
+import type { SocialCredential } from '../lib/socialSignIn'
+import type { Provider, ProviderIds } from './providers'
 import {
   ageFrom, birthdayProblem, CONSENT_NEEDED, emailOk, nameProblem, normEmail, normUsername, passwordProblem, usernameProblem,
 } from './accountRules'
@@ -35,6 +40,8 @@ export interface User {
   photo: string | null // a small square JPEG data URL
   joined: string // ISO date
   guardianConsent: boolean
+  hasPassword?: boolean // false for accounts made with Google, Apple or Facebook until a password is set
+  logins?: Provider[] // Google, Apple and Facebook accounts that sign in to this one
   spotify: SpotifyLink | null // on this device only
   google?: GoogleLink | null // Google Classroom, on this device only
 }
@@ -245,16 +252,70 @@ export function updateUser(id: string, patch: LinkPatch): User {
   return { ...me, ...next }
 }
 
-export async function changePassword(_id: string, current: string, next: string): Promise<void> {
+/** Changes the password, or sets a first one (current is then empty) for an account made with Google, Apple or Facebook. */
+export async function changePassword(_id: string, current: string, next: string): Promise<User | null> {
   const bad = passwordProblem(next)
   if (bad) throw new Error(bad)
-  await api('/me/password', 'POST', { key: await passwordKey(current), next: await passwordKey(next) })
+  const r = await api<{ user?: Profile }>('/me/password', 'POST', { key: current ? await passwordKey(current) : undefined, next: await passwordKey(next) })
+  if (!r.user) return null
+  cacheMe(r.user)
+  return withLinks(r.user)
 }
 
-export async function deleteAccount(id: string, password: string): Promise<void> {
-  await api('/me', 'DELETE', { key: await passwordKey(password) })
+/** Deletes the account. Accounts with a password confirm with it; others pass confirm 'DELETE'. */
+export async function deleteAccount(id: string, password: string, confirm?: string): Promise<void> {
+  await api('/me', 'DELETE', confirm ? { confirm } : { key: await passwordKey(password) })
   saveLinks(id, null)
   clearSession()
+}
+
+// ---- Google, Apple and Facebook ----
+
+let providersCache: Promise<ProviderIds> | null = null
+/** Which social sign-ins are switched on. Offline or on an older server, none are. */
+export function socialProviders(): Promise<ProviderIds> {
+  providersCache ??= api<ProviderIds>('/auth/providers').catch(() => { providersCache = null; return { google: null, apple: null, facebook: null } })
+  return providersCache
+}
+
+/** A social sign-in from someone DearIvy doesn't know yet: they choose a username and give their birthday to finish. */
+export interface SocialPending {
+  ticket: string
+  profile: { provider: Provider; name: string; email: string | null; emailVerified: boolean; picture: string | null }
+}
+
+/** Signs in with a checked Google, Apple or Facebook token: logs in, or returns what's needed to finish signing up. */
+export async function socialSignIn(c: SocialCredential, remember: boolean): Promise<User | SocialPending> {
+  const r = await api<{ token: string; user: Profile } | SocialPending>('/auth/social', 'POST', { ...c, remember })
+  if ('ticket' in r) return r
+  startSession(r.token, r.user, remember)
+  return withLinks(r.user)
+}
+
+export interface SocialFinish { ticket: string; name: string; username: string; email: string; birthday: string; photo: string | null; guardianConsent: boolean }
+
+export async function finishSocialSignUp(f: SocialFinish): Promise<User> {
+  const bad = nameProblem(f.name) ?? usernameProblem(f.username) ?? (emailOk(f.email) ? null : 'Please enter a valid email address.') ?? birthdayProblem(f.birthday)
+  if (bad) throw new Error(bad)
+  if (ageFrom(f.birthday) < 18 && !f.guardianConsent) throw new Error(CONSENT_NEEDED)
+  const { token: t, user } = await api<{ token: string; user: Profile }>('/auth/social/finish', 'POST', {
+    ...f, name: f.name.trim(), username: normUsername(f.username), email: normEmail(f.email), remember: true,
+  })
+  startSession(t, user, true)
+  return withLinks(user)
+}
+
+/** Connects a Google, Apple or Facebook account to the signed-in student, so it can be used to log in. */
+export async function connectLogin(c: SocialCredential): Promise<User> {
+  const { user } = await api<{ user: Profile }>('/me/logins', 'POST', c)
+  cacheMe(user)
+  return withLinks(user)
+}
+
+export async function disconnectLogin(provider: Provider): Promise<User> {
+  const { user } = await api<{ user: Profile }>(`/me/logins/${provider}`, 'DELETE')
+  cacheMe(user)
+  return withLinks(user)
 }
 
 /** Everything DearIvy holds about the student, as a JSON download. */
