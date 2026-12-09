@@ -1,12 +1,38 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Close, Pen } from '../components/Icons'
-import { glossary, lecture } from '../data/sample'
+import { libraryNow, type Material } from '../data/library'
+import type { Slide } from '../data/sample'
 
 interface Popup { term: string; x: number; y: number; loading: boolean }
 
-function explain(term: string) {
-  const hit = glossary[term.toLowerCase()]
-  return hit ?? { text: `“${term}” doesn’t appear elsewhere in your slides or notes yet, so Ivy can’t explain it from your own material. Try a nearby phrase.`, source: 'No matching source' }
+export interface Deck { id: string; course: string; title: string; total: number; start: number; slides: (Slide & { image?: string })[] }
+export const deckFrom = (m: Material): Deck => ({
+  id: m.id, course: m.topic, title: m.title, total: m.slides.length, start: 1,
+  slides: m.slides.map((s) => ({ kicker: m.title, title: s.title, bullets: s.bullets, image: s.image })),
+})
+
+const sentencesOf = (t: string) => t.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()) ?? []
+
+/** An explanation from the student's own material: a sentence that defines the term in this deck or any other note. */
+function explain(term: string, deck: Deck, here: number) {
+  const t = term.toLowerCase()
+  const pool: { text: string; source: string; at: number }[] = []
+  deck.slides.forEach((s, i) => [s.title, ...s.bullets].forEach((b) => sentencesOf(b).forEach((x) => pool.push({ text: x, source: `${deck.title}, slide ${deck.start + i}`, at: i }))))
+  for (const m of libraryNow()) {
+    if (m.id === deck.id || m.status !== 'ready') continue
+    m.sections.forEach((s) => s.paragraphs.forEach((p) => sentencesOf(p).forEach((x) => pool.push({ text: x, source: `${m.title} · ${s.title}`, at: -1 }))))
+  }
+  const score = (x: { text: string; at: number }) => {
+    const l = x.text.toLowerCase()
+    let v = 0
+    if (new RegExp(`^(an? |the )?${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[^.]{0,20}\\b(is|are|means|refers to|describes)\\b`).test(l)) v += 5
+    if (/\b(is|are|means|refers to|defined)\b/.test(l)) v += 1
+    if (x.at === here) v -= 0.5 // the slide they're on already says it
+    return v + Math.min(1, x.text.length / 160)
+  }
+  const best = pool.filter((x) => x.text.toLowerCase().includes(t) && x.text.length > term.length + 25).sort((a, b) => score(b) - score(a))[0]
+  return best ? { text: best.text, source: best.source }
+    : { text: `“${term}” doesn’t appear elsewhere in your slides or notes yet, so Ivy can’t explain it from your own material. Try a nearby phrase.`, source: 'No matching source' }
 }
 
 /** Wrap each saved term in a dotted underline that reopens its explanation (FR27). */
@@ -21,8 +47,9 @@ function withTerms(text: string, saved: string[], open: (term: string, el: HTMLE
 }
 
 /** Lecture mode (Figure 4.3): the light mode. Highlight a word to get an explanation from the student's slides. */
-export function LectureMode({ slide, setSlide }: { slide: number; setSlide: (i: number) => void }) {
-  const [saved, setSaved] = useState<string[]>(['transitive dependency'])
+export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: number; setSlide: (i: number) => void; deck: Deck; decks: Deck[]; onDeck: (id: string) => void }) {
+  const lecture = deck
+  const [saved, setSaved] = useState<string[]>([])
   const [popup, setPopup] = useState<Popup | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const s = lecture.slides[slide]
@@ -45,13 +72,13 @@ export function LectureMode({ slide, setSlide }: { slide: number; setSlide: (i: 
     if (!known) {
       window.setTimeout(() => {
         setPopup((p) => (p && p.term === text ? { ...p, loading: false } : p))
-        if (glossary[text.toLowerCase()]) setSaved((prev) => [...prev, text.toLowerCase()])
+        if (explain(text, deck, slide).source !== 'No matching source') setSaved((prev) => [...prev, text.toLowerCase()])
       }, 900)
     }
     sel.removeAllRanges()
   }
 
-  useEffect(() => setPopup(null), [slide])
+  useEffect(() => setPopup(null), [slide, deck.id])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setPopup(null)
@@ -62,16 +89,21 @@ export function LectureMode({ slide, setSlide }: { slide: number; setSlide: (i: 
     return () => window.removeEventListener('keydown', onKey)
   }, [slide, setSlide])
 
-  const info = popup && !popup.loading ? explain(popup.term) : null
+  const info = popup && !popup.loading ? explain(popup.term, deck, slide) : null
   return (
     <div className="lecture">
       <div className="lecture-head">
-        <span>{lecture.course} · {lecture.title}</span>
+        {decks.length > 1 ? (
+          <select className="deck-pick" value={deck.id} onChange={(e) => onDeck(e.target.value)} aria-label="Slides">
+            {decks.map((d) => <option key={d.id} value={d.id}>{d.course} · {d.title}</option>)}
+          </select>
+        ) : <span>{lecture.course} · {lecture.title}</span>}
         <span><Pen size={14} /> Highlight any word for an explanation</span>
       </div>
       <div className="slide" ref={card} onMouseUp={onSelect}>
         <p className="slide-kicker">{s.kicker}</p>
         <h2 className="display slide-title">{s.title}</h2>
+        {s.image && <img className="slide-image" src={s.image} alt="" />}
         <ul>
           {s.bullets.map((b, i) => <li key={i}>{withTerms(b, saved, open)}</li>)}
         </ul>

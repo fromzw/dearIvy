@@ -22,6 +22,7 @@ export function usePomodoro(settings: PomodoroSettings = defaultSettings, onPhas
   const length = (p: Phase) => (p === 'focus' ? settings.focusMin : p === 'short' ? settings.shortMin : settings.longMin) * 60
   const [remaining, setRemaining] = useState(length('focus'))
   const deadline = useRef<number | null>(null)
+  const [endsAt, setEndsAt] = useState<number | null>(null) // when the running interval ends, for the paired phone
   const finishRef = useRef(() => {})
   finishRef.current = () => {
     onPhaseEnd?.(phase)
@@ -38,6 +39,7 @@ export function usePomodoro(settings: PomodoroSettings = defaultSettings, onPhas
   useEffect(() => {
     if (!running) return
     deadline.current = Date.now() + remaining * 1000
+    setEndsAt(deadline.current)
     const id = window.setInterval(() => {
       const left = Math.max(0, Math.round((deadline.current! - Date.now()) / 1000))
       setRemaining(left)
@@ -47,7 +49,7 @@ export function usePomodoro(settings: PomodoroSettings = defaultSettings, onPhas
         finishRef.current()
       }
     }, 250)
-    return () => window.clearInterval(id)
+    return () => { window.clearInterval(id); setEndsAt(null) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running])
 
@@ -61,5 +63,5 @@ export function usePomodoro(settings: PomodoroSettings = defaultSettings, onPhas
   }, [phase, settings])
 
   const total = length(phase)
-  return { phase, running, remaining, total, progress: 1 - remaining / total, completed, start, pause, reset }
+  return { phase, running, remaining, total, endsAt, progress: 1 - remaining / total, completed, start, pause, reset }
 }

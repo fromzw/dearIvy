@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local Cloudflare dev server state (local D1 database)
+.wrangler/

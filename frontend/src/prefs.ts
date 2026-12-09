@@ -1,3 +1,6 @@
+import { fontPairs, type FontPair } from './fonts'
+import { powerModes, type PowerMode } from './lib/power'
+
 // The student's appearance and study settings (STUDY_SETTINGS in the ERD).
 export const themes = {
   Ivy: { light: '#8fc4a2', deep: '#2f6b4a' },
@@ -13,38 +16,70 @@ export const themes = {
 } as const
 export type Theme = keyof typeof themes
 
-// Animated: Chrome (default), Aurora and Sunset drift under a heavy blur and follow the pointer a little.
-export const backgrounds = ['Chrome', 'Aurora', 'Sunset', 'Sage', 'Ocean', 'Dusk', 'Lavender', 'Forest', 'Midnight', 'Graphite', 'Custom'] as const
-export const animatedBgs: readonly Background[] = ['Chrome', 'Aurora', 'Sunset']
+// Animated backgrounds drift under a heavy blur and follow the pointer a little. Chrome is the default.
+export const backgrounds = ['Chrome', 'Aurora', 'Sunset', 'Nebula', 'Lagoon', 'Ember', 'Blossom', 'Prism', 'Matcha', 'Sage', 'Ocean', 'Dusk', 'Lavender', 'Forest', 'Midnight', 'Graphite', 'Custom'] as const
+export const animatedBgs: readonly Background[] = ['Chrome', 'Aurora', 'Sunset', 'Nebula', 'Lagoon', 'Ember', 'Blossom', 'Prism', 'Matcha']
+export type Variant = 'chrome' | 'aurora' | 'sunset' | 'nebula' | 'lagoon' | 'ember' | 'blossom' | 'prism' | 'matcha'
+
+// Appearance options beyond colour and font
+export const motions = ['Still', 'Calm', 'Lively'] as const
+export type Motion = (typeof motions)[number]
+export const glassStyles = ['Frosted', 'Clear', 'Tinted', 'Solid'] as const
+export type GlassStyle = (typeof glassStyles)[number]
+export const cornerStyles = ['Sharp', 'Soft', 'Round'] as const
+export type Corners = (typeof cornerStyles)[number]
+export const glows = ['Off', 'Soft', 'Vivid'] as const
+export type Glow = (typeof glows)[number]
+export const overlays = ['None', 'Pulse', 'Sparkle', 'Waves'] as const
+export type Overlay = (typeof overlays)[number]
+export const ringStyles = ['Gradient', 'Solid', 'Thin', 'Bold'] as const
+export type RingStyle = (typeof ringStyles)[number]
+export const clockStyles = ['Ring', 'Digital', 'Flip', 'Analog', 'Dots', 'Minimal'] as const
+export type ClockStyle = (typeof clockStyles)[number]
 export type Background = (typeof backgrounds)[number]
 
-export const scenes = ['Rain', 'Starry night', 'Fireflies', 'Snow', 'Plain'] as const
-export type Scene = (typeof scenes)[number]
-
 export type CardTiming = 'after' | 'now' | 'session'
-export type Mode = 'focus' | 'lecture' | 'review' | 'ambient'
+export type Mode = 'focus' | 'lecture' | 'review' | 'ivy'
+// The modes a student can give their look to. Modes left out use a plain dark background (Lecture stays light).
+export const modeNames: [Mode, string][] = [['focus', 'Focus'], ['lecture', 'Lecture'], ['review', 'Review'], ['ivy', 'Ivy']]
 export type Page = 'dashboard' | 'notes' | 'reports' | 'phone' | 'settings' | 'account'
 
 export interface Prefs {
   theme: Theme
   bg: Background
-  scene: Scene
+  styleModes: Mode[] // which modes show the background and appearance settings below
   focusMin: number
   cardTiming: CardTiming
   reduceTransparency: boolean
   guardOn: boolean
   musicInBreaks: boolean
-  spotify: boolean
+  spotify: boolean // unused, kept so older saved settings still load
+  spotifyUrl: string | null // a Spotify playlist, album or track link the student pasted
   customBg: string | null // a downscaled JPEG data URL of the student's own picture
   bgDim: number // 0 to 70, percent darkening over a custom picture
   bgBlur: number // 0 to 24 px
   splash: boolean
+  font: FontPair
+  muteNotifs: boolean
+  phoneSite: string | null // the web address phones open when they scan the laptop's code
+  motion: Motion
+  glass: GlassStyle
+  corners: Corners
+  glow: Glow
+  overlay: Overlay
+  ring: RingStyle
+  clock: ClockStyle
+  accentShift: boolean // let the accent colour slowly cycle through neighbouring hues
+  power: PowerMode // Battery saver: Auto eases off on phones and tablets and on a low battery
+  showQuote: boolean // false folds Ivy's motivation card down to a small button
 }
 
 export const defaultPrefs: Prefs = {
-  theme: 'Ivy', bg: 'Chrome', scene: 'Rain', focusMin: 25, cardTiming: 'after',
-  reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false,
-  customBg: null, bgDim: 35, bgBlur: 6, splash: true,
+  theme: 'Ivy', bg: 'Chrome', styleModes: ['focus', 'review', 'ivy'], focusMin: 25, cardTiming: 'after',
+  reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
+  customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
+  motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', clock: 'Ring', accentShift: false, power: 'Auto',
+  showQuote: true,
 }
 
 const KEY = 'dearivy.prefs.v1'
@@ -55,7 +90,21 @@ export function loadPrefs(): Prefs {
     const raw = localStorage.getItem(KEY)
     if (!raw) return defaultPrefs
     const p = { ...defaultPrefs, ...JSON.parse(raw) } as Prefs
+    delete (p as Partial<Prefs> & { scene?: string }).scene // the old Ambient scenes are gone; Ivy mode uses the look below
+    p.styleModes = Array.isArray(p.styleModes) ? p.styleModes.filter((m) => modeNames.some(([k]) => k === m)) : defaultPrefs.styleModes
     if (!(p.theme in themes)) p.theme = defaultPrefs.theme
+    if (!(p.font in fontPairs)) p.font = defaultPrefs.font
+    if (!motions.includes(p.motion)) p.motion = defaultPrefs.motion
+    if (!glassStyles.includes(p.glass)) p.glass = defaultPrefs.glass
+    p.corners = 'Soft' // corners are always soft; the old Sharp and Round choices are no longer offered
+    if (!glows.includes(p.glow)) p.glow = defaultPrefs.glow
+    if ((p.overlay as string) === 'Bokeh') p.overlay = 'Pulse'
+    if (!overlays.includes(p.overlay)) p.overlay = defaultPrefs.overlay
+    if (!ringStyles.includes(p.ring)) p.ring = defaultPrefs.ring
+    if (!clockStyles.includes(p.clock)) p.clock = defaultPrefs.clock
+    if (!powerModes.includes(p.power)) p.power = defaultPrefs.power
+    if (typeof p.showQuote !== 'boolean') p.showQuote = defaultPrefs.showQuote
+    if (p.reduceTransparency) { p.glass = 'Solid'; p.reduceTransparency = false }
     if (!backgrounds.includes(p.bg) || (p.bg === 'Custom' && !p.customBg)) p.bg = defaultPrefs.bg
     return p
   } catch { return defaultPrefs }

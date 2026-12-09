@@ -1,9 +1,25 @@
 import { useRef, useState } from 'react'
 import { Image as ImageIcon } from '../components/Icons'
 import { shrinkImage } from '../lib/image'
-import { backgrounds, scenes, themes, type Background, type CardTiming, type Prefs, type Scene, type Theme } from '../prefs'
+import { fontPairs, type FontPair } from '../fonts'
+import { isMac, type QuietState } from '../hooks/useQuietMode'
+import { phoneSite } from '../phone/pairing'
+import { spotifyEmbed } from '../lib/spotify'
+import { powerModes, type PowerMode } from '../lib/power'
+import { animatedBgs, backgrounds, clockStyles, glassStyles, glows, modeNames, motions, overlays, ringStyles, themes, type Background, type CardTiming, type Mode, type Prefs, type Theme } from '../prefs'
 
-const bgHint: Partial<Record<Background, string>> = { Chrome: 'default · animated', Aurora: 'animated', Sunset: 'animated' }
+const bgHint = (b: Background) => (b === 'Chrome' ? 'default · animated' : animatedBgs.includes(b) ? 'animated' : '')
+const lookNote = (ms: Mode[]) => {
+  const off = modeNames.filter(([m]) => !ms.includes(m)).map(([, l]) => l)
+  if (!off.length) return 'Every mode uses your look.'
+  return `${off.join(', ')} ${off.length === 1 ? 'keeps' : 'keep'} a plain background${off.includes('Lecture') ? ' (Lecture stays light for slides)' : ''}. Theme colour and font apply everywhere.`
+}
+const powerNote: Record<PowerMode, string> = {
+  Auto: 'Battery saver · Auto: on phones and tablets the background is redrawn less often (it looks the same), and motion stops when the battery is low.',
+  On: 'Battery saver · On: background motion stops and the Pulse light rests until music plays. Best for long sessions on battery.',
+  Off: 'Battery saver · Off: everything moves at your screen’s full rate, even on a phone.',
+}
+const opts = <T extends string>(xs: readonly T[]): [T, string][] => xs.map((x) => [x, x])
 
 function Toggle({ label, sub, on, set }: { label: string; sub: string; on: boolean; set: (v: boolean) => void }) {
   return (
@@ -27,8 +43,31 @@ function Segmented<T extends string | number>({ label, value, options, set }: { 
   )
 }
 
-/** Settings (Figure 4.8): backgrounds, scenes, theme colours, timer, card timing and switches. */
-export function Settings({ prefs, set, saveError }: { prefs: Prefs; set: (p: Partial<Prefs>) => void; saveError: boolean }) {
+function SpotifyRow({ url, set }: { url: string | null; set: (v: string | null) => void }) {
+  const [draft, setDraft] = useState(url ?? '')
+  const [bad, setBad] = useState(false)
+  const connect = () => { if (spotifyEmbed(draft)) { set(draft.trim()); setBad(false) } else setBad(true) }
+  return (
+    <div className="toggle-row site-row spotify-row">
+      <div>
+        <span>Spotify</span>
+        <small>{url ? 'Connected · choose Spotify in the music player. Works with free accounts.'
+          : 'Paste a playlist, album or song link from Spotify. Works with free accounts: sign in to Spotify in this browser for full songs, otherwise it plays 30-second previews. Or connect your Spotify account under Account to pick from your playlists.'}</small>
+        {bad && <small className="form-error">That doesn’t look like a Spotify link. In Spotify, choose Share › Copy link.</small>}
+      </div>
+      {url ? <button className="btn btn-ghost sm" onClick={() => { set(null); setDraft('') }}>Disconnect</button> : (
+        <span className="spotify-connect">
+          <input className="site-input" type="url" placeholder="https://open.spotify.com/playlist/…" value={draft}
+            onChange={(e) => { setDraft(e.target.value); setBad(false) }} onKeyDown={(e) => { if (e.key === 'Enter') connect() }} aria-label="Spotify link" />
+          <button className="btn btn-accent sm" onClick={connect}>Connect</button>
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** Settings (Figure 4.8): backgrounds and where they show, theme colours, timer, card timing and switches. */
+export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Prefs; set: (p: Partial<Prefs>) => void; saveError: boolean; quiet?: QuietState }) {
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -40,11 +79,25 @@ export function Settings({ prefs, set, saveError }: { prefs: Prefs; set: (p: Par
   }
   return (
     <div className="settings">
-      <p className="section-label">Focus background <span>· slow, calm gradients for Focus and Review</span></p>
+      <p className="section-label">Your look <span>· the background, floating light, panels, glow, motion and colour drift below</span></p>
+      <div className="look-modes" role="group" aria-label="Use your look in these modes">
+        <span className="muted small">Use it in</span>
+        {modeNames.map(([m, label]) => {
+          const on = prefs.styleModes.includes(m)
+          return (
+            <button key={m} role="switch" aria-checked={on} className={`chip look-chip ${on ? 'on' : ''}`}
+              onClick={() => set({ styleModes: on ? prefs.styleModes.filter((x) => x !== m) : [...prefs.styleModes, m] as Mode[] })}>
+              <span className="look-tick" aria-hidden="true" />{label}
+            </button>
+          )
+        })}
+        <small className="muted look-note">{lookNote(prefs.styleModes)}</small>
+      </div>
+      <p className="section-label">Background <span>· animated ones drift slowly</span></p>
       <div className="tiles">
         {backgrounds.filter((b) => b !== 'Custom').map((b) => (
-          <button key={b} className={`tile-pick bgt-${b.toLowerCase()} ${prefs.bg === b ? 'on' : ''}`} aria-pressed={prefs.bg === b} onClick={() => set({ bg: b as Background })}>
-            <span>{b}</span>{bgHint[b] && <small>{bgHint[b]}</small>}
+          <button key={b} className={`tile-pick bgt-${b.toLowerCase()} ${animatedBgs.includes(b) ? 'anim' : ''} ${prefs.bg === b ? 'on' : ''}`} aria-pressed={prefs.bg === b} onClick={() => set({ bg: b as Background })}>
+            <span>{b}</span>{bgHint(b) && <small>{bgHint(b)}</small>}
           </button>
         ))}
         <button className={`tile-pick bgt-custom ${prefs.bg === 'Custom' ? 'on' : ''}`} aria-pressed={prefs.bg === 'Custom'}
@@ -65,19 +118,44 @@ export function Settings({ prefs, set, saveError }: { prefs: Prefs; set: (p: Par
         </div>
       )}
       {saveError && <p className="form-error" role="alert">This browser couldn’t save your settings, so they’ll reset next visit. A smaller picture usually fixes it.</p>}
-      <p className="section-label">Ambient scene <span>· animated, for casual study only</span></p>
-      <div className="tiles five">
-        {scenes.map((s) => (
-          <button key={s} className={`tile-pick sct-${s.split(' ')[0].toLowerCase()} ${prefs.scene === s ? 'on' : ''}`} aria-pressed={prefs.scene === s} onClick={() => set({ scene: s as Scene })}>
-            <span>{s}</span>
-          </button>
-        ))}
-      </div>
       <p className="section-label">Theme colour</p>
       <div className="theme-pills">
         {(Object.keys(themes) as Theme[]).map((t) => (
           <button key={t} className={`pill ${prefs.theme === t ? 'on' : ''}`} aria-pressed={prefs.theme === t} onClick={() => set({ theme: t })}>
             <span className="dot" style={{ background: themes[t].light }} />{t}
+          </button>
+        ))}
+      </div>
+      <label className="shift-row">
+        <input type="checkbox" checked={prefs.accentShift} onChange={(e) => set({ accentShift: e.target.checked })} />
+        <span>Colour drift</span><small>the theme colour slowly shifts through neighbouring hues</small>
+      </label>
+      <p className="section-label appearance-head">Clock</p>
+      <div className="clock-picks" role="radiogroup" aria-label="Clock style">
+        {clockStyles.map((c) => (
+          <button key={c} role="radio" aria-checked={prefs.clock === c} className={`clock-pick cp-${c.toLowerCase()} ${prefs.clock === c ? 'on' : ''}`} onClick={() => set({ clock: c })}>
+            <span className="cp-art" aria-hidden="true"><i /><b>25:00</b></span>
+            <span>{c}</span>
+          </button>
+        ))}
+      </div>
+      <p className="section-label appearance-head">Appearance</p>
+      <div className="seg-row appearance">
+        <Segmented label="Motion" value={prefs.motion} set={(v) => set({ motion: v })} options={opts(motions)} />
+        <Segmented label="Panels" value={prefs.glass} set={(v) => set({ glass: v })} options={opts(glassStyles)} />
+        <Segmented label="Glow" value={prefs.glow} set={(v) => set({ glow: v })} options={opts(glows)} />
+        <Segmented label="Floating light" value={prefs.overlay} set={(v) => set({ overlay: v })} options={opts(overlays)} />
+        <Segmented label="Ring and dial" value={prefs.ring} set={(v) => set({ ring: v })} options={opts(ringStyles)} />
+        <Segmented label="Battery saver" value={prefs.power} set={(v) => set({ power: v })} options={opts(powerModes)} />
+      </div>
+      <p className="muted small power-note">{powerNote[prefs.power]}</p>
+      <p className="section-label">Font <span>· all built in, work offline</span></p>
+      <div className="font-picks" role="radiogroup" aria-label="Font">
+        {(Object.keys(fontPairs) as FontPair[]).map((f) => (
+          <button key={f} role="radio" aria-checked={prefs.font === f} className={`font-pick ${prefs.font === f ? 'on' : ''}`} onClick={() => set({ font: f })}>
+            <span className="fp-sample" style={{ fontFamily: fontPairs[f].display, fontWeight: fontPairs[f].weight }}>Aa</span>
+            <span className="fp-name" style={{ fontFamily: fontPairs[f].body }}>{f}</span>
+            <small style={{ fontFamily: fontPairs[f].body }}>{fontPairs[f].note}</small>
           </button>
         ))}
       </div>
@@ -88,14 +166,29 @@ export function Settings({ prefs, set, saveError }: { prefs: Prefs; set: (p: Par
           options={[['after', 'After focus'], ['now', 'Right away'], ['session', 'End of session']]} />
       </div>
       <div className="toggles">
-        <Toggle label="Reduce transparency" sub="Solid panels instead of glass, for easier reading" on={prefs.reduceTransparency} set={(v) => set({ reduceTransparency: v })} />
         <Toggle label="Focus guard" sub="Restart the interval if you leave the study page" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />
-        <Toggle label="Music during breaks" sub="Keep focus sounds playing when the timer is on a break" on={prefs.musicInBreaks} set={(v) => set({ musicInBreaks: v })} />
-        <Toggle label="Splash screen" sub="Show Ivy growing in when DearIvy opens" on={prefs.splash} set={(v) => set({ splash: v })} />
-        <div className="toggle-row">
-          <div><span>Spotify</span><small>Play your own playlist inside DearIvy (Premium only) · coming soon</small></div>
-          <button className="btn btn-ghost sm" disabled>Connect</button>
+        <Toggle label="Mute notifications during focus" on={prefs.muteNotifs} set={(v) => set({ muteNotifs: v })}
+          sub={quiet === 'web' ? 'Works in the desktop app. On a phone, turn on Do Not Disturb yourself.' : isMac() ? 'Turns on a Focus while the timer runs, and off again after' : 'Hides notification pop-ups while the timer runs, then brings them back'} />
+        {prefs.muteNotifs && quiet === 'needs-setup' && (
+          <div className="setup-note" role="note">
+            <strong>One-time setup on Mac</strong>
+            <ol>
+              <li>Open the <b>Shortcuts</b> app and make a new shortcut called <b>DearIvy Quiet On</b>.</li>
+              <li>Add the action <b>Set Focus</b>, choose <b>Do Not Disturb</b>, and set it to <b>Turn On</b>.</li>
+              <li>Make a second shortcut called <b>DearIvy Quiet Off</b> with Set Focus set to <b>Turn Off</b>.</li>
+            </ol>
+            <small>Apple doesn’t let apps switch Focus directly, so DearIvy runs these two shortcuts for you.</small>
+          </div>
+        )}
+        <div className="toggle-row site-row">
+          <div><span>Phone link</span><small>The address phones open when they scan your code. Change it if you get your own domain.</small></div>
+          <input className="site-input" type="url" inputMode="url" placeholder={phoneSite(null)} defaultValue={prefs.phoneSite ?? ''}
+            onBlur={(e) => { const v = e.target.value.trim(); set({ phoneSite: /^https:\/\//.test(v) ? v : null }) }} aria-label="Phone link" />
         </div>
+        <Toggle label="Music during breaks" sub="Keep focus sounds playing when the timer is on a break" on={prefs.musicInBreaks} set={(v) => set({ musicInBreaks: v })} />
+        <Toggle label="Daily motivation" sub="Show Ivy’s quote card. When it’s hidden, a small button brings it back." on={prefs.showQuote} set={(v) => set({ showQuote: v })} />
+        <Toggle label="Splash screen" sub="Show Ivy growing in when DearIvy opens" on={prefs.splash} set={(v) => set({ splash: v })} />
+        <SpotifyRow url={prefs.spotifyUrl} set={(spotifyUrl) => set({ spotifyUrl })} />
       </div>
     </div>
   )
