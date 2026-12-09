@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached on install; everything else (built assets, fonts)
 // is cached the first time it loads and served from the cache afterwards.
-const CACHE = 'dearivy-v1'
+const CACHE = 'dearivy-v2'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './icon-192.png', './icon-512.png']
 
 self.addEventListener('install', (e) => {
