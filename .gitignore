@@ -7,3 +7,4 @@ __pycache__/
 *.tsbuildinfo
 ml/results/
 ml/anki/
+backend/app/models/grader/
