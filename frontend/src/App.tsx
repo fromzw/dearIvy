@@ -3,6 +3,7 @@ import { AuthScreen } from './components/AuthScreen'
 import { currentUser, onSessionEnded, refreshMe, updateUser, type User } from './data/authApi'
 import { finishSpotifyLink, isSpotifyReturn } from './lib/spotifyAuth'
 import { useSpotifyFull } from './lib/spotifyPlayer'
+import { useLoopPacing, usePowerLevel } from './lib/power'
 import { BackdropOverlay, ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
 import { Splash } from './components/Splash'
 import { CornerStat } from './components/CornerStat'
@@ -342,12 +343,15 @@ export default function App() {
   const light = mode === 'lecture' && !page && !styled && !gated
   const look = styled ? prefs : defaultPrefs
   const bgClass = light ? 'bg-light' : styled ? `bg-${prefs.bg.toLowerCase()}` : 'bg-plain'
+  // Battery saver: slow background motion is redrawn less often on phones, and stops on a low battery or when asked.
+  const power = usePowerLevel(prefs.power)
+  useLoopPacing(appRef, look.motion === 'Still' || power === 'saver' ? 'hold' : power === 'light' ? 'step' : 'run')
 
   return (
-    <div ref={appRef} className={`app mode-${mode} ${bgClass} ${light ? 'light' : ''} ${look.glass === 'Solid' ? 'solid' : ''} glass-${look.glass.toLowerCase()} motion-${look.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${look.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${look.accentShift ? 'accent-shift' : ''} ${entered ? 'entered' : ''}`}
+    <div ref={appRef} className={`app mode-${mode} ${bgClass} ${light ? 'light' : ''} ${look.glass === 'Solid' ? 'solid' : ''} glass-${look.glass.toLowerCase()} motion-${look.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${look.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${look.accentShift ? 'accent-shift' : ''} power-${power} ${entered ? 'entered' : ''}`}
       style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--base-accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
       {styled && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
-      {styled && <BackdropOverlay kind={prefs.overlay} />}
+      {styled && <BackdropOverlay kind={prefs.overlay} power={power} />}
       {styled && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
 
       {/* Zone 1: menu and brand */}

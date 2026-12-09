@@ -1378,3 +1378,13 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
 .pair-tip { margin: 14px 0 0; font-size: 0.85rem; line-height: 1.45; color: var(--ink-soft); }
 .awake-gate .gate-tip { margin-top: 6px; font-size: 0.85rem; opacity: 0.85; }
+
+/* ---------- Battery saver ---------- */
+.power-note { margin: 4px 2px 0; line-height: 1.45; }
+/* Phone timer after half a minute untouched: the background fades to black (OLED pixels off) and the text softens */
+.phone-app .phone-bg { transition: opacity 1.2s ease, visibility 0s linear 0s; }
+.phone-app .phone-timer { transition: opacity 1.2s ease; }
+.phone-app.dimmed { background: #000; }
+.phone-app.dimmed .phone-bg { opacity: 0; visibility: hidden; transition: opacity 1.2s ease, visibility 0s linear 1.2s; }
+.phone-app.dimmed .phone-timer { opacity: 0.6; }
+.phone-app.dimmed .pt-pair, .phone-app.dimmed .pt-lockok, .phone-app.dimmed .pt-awake { opacity: 0; }
