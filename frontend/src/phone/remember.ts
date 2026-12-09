@@ -11,7 +11,8 @@
  *   F          either side: this key was forgotten, so forget it too
  * Each side keeps its keys on its own device (localStorage), at most a few.
  */
-const RELAY = 'https://ntfy.sh/'
+import { RELAY } from './link'
+
 const MAX = 3
 
 export type Remembered = { key: string; name: string; added: number }

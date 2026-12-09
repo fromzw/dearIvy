@@ -5,7 +5,7 @@ import { IvyMark } from '../components/IvyMark'
 import { fmt } from '../components/TimerRing'
 import { decodePair, encodePair, pairExpired, type PairPayload } from './pairing'
 import { ResetNotice } from '../components/ResetNotice'
-import { listenLink, sendLink, sendPing, sendRemembered, type LinkPhase, type LinkState } from './link'
+import { LAPTOP_SILENT_MS, listenLink, sendLink, sendPing, sendRemembered, type LinkPhase, type LinkState } from './link'
 import { addRemembered, forgetRemembered, listenHome, loadRemembered, phoneName, post as postHome } from './remember'
 import { QrScanner } from './QrScanner'
 import { useKeepAwake } from './keepAwake'
@@ -28,6 +28,11 @@ const startPair = query.get('pair')
 export default function PhoneApp() {
   // A code works once: reloading the phone page, or opening a code this phone already used, unpairs.
   const [start] = useState(() => {
+    // A reload while paired: the goodbye sent on the way out often gets lost, so say it again now.
+    try {
+      const prev = sessionStorage.getItem(ACTIVE_KEY)
+      if (prev) { sessionStorage.removeItem(ACTIVE_KEY); sendLink(prev, 'unpair') }
+    } catch { /* storage blocked */ }
     const p = startPair ? decodePair(startPair) : null
     if (!p?.channel) return { pair: p, why: null }
     const used = usedChannel(p.channel)
@@ -161,6 +166,9 @@ function goFullscreen() {
   const req = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.()
   Promise.resolve(req).then(() => o.lock?.('landscape')).catch(() => {})
 }
+
+/** The channel this tab is paired on right now, so a reload can tell the laptop. */
+const ACTIVE_KEY = 'dearivy.phoneActive'
 
 /** Channels this phone has opened. A pairing works once, so a reload or a second scan of the same code unpairs. */
 const USED_KEY = 'dearivy.phoneUsed'
@@ -324,9 +332,11 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
     let best = Infinity // round trip of the most precise check so far
     let last: LinkState | null = null
     let answered = false
+    let heardAt = Date.now()
     const apply = (s: LinkState) => {
       last = s
       answered = true
+      heardAt = Date.now()
       const end = s.running && s.endsAt ? s.endsAt - offset : Date.now() + s.leftMs
       setView({ phase: s.phase, running: s.running && s.leftMs > 0, end, left: s.leftMs / 1000, total: s.total, label: s.label, mode: s.mode })
       if (s.running) { setLost(null); saveLeft(null) }
@@ -334,6 +344,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
       else { setLost(null); saveLeft(null) } // the notice was answered on the laptop
     }
     markUsed(ch)
+    try { sessionStorage.setItem(ACTIVE_KEY, ch) } catch { /* storage blocked */ }
     const stop = listenLink(ch, {
       state: apply,
       event: (e) => { if (e === 'gone' || e === 'unpaired') { saveLeft(null); goneRef.current(e) } },
@@ -349,9 +360,23 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
     })
     sendLink(ch, 'hello')
     const pings = [0, 1500, 4000, 9000].map((d) => window.setTimeout(() => sendPing(ch), d))
-    // No answer at all means the laptop has moved on to a new code (or closed): back to the scanner.
+    // No answer at all means the laptop has moved on to a new code (or closed): back to the scanner. Once paired,
+    // the laptop's state arrives at least every 20 s; a minute without it means its page was closed.
     const silent = window.setTimeout(() => { if (!answered) goneRef.current('silent') }, 15_000)
-    return () => { pings.forEach(window.clearTimeout); window.clearTimeout(silent); stop() }
+    // A phone freezes pages it isn't showing, so coming back starts the minute again.
+    const onShow = () => { if (!document.hidden) heardAt = Date.now() }
+    document.addEventListener('visibilitychange', onShow)
+    const watchdog = window.setInterval(() => {
+      if (answered && Date.now() - heardAt > LAPTOP_SILENT_MS && !document.hidden) { saveLeft(null); goneRef.current('gone') }
+    }, 5000)
+    return () => {
+      try { if (sessionStorage.getItem(ACTIVE_KEY) === ch) sessionStorage.removeItem(ACTIVE_KEY) } catch { /* storage blocked */ }
+      pings.forEach(window.clearTimeout)
+      window.clearTimeout(silent)
+      window.clearInterval(watchdog)
+      document.removeEventListener('visibilitychange', onShow)
+      stop()
+    }
   }, [ch])
 
   // Keep the screen on for as long as the timer is open, so the phone can't lock itself and count as leaving.
