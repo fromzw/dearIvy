@@ -1396,3 +1396,17 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
 .remembered ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .remembered li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.9rem; }
 .pair-remembered { margin: 14px 0 0; display: flex; gap: 8px; justify-content: center; }
+
+/* Typed answers, marked by the system */
+.answer-form { margin-top: 14px; }
+.answer-box { width: 100%; box-sizing: border-box; resize: vertical; min-height: 72px; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.06); color: inherit; font: inherit; line-height: 1.5; }
+.answer-box:focus { outline: none; border-color: var(--accent); }
+.btn-hint { margin-top: 8px; }
+.answer-result { margin-top: 14px; }
+.answer-result .verdict { margin: 0 0 10px; }
+.answer-result .your-answer { margin: 0 0 10px; padding: 10px 14px; border-radius: 12px; border: 1px dashed var(--glass-border); }
+.verdict-correct .verdict strong { color: var(--accent); }
+.verdict-partial .verdict strong { color: #e6c27a; }
+.verdict-incorrect .verdict strong { color: #e89688; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

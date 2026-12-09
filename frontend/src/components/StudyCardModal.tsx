@@ -1,14 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { Rating, StudyCard } from '../data/mock'
 import type { RateResult } from '../learning/learner'
+import { AnswerCheck } from './AnswerCheck'
 import { IvyMark } from './IvyMark'
-
-const ratings: { key: Rating; label: string }[] = [
-  { key: 'again', label: 'Again' },
-  { key: 'hard', label: 'Hard' },
-  { key: 'good', label: 'Good' },
-  { key: 'easy', label: 'Easy' },
-]
 
 const levelText = { struggling: 'Struggling', progressing: 'Progressing', mastered: 'Mastered' }
 
@@ -17,7 +11,7 @@ interface Props {
   topic: string
   cards: StudyCard[]
   struggling: boolean
-  /** The next interval under each rating button, from the card's FSRS memory. */
+  /** The next interval for each rating, from the card's FSRS memory. */
   intervals: (card: StudyCard) => Record<Rating, string>
   onRate: (card: StudyCard, rating: Rating, revealMs: number) => RateResult
   /** Support actions for a Struggling topic (Table 4.15): read the part again, or with an extra Pomodoro. */
@@ -26,26 +20,23 @@ interface Props {
 }
 
 /**
- * Study card pop-up (Figure 4.2b): question, Show answer, then four self-ratings. Each rating updates the
+ * Study card pop-up (Figure 4.2b): the student types an answer and the system marks and rates it. Each rating updates the
  * card's schedule and the topic's mastery straight away; the last screen shows the support plan (Figure 4.17).
  */
 export function StudyCardModal({ title, topic, cards, struggling, intervals, onRate, onSupport, onDone }: Props) {
   const [i, setI] = useState(0)
-  const [revealed, setRevealed] = useState(false)
+  const [checked, setChecked] = useState(false)
   const [hint, setHint] = useState(false)
   const [result, setResult] = useState<RateResult | null>(null)
   const [finished, setFinished] = useState(false)
-  const shownAt = useRef(0)
-  const revealMs = useRef(0)
   const card = cards[i]
-  useEffect(() => { shownAt.current = Date.now() }, [i])
 
-  const reveal = () => { revealMs.current = Date.now() - shownAt.current; setRevealed(true) }
-  const rate = (r: Rating) => {
-    setResult(onRate(card, r, revealMs.current))
+  // The answer time (shown to submitted) stands in for the old reveal time.
+  const rate = (r: Rating, seconds: number) => {
+    setResult(onRate(card, r, Math.round(seconds * 1000)))
     if (i + 1 >= cards.length) return setFinished(true)
     setI(i + 1)
-    setRevealed(false)
+    setChecked(false)
     setHint(false)
   }
 
@@ -85,7 +76,6 @@ export function StudyCardModal({ title, topic, cards, struggling, intervals, onR
     )
   }
 
-  const iv = intervals(card)
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="card-q">
       <div className="glass card-modal">
@@ -94,26 +84,12 @@ export function StudyCardModal({ title, topic, cards, struggling, intervals, onR
           <span>Card {i + 1} of {cards.length} · Tier {card.tier}</span>
         </div>
         <h3 id="card-q" className="display card-q">{card.question}</h3>
-        {(struggling || hint) && !revealed && <p className="card-hint">Hint: {card.hint}</p>}
-        {!revealed ? (
-          <div className="card-actions">
-            {!struggling && !hint && <button className="btn btn-ghost" onClick={() => setHint(true)}>Show hint</button>}
-            <button className="btn btn-accent" onClick={reveal}>Show answer</button>
-          </div>
-        ) : (
-          <>
-            <p className="card-a">{card.answer}</p>
-            <p className="card-ask">How well did you recall it?</p>
-            <div className="rating-row">
-              {ratings.map((r) => (
-                <button key={r.key} className={`rate rate-${r.key}`} onClick={() => rate(r.key)}>
-                  <span>{r.label}</span>
-                  <small>{iv[r.key]}</small>
-                </button>
-              ))}
-            </div>
-          </>
+        {(struggling || hint) && !checked && <p className="card-hint">Hint: {card.hint}</p>}
+        {!struggling && !hint && !checked && (
+          <button className="btn btn-ghost btn-hint" onClick={() => setHint(true)}>Show hint</button>
         )}
+        <AnswerCheck key={card.id} modelAnswer={card.answer} intervals={intervals(card)}
+          onChecked={setChecked} onRated={(r, d) => rate(r, d.seconds)} autoFocus />
       </div>
     </div>
   )

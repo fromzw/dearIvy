@@ -1,19 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
+import { AnswerCheck } from '../components/AnswerCheck'
 import { IvyMark } from '../components/IvyMark'
 import type { Rating } from '../data/mock'
 import type { ReviewCard } from '../data/sample'
 
-const ratings: { key: Rating; label: string }[] = [
-  { key: 'again', label: 'Again' },
-  { key: 'hard', label: 'Hard' },
-  { key: 'good', label: 'Good' },
-  { key: 'easy', label: 'Easy' },
-]
-
 interface Props {
   queue: ReviewCard[]
   done: number
-  /** The next interval under each rating button, from the card's FSRS memory. */
+  /** The next interval for each rating, from the card's FSRS memory. */
   intervals: (card: ReviewCard) => Record<Rating, string>
   /** Cards of a Struggling topic show their hint (Section 4.6.4). */
   struggling: (card: ReviewCard) => boolean
@@ -23,35 +17,16 @@ interface Props {
 }
 
 /**
- * Review mode (Figure 4.4): the daily queue one card at a time, reveal then rate.
- * Keyboard: Space shows the answer, 1 to 4 rate it.
+ * Review mode (Figure 4.4): the daily queue one card at a time. The student types an
+ * answer and the system marks and rates it. Keyboard: Enter checks, Enter again moves on.
  */
 export function ReviewMode({ queue, done, intervals, struggling, onRate, onRevealChange, onBack }: Props) {
-  const [revealed, setRevealed] = useState(false)
   const card = queue[done]
   const total = queue.length
 
-  const shownAt = useRef(0)
-  const revealMs = useRef(0)
-  useEffect(() => { shownAt.current = Date.now() }, [card?.id])
-
-  const reveal = (v: boolean) => {
-    if (v) revealMs.current = Date.now() - shownAt.current
-    setRevealed(v)
-    onRevealChange(v)
-  }
-  const rate = (r: Rating) => { onRate(card, r, revealMs.current); reveal(false) }
-
-  useEffect(() => {
-    if (!card) return
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input, textarea')) return
-      if (!revealed && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); reveal(true) }
-      if (revealed && ['1', '2', '3', '4'].includes(e.key)) rate(ratings[+e.key - 1].key)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+  useEffect(() => { onRevealChange(false) }, [done, onRevealChange])
+  // The answer time (shown to submitted) stands in for the old reveal time.
+  const rate = (r: Rating, seconds: number) => { onRevealChange(false); onRate(card, r, Math.round(seconds * 1000)) }
 
   if (!card) {
     return (
@@ -64,7 +39,6 @@ export function ReviewMode({ queue, done, intervals, struggling, onRate, onRevea
     )
   }
 
-  const iv = intervals(card)
   return (
     <div className="review">
       <div className="review-head">
@@ -78,29 +52,9 @@ export function ReviewMode({ queue, done, intervals, struggling, onRate, onRevea
         <p className="review-meta">{card.topic} · Tier {card.tier}</p>
         <h2 className="display review-q">{card.question}</h2>
         {struggling(card) && card.hint && <p className="card-hint">Hint: {card.hint}</p>}
-        {revealed ? (
-          <>
-            <hr />
-            <p className="review-a">{card.answer}</p>
-          </>
-        ) : (
-          <div className="review-reveal">
-            <span className="muted small">Try to recall it first · <kbd>Space</kbd> to reveal</span>
-            <button className="btn btn-accent" onClick={() => reveal(true)} autoFocus>Show answer</button>
-          </div>
-        )}
+        <AnswerCheck key={card.id} modelAnswer={card.answer} intervals={intervals(card)}
+          onChecked={onRevealChange} onRated={(r, d) => rate(r, d.seconds)} autoFocus />
       </article>
-      {revealed && (
-        <div className="rating-row review-rates">
-          {ratings.map((r, i) => (
-            <button key={r.key} className={`rate glass rate-${r.key}`} onClick={() => rate(r.key)} aria-keyshortcuts={String(i + 1)}>
-              <kbd>{i + 1}</kbd>
-              <span>{r.label}</span>
-              <small>{iv[r.key]}</small>
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   )
 }
