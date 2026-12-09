@@ -14,6 +14,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return
   // Signed-in API calls (Spotify, Google) always go to the network, so playlists and classes are never stale or shared.
   if (req.headers.has('authorization') || /(^|\.)(spotify\.com|scdn\.co|google\.com|googleapis\.com|googleusercontent\.com)$/.test(new URL(req.url).hostname)) return
+  // DearIvy's own API is never cached either.
+  if (new URL(req.url).pathname.startsWith('/api/')) return
   // Pages: network first so updates arrive, cache when offline.
   if (req.mode === 'navigate') {
     // Standalone pages (privacy, terms) are fetched as they are and never stand in for the app.
