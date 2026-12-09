@@ -18,6 +18,8 @@ self.addEventListener('fetch', (e) => {
   if (new URL(req.url).pathname.startsWith('/api/') || /(^|\.)(apple\.com|apple-cdn\.com|facebook\.net|facebook\.com|fbsbx\.com|fbcdn\.net)$/.test(new URL(req.url).hostname)) return
   // Pages: network first so updates arrive, cache when offline.
   if (req.mode === 'navigate') {
+    // Standalone pages (privacy, terms) are fetched as they are and never stand in for the app.
+    if (/^\/(privacy|terms)(\.html)?$/.test(new URL(req.url).pathname)) return
     e.respondWith(fetch(req).then((res) => { caches.open(CACHE).then((c) => c.put('./index.html', res.clone())); return res }).catch(() => caches.match('./index.html')))
     return
   }

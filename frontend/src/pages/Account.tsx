@@ -34,6 +34,7 @@ export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpo
         <p className="muted account-intro">Log in or create an account to keep your profile, connect Spotify and Google Classroom, and get your study records back on another visit.</p>
         <AuthForms onDone={setUser} />
         <ResetRow onAlert={onAlert} onReset={onReset} />
+        <p className="muted small account-note legal-links"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms of Service</a></p>
       </div>
     )
   }
@@ -52,6 +53,7 @@ export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpo
       </div>
       <ResetRow onAlert={onAlert} onReset={onReset} />
       <DeleteRow user={user} onAlert={onAlert} onDeleted={() => setUser(null)} />
+      <p className="muted small account-note legal-links"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms of Service</a></p>
     </div>
   )
 }
@@ -241,6 +243,7 @@ export function GoogleConnection({ user, setUser }: { user: User; setUser: (u: U
         {link ? <button className="btn btn-ghost sm" onClick={disconnect}>Disconnect</button>
           : <button className="btn btn-google sm" disabled={avail !== 'ready' || busy} onClick={() => void connect()}>{busy ? 'Waiting for Google…' : 'Connect'}</button>}
       </div>
+      {!link && avail === 'ready' && <p className="muted small account-note">Google may show a “Google hasn’t verified this app” screen while DearIvy waits for Google’s review. Choose <b>Advanced</b>, then <b>Go to DearIvy</b> to carry on.</p>}
       {err && <p className="form-error" role="alert">{err}</p>}
       {link && (
         <div className="toggle-row classes-toggle">
