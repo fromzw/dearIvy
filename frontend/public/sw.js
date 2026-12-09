@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached on install; everything else (built assets, fonts)
 // is cached the first time it loads and served from the cache afterwards.
-const CACHE = 'dearivy-v2'
+const CACHE = 'dearivy-v3'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './icon-192.png', './icon-512.png']
 
 self.addEventListener('install', (e) => {
@@ -12,6 +12,9 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request
   if (req.method !== 'GET') return
+  // Other sites are left alone: above all the phone link's relay, whose live streams must never be cached or held
+  // open here (a cached stream replays old messages, and held ones stop the laptop's goodbye reaching the phone).
+  if (new URL(req.url).origin !== self.location.origin) return
   // Signed-in API calls (Spotify, Google) always go to the network, so playlists and classes are never stale or shared.
   if (req.headers.has('authorization') || /(^|\.)(spotify\.com|scdn\.co|google\.com|googleapis\.com|googleusercontent\.com)$/.test(new URL(req.url).hostname)) return
   // DearIvy's own API is never cached either.
