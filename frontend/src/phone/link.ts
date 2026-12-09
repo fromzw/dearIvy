@@ -17,11 +17,12 @@
  *   gone    the laptop page was refreshed or closed, the code expired, or the phone was unpaired, so the phone
  *           unpairs and needs a new code (a remembered phone reconnects by itself)
  *   unpaired the student unpaired the phone on the laptop, so the phone unpairs and doesn't reconnect by itself
- *   left    the phone was away from its timer for longer than AWAY_UNPAIR_MS (closed, or switched to another app), so
- *           the laptop unpaired it
+ *   left    the phone was away from its timer for longer than AWAY_UNPAIR_MS (closed, or switched to another app), or
+ *           silent for PHONE_SILENT_MS, so the laptop unpaired it
  *   M|<key> remember this laptop with this key (see remember.ts)
- * Clock check: the phone sends P|<its time> and the laptop answers Q|<phone time>|<laptop time>, so the phone can
- * tell how far apart the two clocks are and show the laptop's end time exactly, whatever the relay's delay.
+ * Clock check and phone heartbeat: the phone sends P|<its time> a few times after pairing and every HEARTBEAT_MS
+ * after that, and the laptop answers Q|<phone time>|<laptop time>, so the phone can tell how far apart the two clocks
+ * are and show the laptop's end time exactly, whatever the relay's delay, and the laptop knows the phone is there.
  */
 export type LinkEvent = 'hello' | 'away' | 'back' | 'locked' | 'reset' | 'restart' | 'end' | 'unpair' | 'gone' | 'unpaired' | 'left'
 const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'locked', 'reset', 'restart', 'end', 'unpair', 'gone', 'unpaired', 'left']
@@ -42,6 +43,9 @@ export const RELAY: string = import.meta.env.VITE_RELAY || `${sameSite ? locatio
 /** While paired the laptop resends its state this often; the phone unpairs after LAPTOP_SILENT_MS without a word. */
 export const HEARTBEAT_MS = 20_000
 export const LAPTOP_SILENT_MS = 65_000
+/** The phone pings every HEARTBEAT_MS while its timer is on screen; the laptop unpairs it after PHONE_SILENT_MS
+ * without a word, unless the phone said its screen was locked. */
+export const PHONE_SILENT_MS = 65_000
 /** A phone that leaves its timer and isn't back (or locked) within this long is unpaired on the laptop. */
 export const AWAY_UNPAIR_MS = 30_000
 
