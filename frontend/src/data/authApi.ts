@@ -166,7 +166,7 @@ export function accountToMove(): { email: string; username: string } | null {
 }
 
 /** If the log-in matches an account saved only in this browser, moves it to the server with the same id. */
-async function moveLegacy(login: string, password: string, key: string, remember: boolean): Promise<User | null> {
+async function moveLegacy(login: string, password: string, key: string, remember: boolean, code?: Code): Promise<User | CodeSent | null> {
   const k = normEmail(login).replace(/^@/, '')
   const all = legacyAccounts()
   const u = all.find((x) => (k.includes('@') ? x.email === k : x.username === k))
@@ -177,10 +177,12 @@ async function moveLegacy(login: string, password: string, key: string, remember
   let res: { token: string; user: Profile } | null = null
   for (const username of tryNames) {
     try {
-      res = await api('/auth/signup', 'POST', {
+      const r = await api<{ token: string; user: Profile } | CodeSent>('/auth/signup', 'POST', {
         name: u.name, username, email: u.email, birthday: u.birthday, photo: u.photo, guardianConsent: u.guardianConsent,
-        key, remember, legacy: { id: u.id, joined: u.joined },
+        key, remember, legacy: { id: u.id, joined: u.joined }, ...code,
       })
+      if ('codeSent' in r) return r
+      res = r
       break
     } catch (e) {
       if ((e as ApiError).code !== 'username_taken' || u.username) throw e
@@ -197,28 +199,34 @@ async function moveLegacy(login: string, password: string, key: string, remember
 
 export interface SignUp { name: string; username: string; email: string; password: string; birthday: string; photo: string | null; guardianConsent: boolean }
 
-export async function signUp(f: SignUp): Promise<User> {
+/** The server emailed a 6-digit code; the same request goes again with it. wait is the seconds before another can be sent. */
+export interface CodeSent { codeSent: true; email: string; wait: number }
+/** The code the student typed, or a request for a new one. */
+export interface Code { code?: string; resend?: boolean }
+
+export async function signUp(f: SignUp, code?: Code): Promise<User | CodeSent> {
   const bad = nameProblem(f.name) ?? (emailOk(f.email) ? null : 'Please enter a valid email address.')
     ?? usernameProblem(f.username) ?? birthdayProblem(f.birthday) ?? passwordProblem(f.password)
   if (bad) throw new Error(bad)
   if (ageFrom(f.birthday) < 18 && !f.guardianConsent) throw new Error(CONSENT_NEEDED)
-  const { token: t, user } = await api<{ token: string; user: Profile }>('/auth/signup', 'POST', {
+  const r = await api<{ token: string; user: Profile } | CodeSent>('/auth/signup', 'POST', {
     name: f.name.trim(), username: normUsername(f.username), email: normEmail(f.email), birthday: f.birthday, photo: f.photo,
-    guardianConsent: f.guardianConsent, key: await passwordKey(f.password), remember: true,
+    guardianConsent: f.guardianConsent, key: await passwordKey(f.password), remember: true, ...code,
   })
-  startSession(t, user, true)
-  return withLinks(user)
+  if ('codeSent' in r) return r
+  startSession(r.token, r.user, true)
+  return withLinks(r.user)
 }
 
 /** Logs in with either the email or the username. */
-export async function logIn(login: string, password: string, remember: boolean): Promise<User> {
+export async function logIn(login: string, password: string, remember: boolean, code?: Code): Promise<User | CodeSent> {
   const key = await passwordKey(password)
   try {
     const { token: t, user } = await api<{ token: string; user: Profile }>('/auth/login', 'POST', { login: login.trim(), key, remember })
     startSession(t, user, remember)
     return withLinks(user)
   } catch (e) {
-    if ((e as ApiError).code === 'no_match') { const moved = await moveLegacy(login, password, key, remember); if (moved) return moved }
+    if ((e as ApiError).code === 'no_match') { const moved = await moveLegacy(login, password, key, remember, code); if (moved) return moved }
     throw e
   }
 }
@@ -294,15 +302,16 @@ export async function socialSignIn(c: SocialCredential, remember: boolean): Prom
 
 export interface SocialFinish { ticket: string; name: string; username: string; email: string; birthday: string; photo: string | null; guardianConsent: boolean }
 
-export async function finishSocialSignUp(f: SocialFinish): Promise<User> {
+export async function finishSocialSignUp(f: SocialFinish, code?: Code): Promise<User | CodeSent> {
   const bad = nameProblem(f.name) ?? usernameProblem(f.username) ?? (emailOk(f.email) ? null : 'Please enter a valid email address.') ?? birthdayProblem(f.birthday)
   if (bad) throw new Error(bad)
   if (ageFrom(f.birthday) < 18 && !f.guardianConsent) throw new Error(CONSENT_NEEDED)
-  const { token: t, user } = await api<{ token: string; user: Profile }>('/auth/social/finish', 'POST', {
-    ...f, name: f.name.trim(), username: normUsername(f.username), email: normEmail(f.email), remember: true,
+  const r = await api<{ token: string; user: Profile } | CodeSent>('/auth/social/finish', 'POST', {
+    ...f, name: f.name.trim(), username: normUsername(f.username), email: normEmail(f.email), remember: true, ...code,
   })
-  startSession(t, user, true)
-  return withLinks(user)
+  if ('codeSent' in r) return r
+  startSession(r.token, r.user, true)
+  return withLinks(r.user)
 }
 
 /** Connects a Google account to the signed-in student, so it can be used to log in. */

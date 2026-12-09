@@ -29,6 +29,7 @@ import {
 } from '../../src/data/accountRules'
 import { GOOGLE_WEB_CLIENT_ID, PROVIDER_NAME, PROVIDERS, type Provider, type ProviderIds } from '../../src/data/providers'
 import { SocialError, verifyGoogle, type SocialProfile } from '../lib/social'
+import { checkCode, CODE_TABLE, CodeError, codesOn, forgetCode, sendCode, type MailEnv } from '../lib/emailCode'
 
 // The parts of the D1 binding this file uses.
 interface D1Stmt {
@@ -42,7 +43,7 @@ interface D1Database {
   batch(stmts: D1Stmt[]): Promise<unknown[]>
   exec(sql: string): Promise<unknown>
 }
-interface Env {
+interface Env extends MailEnv {
   DB?: D1Database
   GOOGLE_CLIENT_ID?: string // defaults to DearIvy's own client
 }
@@ -142,6 +143,7 @@ const SCHEMA = [
      email_verified INTEGER NOT NULL,
      expires INTEGER NOT NULL
    )`,
+  CODE_TABLE,
 ]
 
 // Tables are created on first use, so a new database needs no setup step.
@@ -195,7 +197,21 @@ const noteFail = (db: D1Database, key: string) => db.prepare(
                                   window_start = CASE WHEN ?2 - window_start > ?3 THEN ?2 ELSE window_start END`,
 ).bind(key, Date.now(), FAIL_WINDOW).run()
 
-async function signup(db: D1Database, b: Record<string, unknown>) {
+/**
+ * New accounts prove they own their email with a 6-digit code (when email sending is set up).
+ * Without a code, one is sent and the app is asked for it; the same request with the code goes ahead.
+ */
+async function needEmailCode(env: Env, db: D1Database, email: string, name: string, b: Record<string, unknown>): Promise<Response | null> {
+  if (!codesOn(env)) return null
+  if (typeof b.code !== 'string' || !b.code.trim() || b.resend === true) {
+    const wait = await sendCode(env, db, email, name)
+    return json({ codeSent: true, email, wait }, 202)
+  }
+  await checkCode(db, email, b.code)
+  return null
+}
+
+async function signup(db: D1Database, env: Env, b: Record<string, unknown>) {
   const name = String(b.name ?? '').trim()
   const username = normUsername(String(b.username ?? ''))
   const email = normEmail(String(b.email ?? ''))
@@ -222,6 +238,8 @@ async function signup(db: D1Database, b: Record<string, unknown>) {
   }
 
   await checkTaken(db, { email, username })
+  const ask = await needEmailCode(env, db, email, name, b)
+  if (ask) return ask
   const salt = randomHex(16)
   const row: Row = { id, name, username, email, birthday, photo: photo as string | null, guardian_consent: consent ? 1 : 0, joined, salt, hash: await hashKey(key, salt) }
   try {
@@ -232,6 +250,7 @@ async function signup(db: D1Database, b: Record<string, unknown>) {
     if (/UNIQUE/i.test(String(e))) { await checkTaken(db, { email, username }); throw new HttpError(409, 'That email or username was just taken. Try another.') }
     throw e
   }
+  await forgetCode(db, email)
   return json({ user: await publicUser(db, row), ...(await newSession(db, id, b.remember !== false)) }, 201)
 }
 
@@ -341,7 +360,7 @@ async function socialLogin(db: D1Database, env: Env, b: Record<string, unknown>)
   return json({ ticket, profile: { provider: p.provider, name: p.name, email: p.email, emailVerified: p.emailVerified, picture: p.picture } })
 }
 
-async function socialFinish(db: D1Database, b: Record<string, unknown>) {
+async function socialFinish(db: D1Database, env: Env, b: Record<string, unknown>) {
   const ticketHash = typeof b.ticket === 'string' && /^[0-9a-f]{64}$/.test(b.ticket) ? await sha256(b.ticket) : ''
   const pending = ticketHash ? await db.prepare('SELECT * FROM social_pending WHERE ticket_hash = ? AND expires > ?').bind(ticketHash, Date.now())
     .first<{ provider: Provider; subject: string; email: string | null; email_verified: number }>() : null
@@ -359,6 +378,11 @@ async function socialFinish(db: D1Database, b: Record<string, unknown>) {
     ?? (ageFrom(birthday) < 18 && !consent ? CONSENT_NEEDED : null)
   if (bad) throw new HttpError(400, bad)
   await checkTaken(db, { email, username })
+  // An email Google didn't vouch for is checked with a code, like any other sign-up.
+  if (!(pending.email_verified && pending.email)) {
+    const ask = await needEmailCode(env, db, email, name, b)
+    if (ask) return ask
+  }
 
   const row: Row = { id: crypto.randomUUID(), name, username, email, birthday, photo: photo as string | null, guardian_consent: consent ? 1 : 0, joined: new Date().toISOString(), salt: '', hash: '' }
   try {
@@ -376,16 +400,17 @@ async function socialFinish(db: D1Database, b: Record<string, unknown>) {
     }
     throw e
   }
+  await forgetCode(db, email)
   return json({ user: await publicUser(db, row), ...(await newSession(db, row.id, b.remember !== false)) }, 201)
 }
 
 async function route(db: D1Database, env: Env, req: Request, path: string): Promise<Response> {
   const m = req.method
-  if (path === 'auth/signup' && m === 'POST') return signup(db, await body(req))
+  if (path === 'auth/signup' && m === 'POST') return signup(db, env, await body(req))
   if (path === 'auth/login' && m === 'POST') return login(db, await body(req))
   if (path === 'auth/providers' && m === 'GET') return json(providerIds(env))
   if (path === 'auth/social' && m === 'POST') return socialLogin(db, env, await body(req))
-  if (path === 'auth/social/finish' && m === 'POST') return socialFinish(db, await body(req))
+  if (path === 'auth/social/finish' && m === 'POST') return socialFinish(db, env, await body(req))
   if (path === 'auth/logout' && m === 'POST') {
     const token = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get('Authorization') ?? '')?.[1]
     if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(token)).run()
@@ -445,7 +470,7 @@ export async function onRequest({ request, env, params }: Context): Promise<Resp
     await ensureSchema(env.DB)
     return await route(env.DB, env, request, path)
   } catch (e) {
-    if (e instanceof HttpError) return json({ error: e.message, code: e.code }, e.status)
+    if (e instanceof HttpError || e instanceof CodeError) return json({ error: e.message, code: e.code }, e.status)
     console.error(e)
     return json({ error: 'Something went wrong on DearIvy’s side. Please try again.' }, 500)
   }

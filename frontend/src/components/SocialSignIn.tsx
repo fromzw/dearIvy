@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ageFrom, birthdayProblem, emailOk, finishSocialSignUp, socialProviders, socialSignIn, usernameProblem, type SocialPending, type User } from '../data/authApi'
+import { ageFrom, birthdayProblem, emailOk, finishSocialSignUp, socialProviders, socialSignIn, usernameProblem, type Code, type CodeSent, type SocialPending, type User } from '../data/authApi'
 import { PROVIDER_NAME, PROVIDERS, type Provider, type ProviderIds } from '../data/providers'
 import { squareImage } from '../lib/image'
 import { pictureToPhoto, preloadSocial, socialAvailable, socialCredential } from '../lib/socialSignIn'
-import { PhotoPicker } from './AuthForms'
+import { CodeStep, PhotoPicker } from './AuthForms'
 import { GoogleLogo } from './ClassroomBrowser'
 
 // One logo per provider; Google is the only one for now.
@@ -65,6 +65,9 @@ export function FinishSignUp({ pending, onDone, onCancel }: { pending: SocialPen
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // When Google didn't vouch for the email, it is checked with an emailed code.
+  const [sent, setSent] = useState<CodeSent | null>(null)
+  const [code, setCode] = useState('')
   const emailFixed = profile.emailVerified && Boolean(profile.email)
   const minor = /^\d{4}-\d{2}-\d{2}$/.test(birthday) && ageFrom(birthday) < 18 && ageFrom(birthday) >= 13
 
@@ -79,9 +82,26 @@ export function FinishSignUp({ pending, onDone, onCancel }: { pending: SocialPen
     setErr(null)
     const bad = !name.trim() ? 'Please enter your name.' : usernameProblem(username) ?? (!emailOk(email) ? 'Please enter a valid email address.' : null) ?? birthdayProblem(birthday)
     if (bad) return setErr(bad)
+    if (sent && code.length !== 6) return setErr('Enter the 6-digit code from the email.')
+    return send(sent ? { code } : undefined)
+  }
+  const send = async (c?: Code) => {
     setBusy(true)
-    try { onDone(await finishSocialSignUp({ ticket: pending.ticket, name, username, email, birthday, photo, guardianConsent: consent && minor })) }
-    catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+    try {
+      const r = await finishSocialSignUp({ ticket: pending.ticket, name, username, email, birthday, photo, guardianConsent: consent && minor }, c)
+      if ('codeSent' in r) { setSent(r); if (c?.resend) setCode('') } else onDone(r)
+    } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+  }
+
+  if (sent) {
+    return (
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <CodeStep sent={sent} code={code} setCode={setCode} busy={busy}
+          onResend={() => { setErr(null); void send({ resend: true }) }} onBack={() => { setSent(null); setCode(''); setErr(null) }} />
+        {err && <p className="form-error" role="alert">{err}</p>}
+        <button className="btn btn-accent auth-submit" disabled={busy}>{busy ? 'One moment…' : 'Verify and create account'}</button>
+      </form>
+    )
   }
 
   return (

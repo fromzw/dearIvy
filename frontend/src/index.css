@@ -1166,6 +1166,8 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .social-or { display: flex; align-items: center; gap: 12px; margin: 0 0 2px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-soft); font-size: 0.8rem; }
 .social-or::before, .social-or::after { content: ''; flex: 1; height: 1px; background: var(--glass-border); }
 .auth-note svg { vertical-align: -2px; margin-right: 4px; }
+.field input.code-input { font-size: 1.5rem; letter-spacing: 0.4em; text-align: center; font-variant-numeric: tabular-nums; }
+.auth-row .link-btn:disabled { color: var(--ink-soft); cursor: default; text-decoration: none; }
 
 .avatar { display: inline-grid; place-items: center; flex: none; border-radius: 50%; overflow: hidden; font-weight: 600; letter-spacing: 0.02em;
   background: linear-gradient(135deg, var(--accent), var(--accent-deep)); color: #fff; box-shadow: 0 0 0 2px var(--glass-border); }
