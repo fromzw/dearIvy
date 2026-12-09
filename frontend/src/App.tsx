@@ -510,7 +510,7 @@ export default function App() {
       </div>
 
       {/* Zone 2: Ivy's motivation quote */}
-      <QuoteCard compact={!!page || gated || mode === 'lecture' || mode === 'ivy' || (mode === 'focus' && reading)} />
+      <QuoteCard shown={prefs.showQuote} onShow={(showQuote) => setPrefs({ showQuote })} compact={!!page || gated || mode === 'lecture' || mode === 'ivy' || (mode === 'focus' && reading)} />
 
       {/* Zone 3: the centre holds only the current task */}
       <main className={`centre ${page || gated ? 'has-panel' : ''}`}>

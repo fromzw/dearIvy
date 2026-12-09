@@ -739,10 +739,19 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .quote.compact .quote-label, .quote.compact .quote-count, .quote.compact .quote-by { display: none; }
 .quote.compact .quote-foot { flex: none; }
 .quote.compact .quote-text { flex: 1; font-size: 0.95rem; } .quote.compact .quote-text::before { display: none; }
+.quote .quote-hide { width: 28px; height: 28px; border-radius: 50%; background: var(--glass-strong); display: grid; place-items: center; color: var(--ink-soft); transition: color 0.2s; }
+.quote .quote-hide:hover { color: var(--ink); }
+/* Hidden quote: a small pill in the same corner brings it back */
+.quote-pill { display: flex; align-items: center; gap: 8px; padding: 9px 12px 9px 14px; border-radius: 999px; font: inherit; font-size: 0.72rem; letter-spacing: 0.16em;
+  text-transform: uppercase; font-weight: 600; color: var(--ink-soft); cursor: pointer;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 16%, var(--glass)), var(--glass) 55%, color-mix(in srgb, var(--accent-2) 14%, var(--glass))); }
+.quote-pill:hover { color: var(--ink); }
+.quote-pill svg { color: var(--accent); transform: rotate(90deg); }
 @media (max-width: 1100px) { .quote { width: 320px; } .quote-text { font-size: 1.05rem; } }
 /* On phones and narrow windows the card stays, as a slim strip under the top bar */
 @media (max-width: 860px) {
   .z-tr.quote { display: flex; flex-direction: row; align-items: center; top: 78px; left: 16px; right: 16px; width: auto; padding: 10px 10px 10px 14px; gap: 10px; }
+  .z-tr.quote-pill { display: flex; top: 28px; right: 16px; }
   .quote-label, .quote-count, .quote-by { display: none; }
   .quote-foot { flex: none; }
   .quote-text { flex: 1; font-size: 0.92rem; line-height: 1.35; } .quote-text::before { display: none; }

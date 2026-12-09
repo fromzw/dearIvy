@@ -186,6 +186,7 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
             onBlur={(e) => { const v = e.target.value.trim(); set({ phoneSite: /^https:\/\//.test(v) ? v : null }) }} aria-label="Phone link" />
         </div>
         <Toggle label="Music during breaks" sub="Keep focus sounds playing when the timer is on a break" on={prefs.musicInBreaks} set={(v) => set({ musicInBreaks: v })} />
+        <Toggle label="Daily motivation" sub="Show Ivy’s quote card. When it’s hidden, a small button brings it back." on={prefs.showQuote} set={(v) => set({ showQuote: v })} />
         <Toggle label="Splash screen" sub="Show Ivy growing in when DearIvy opens" on={prefs.splash} set={(v) => set({ splash: v })} />
         <SpotifyRow url={prefs.spotifyUrl} set={(spotifyUrl) => set({ spotifyUrl })} />
       </div>

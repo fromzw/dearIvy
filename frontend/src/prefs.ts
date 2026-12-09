@@ -71,6 +71,7 @@ export interface Prefs {
   clock: ClockStyle
   accentShift: boolean // let the accent colour slowly cycle through neighbouring hues
   power: PowerMode // Battery saver: Auto eases off on phones and tablets and on a low battery
+  showQuote: boolean // false folds Ivy's motivation card down to a small button
 }
 
 export const defaultPrefs: Prefs = {
@@ -78,6 +79,7 @@ export const defaultPrefs: Prefs = {
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
   motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', clock: 'Ring', accentShift: false, power: 'Auto',
+  showQuote: true,
 }
 
 const KEY = 'dearivy.prefs.v1'
@@ -101,6 +103,7 @@ export function loadPrefs(): Prefs {
     if (!ringStyles.includes(p.ring)) p.ring = defaultPrefs.ring
     if (!clockStyles.includes(p.clock)) p.clock = defaultPrefs.clock
     if (!powerModes.includes(p.power)) p.power = defaultPrefs.power
+    if (typeof p.showQuote !== 'boolean') p.showQuote = defaultPrefs.showQuote
     if (p.reduceTransparency) { p.glass = 'Solid'; p.reduceTransparency = false }
     if (!backgrounds.includes(p.bg) || (p.bg === 'Custom' && !p.customBg)) p.bg = defaultPrefs.bg
     return p
