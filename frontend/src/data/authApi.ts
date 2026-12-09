@@ -18,7 +18,7 @@ import {
   ageFrom, birthdayProblem, CONSENT_NEEDED, emailOk, nameProblem, normEmail, normUsername, passwordProblem, usernameProblem,
 } from './accountRules'
 
-export { ageFrom, ageGroup, birthdayProblem, emailOk, MIN_AGE, MIN_PASSWORD, passwordProblem, USERNAME_RULE, usernameProblem } from './accountRules'
+export { ageFrom, birthdayProblem, emailOk, MIN_PASSWORD, passwordProblem, usernameProblem } from './accountRules'
 
 export interface SpotifyLink {
   id: string

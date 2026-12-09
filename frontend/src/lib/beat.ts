@@ -10,7 +10,6 @@ let source: Source | null = null
 
 /** Set what is playing: tempo, where in the song it is, and when that position was read. */
 export function setBeat(s: Source | null) { source = s }
-export function beatBpm() { return source?.bpm ?? null }
 
 // A fixed spectrum shape so the bars look like music: strong lows, a mid hump, quiet highs.
 const SHAPE = Array.from({ length: 48 }, (_, i) => 0.9 * Math.exp(-i / 7) + 0.35 * Math.exp(-((i - 16) ** 2) / 60) + 0.08)

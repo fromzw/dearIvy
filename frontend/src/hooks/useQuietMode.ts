@@ -4,7 +4,6 @@ type TauriWindow = { __TAURI_INTERNALS__?: { invoke: (cmd: string, args?: Record
 const tauri = () => (window as unknown as TauriWindow).__TAURI_INTERNALS__
 
 export type QuietState = 'idle' | 'on' | 'needs-setup' | 'unsupported' | 'web'
-export const isDesktopApp = () => Boolean(tauri())
 export const isMac = () => /Mac/i.test(navigator.platform || navigator.userAgent)
 
 /**
