@@ -39,7 +39,7 @@ import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
-import { AWAY_UNPAIR_MS, HEARTBEAT_MS, listenLink, newChannel, sendGone, sendLeft, sendPong, sendRemember, sendState, sendUnpaired, type LinkState } from './phone/link'
+import { AWAY_UNPAIR_MS, HEARTBEAT_MS, PHONE_SILENT_MS, listenLink, newChannel, sendGone, sendLeft, sendPong, sendRemember, sendState, sendUnpaired, type LinkState } from './phone/link'
 import { CODE_LIFE_MS, encodePair, pairPayload } from './phone/pairing'
 import { addRemembered, forgetRemembered, listenHome, loadRemembered, newKey, post as postHome } from './phone/remember'
 import { Reports } from './pages/Reports'
@@ -337,9 +337,18 @@ export default function App() {
     setRememberedPhones(loadRemembered('phones'))
     setPhoneKey((k) => (k === key ? null : k))
   }, [])
+  // When the phone was last heard from, whether it said its screen is locked, and whether it sends heartbeats
+  // (a phone page from before heartbeats only pings in its first seconds, so silence means nothing there).
+  const phoneHeard = useRef({ at: 0, pairedAt: 0, locked: false, beats: false })
   useEffect(() => {
     if (!phoneChannel) return
-    const stop = listenLink(phoneChannel, { ping: (t) => sendPong(phoneChannel, t), remembered: (name) => {
+    const heard = () => { phoneHeard.current.at = Date.now() }
+    const stop = listenLink(phoneChannel, { ping: (t) => {
+      const h = phoneHeard.current
+      heard()
+      if (h.pairedAt && Date.now() - h.pairedAt > 15_000) h.beats = true
+      sendPong(phoneChannel, t)
+    }, remembered: (name) => {
       const key = askedToRemember.current
       if (!key) return
       askedToRemember.current = null
@@ -348,7 +357,11 @@ export default function App() {
       setPhoneKey(key)
     }, event: (e) => {
       const r = phoneRef.current
+      heard()
+      if (e === 'locked') phoneHeard.current.locked = true
+      else if (e === 'back' || e === 'hello' || e === 'away') phoneHeard.current.locked = false
       if (e === 'hello') {
+        phoneHeard.current = { at: Date.now(), pairedAt: Date.now(), locked: false, beats: false }
         setPhonePaired(true); setPhoneAway(false); sendState(phoneChannel, r.phoneState())
         setPhoneKey(offered.current?.channel === phoneChannel ? offered.current.key : null)
       }
@@ -403,6 +416,15 @@ export default function App() {
     const t = window.setTimeout(() => { sendLeft(phoneChannel); phoneLeft() }, AWAY_UNPAIR_MS)
     return () => window.clearTimeout(t)
   }, [phonePaired, phoneAway, phoneChannel, phoneLeft])
+  // A phone that has gone silent (closed without a word, battery, signal) is unpaired too, unless its screen is locked.
+  useEffect(() => {
+    if (!phonePaired || !phoneChannel) return
+    const id = window.setInterval(() => {
+      const h = phoneHeard.current
+      if (h.beats && !h.locked && !document.hidden && Date.now() - h.at > PHONE_SILENT_MS) { sendLeft(phoneChannel); phoneLeft() }
+    }, 5000)
+    return () => window.clearInterval(id)
+  }, [phonePaired, phoneChannel, phoneLeft])
   // No phone, no focus: if the phone unpairs while focus runs, the timer stops.
   useEffect(() => { if (needPhone && focusRunning) timer.pause() }, [needPhone, focusRunning, timer])
   useEffect(() => {
