@@ -11,8 +11,12 @@ import { useKeepAwake } from './keepAwake'
 import { allowLockDetection, canTellLock, lockedSince, onLock, startIfAllowed } from './screenLock'
 import { applyFont } from '../fonts'
 import { loadPrefs } from '../prefs'
+import { useLoopPacing, usePowerLevel } from '../lib/power'
 
-applyFont(loadPrefs().font)
+const phonePrefs = loadPrefs()
+applyFont(phonePrefs.font)
+// The screen stays on for a whole session, so after this long without a touch the timer dims to mostly black.
+const DIM_AFTER_MS = 30_000
 
 const query = new URLSearchParams(location.search)
 const noSplash = query.has('nosplash')
@@ -56,8 +60,25 @@ export default function PhoneApp() {
   }, [])
   const laptopGone = useCallback(() => pairAgain('Your laptop page was refreshed or closed, so your phone was unpaired. Scan the new code to carry on.'), [pairAgain])
 
+  // Battery: this page is always on a phone, with the screen kept on, so the background is redrawn about 12 times a
+  // second rather than 60 to 120 (it moves too slowly to tell). While paired, half a minute without a touch
+  // dims the timer: the background fades to black, which an OLED screen shows by switching those pixels off, and
+  // stops moving. Any touch brings it back. Battery saver Off in Settings keeps the full look.
+  const root = useRef<HTMLDivElement>(null)
+  const power = usePowerLevel(phonePrefs.power, true)
+  const [dim, setDim] = useState(false)
+  useEffect(() => {
+    if (!pair || power === 'full') { setDim(false); return }
+    let t = 0
+    const wake = () => { setDim(false); window.clearTimeout(t); t = window.setTimeout(() => setDim(true), DIM_AFTER_MS) }
+    wake()
+    window.addEventListener('pointerdown', wake)
+    return () => { window.removeEventListener('pointerdown', wake); window.clearTimeout(t) }
+  }, [pair, power])
+  useLoopPacing(root, dim || power === 'saver' ? 'hold' : power === 'light' ? 'step' : 'run')
+
   return (
-    <div className="phone-app">
+    <div className={`phone-app ${dim ? 'dimmed' : ''}`} ref={root}>
       <div className="app bg-chrome phone-bg"><ChromeBackdrop variant="chrome" /></div>
       {pair ? <PhoneTimer key={encodePair(pair)} pair={pair} onExit={() => pairAgain()} onPairAgain={() => pairAgain()} onLaptopGone={laptopGone} /> : (
         <main className="pair-screen">
@@ -222,10 +243,20 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone }: { pair: PairPay
   const remaining = view.running ? Math.max(0, Math.round((view.end - now) / 1000)) : Math.round(view.left)
   const onBreak = view.phase !== 'focus'
 
+  // Redraw only when the shown second changes (and not at all while paused), instead of four times a second.
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 250)
-    return () => window.clearInterval(id)
-  }, [])
+    if (!view.running) return
+    let id = 0
+    const tick = () => {
+      const t = Date.now()
+      setNow(t)
+      const left = view.end - t // the shown number rounds, so it changes as `left` passes each half second
+      const wait = (((left - 500) % 1000) + 1000) % 1000
+      id = window.setTimeout(tick, wait + 5)
+    }
+    tick()
+    return () => window.clearTimeout(id)
+  }, [view.running, view.end])
 
   const goneRef = useRef(onLaptopGone)
   goneRef.current = onLaptopGone

@@ -1,4 +1,5 @@
 import { fontPairs, type FontPair } from './fonts'
+import { powerModes, type PowerMode } from './lib/power'
 
 // The student's appearance and study settings (STUDY_SETTINGS in the ERD).
 export const themes = {
@@ -69,13 +70,14 @@ export interface Prefs {
   ring: RingStyle
   clock: ClockStyle
   accentShift: boolean // let the accent colour slowly cycle through neighbouring hues
+  power: PowerMode // Battery saver: Auto eases off on phones and tablets and on a low battery
 }
 
 export const defaultPrefs: Prefs = {
   theme: 'Ivy', bg: 'Chrome', styleModes: ['focus', 'review', 'ivy'], focusMin: 25, cardTiming: 'after',
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
-  motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', clock: 'Ring', accentShift: false,
+  motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', clock: 'Ring', accentShift: false, power: 'Auto',
 }
 
 const KEY = 'dearivy.prefs.v1'
@@ -98,6 +100,7 @@ export function loadPrefs(): Prefs {
     if (!overlays.includes(p.overlay)) p.overlay = defaultPrefs.overlay
     if (!ringStyles.includes(p.ring)) p.ring = defaultPrefs.ring
     if (!clockStyles.includes(p.clock)) p.clock = defaultPrefs.clock
+    if (!powerModes.includes(p.power)) p.power = defaultPrefs.power
     if (p.reduceTransparency) { p.glass = 'Solid'; p.reduceTransparency = false }
     if (!backgrounds.includes(p.bg) || (p.bg === 'Custom' && !p.customBg)) p.bg = defaultPrefs.bg
     return p
