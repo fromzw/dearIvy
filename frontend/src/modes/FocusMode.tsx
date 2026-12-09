@@ -21,13 +21,15 @@ interface Props {
   setSubIdx: (i: number) => void
   finished: Set<number>
   onFinish: () => void
+  readSecs: number // time spent reading the open part
+  needSecs: number // reading time needed before it can be marked as finished
   clock?: ClockStyle
   files: Material[] // the student's uploaded and imported files
   onPickNote: (m: Material) => void
 }
 
 /** Focus mode (Figure 4.1 and 4.2): the Pomodoro ring, or the reading sheet with a small timer. */
-export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, clock, files, onPickNote }: Props) {
+export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, readSecs, needSecs, clock, files, onPickNote }: Props) {
   const sub = note.subChapters[subIdx] ?? note.subChapters[0]
   // After a long break the dots start again; during the long break all four stay lit.
   const done = timer.phase === 'long' ? longEvery : timer.completed % longEvery
@@ -53,7 +55,7 @@ export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, set
           <button className="link-btn" onClick={timer.running ? timer.pause : timer.start}>{timer.running ? 'Pause' : 'Start'}</button>
         </div>
         {fileInput}
-        <ReadingSheet note={note} sub={sub} finished={finished.has(sub.id)} onFinish={onFinish}
+        <ReadingSheet note={note} sub={sub} finished={finished.has(sub.id)} onFinish={onFinish} readSecs={readSecs} needSecs={needSecs}
           onClose={() => setReading(false)}
           nextTitle={note.subChapters[subIdx + 1]?.title}
           onNext={() => setSubIdx(subIdx + 1)} onPart={setSubIdx}

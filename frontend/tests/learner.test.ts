@@ -147,3 +147,38 @@ test('the week: focus per day, streak, cards rated, and focus kept through a res
   const m = L.mergeLearner(L.learnerNow(), other)
   assert.equal(L.activity(m, wed).focusToday, 75)
 })
+
+test('study on each note: reading time per part, focus sessions per note, and the totals so far', () => {
+  L.setLearnerOwner('note-a')
+  const at = new Date(2027, 1, 3, 15).getTime()
+  // Note 7's parts are 700 and 701; note 8's part is 800.
+  L.addReading({ 700: 95, 701: 40 })
+  L.addReading({ 700: 30, 800: 12 })
+  L.logFocus(25, at - 3600_000, { note: 7, part: 700 })
+  L.logFocus(25, at - 1800_000, { note: 7, part: 701 })
+  L.logFocus(25, at - 600_000, { note: 8, part: 800 })
+  L.logFocus(25, at - 300_000) // nothing open
+  assert.equal(L.readingOf(L.learnerNow(), 700), 125)
+  assert.deepEqual(L.noteStudy(L.learnerNow(), 7, [700, 701]), { readSecs: 165, pomodoros: 2, focusMin: 50 })
+  assert.deepEqual(L.noteStudy(L.learnerNow(), 8, [800]), { readSecs: 12, pomodoros: 1, focusMin: 25 })
+  // A reset focus interval takes its reading back, never below zero.
+  L.addReading({ 701: -60 })
+  assert.equal(L.readingOf(L.learnerNow(), 701), 0)
+  // Totals for the dashboard (O5).
+  L.rate({ id: 90, topic: 'Bio' }, 'good', 'popup', null, at - 100_000)
+  L.rate({ id: 91, topic: 'Bio' }, 'again', 'popup', null, at - 90_000)
+  L.rate({ id: 92, topic: 'Bio' }, 'easy', 'popup', null, at - 80_000)
+  L.rate({ id: 93, topic: 'Bio' }, 'hard', 'popup', null, at - 70_000)
+  const a = L.activity(L.learnerNow(), at)
+  assert.equal(a.focusTotal, 100)
+  assert.equal(a.sessions, 4)
+  assert.equal(a.accuracy, 0.75)
+  // Reading time survives a progress reset and a merge keeps the larger count.
+  L.resetTopics()
+  assert.equal(L.readingOf(L.learnerNow(), 700), 125)
+  const other = { ...L.learnerNow(), reading: { 700: 150, 900: 5 } }
+  const m = L.mergeLearner(L.learnerNow(), other)
+  assert.equal(L.readingOf(m, 700), 150)
+  assert.equal(L.readingOf(m, 800), 12)
+  assert.equal(L.readingOf(m, 900), 5)
+})

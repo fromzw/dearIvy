@@ -338,6 +338,8 @@ input, textarea { font: inherit; color: inherit; }
 button.stat:hover { background: var(--glass-strong); }
 .stat small { color: var(--ink-soft); font-size: 0.8rem; }
 .stat strong { font-size: 1.75rem; }
+.stat strong .of { font-size: 1rem; opacity: 0.6; }
+.stats-total .stat strong { font-size: 1.35rem; }
 .topics { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .topics li { display: grid; grid-template-columns: 210px 1fr 150px; align-items: center; gap: 16px; }
 
@@ -366,10 +368,10 @@ button.stat:hover { background: var(--glass-strong); }
 .note-detail h3 { font-size: 1.4rem; margin: 10px 0 14px; }
 .back { margin-left: -4px; }
 .parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.parts li { display: grid; grid-template-columns: 1fr 160px 150px; gap: 16px; align-items: center; font-size: 0.92rem; }
+.parts li { display: grid; grid-template-columns: 1fr 190px 80px; gap: 16px; align-items: center; font-size: 0.92rem; }
+.note-study { margin: 4px 0 14px; color: var(--ink-soft); }
 .card-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .card-list li { background: var(--tile); border: 1px solid var(--glass-border); border-radius: 14px; padding: 12px 16px; }
-.card-list li.reported { opacity: 0.6; }
 .card-list p { margin: 6px 0; }
 .card-list form { display: flex; gap: 10px; align-items: flex-end; margin: 6px 0; }
 .card-list textarea { flex: 1; background: var(--tile); border: 1px solid var(--glass-border); border-radius: 10px; padding: 8px 10px; resize: vertical; }
@@ -1350,6 +1352,7 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .sheet-figure img { max-width: 100%; max-height: 62vh; border-radius: 10px; border: 1px solid #e3e5dc; background: #fff; }
 .sheet-foot .foot-nav { display: flex; align-items: center; gap: 12px; }
 .sheet-foot .btn-ghost:disabled, .sheet-foot .btn-accent:disabled { opacity: 0.45; cursor: default; }
+.sheet-foot .finish-wait { font-size: 0.82rem; opacity: 0.75; }
 @media (max-width: 640px) { .sheet-foot { flex-wrap: wrap; gap: 8px; } }
 .pair-notice { margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; font-size: 0.9rem; line-height: 1.45; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
 /* Shown only if the phone couldn't be kept awake: a tap gives the browser the gesture it wants. */

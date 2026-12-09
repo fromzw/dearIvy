@@ -5,14 +5,18 @@
 // pictures, a small copy of the picture.
 import { useSyncExternalStore } from 'react'
 import { extract, kindOf, MAX_BYTES, type Block, type Extracted, type FileKind, type SlideText } from '../lib/extract'
-import { currentUser, notesRequest } from './authApi'
+import { currentUser, meRequest, notesRequest } from './authApi'
+import { draftLocal } from '../learning/cards'
+import { readDrafts, type DraftCard, type Tier } from '../learning/cardRules'
+import { learnerNow } from '../learning/learner'
 import type { Note, StudyCard } from './mock'
 import type { ReviewCard } from './sample'
 
 // blocks holds the part in reading order with its subheadings, lists and pictures; paragraphs is its plain text,
 // for search and cards. Notes read before blocks existed have paragraphs only.
 export interface Section { title: string; paragraphs: string[]; blocks?: Block[] }
-export interface GenCard { id: number; tier: 1 | 2 | 3; question: string; answer: string; hint: string; section: number }
+/** A study card of a note. ai: drafted by the card server's language model (otherwise drafted on the device). */
+export interface GenCard { id: number; tier: Tier; question: string; answer: string; hint: string; section: number; ai?: boolean }
 
 export interface Material {
   id: string
@@ -41,6 +45,8 @@ export interface Material {
   updatedAt?: string
   /** The note is saved online as it is here. */
   synced?: boolean
+  /** Parts whose cards were drafted by the card server (indexes into sections). */
+  aiParts?: number[]
 }
 
 const READER_V = 2
@@ -130,49 +136,18 @@ export function toSections(title: string, given: Block[]): Section[] {
   return out.map((p) => ({ title: p.title, blocks: p.blocks, paragraphs: p.blocks.filter((b) => b.text && !b.heading).map((b) => b.text) }))
 }
 
-const sentences = (p: string) => p.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g)?.map((s) => s.trim()).filter(Boolean) ?? []
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
+const MAX_CARDS = 1000 // card ids are num * 1000 + 0 … 999
 
-/**
- * Draft cards from the text, the way a teacher would start: definitions become "What is …?" cards
- * (tier 1) and each part gets one "explain it in your own words" card (tier 3). The backend's
- * generation and checking pipeline replaces this once it is live.
- */
+const toGen = (d: DraftCard, id: number, section: number, ai = false): GenCard =>
+  ({ id, tier: d.tier, question: d.question, answer: d.answer, hint: d.hint, section, ...(ai ? { ai } : {}) })
+
+/** The device's own cards for every part (see learning/cards.ts); the card server's replace them later. */
 export function makeCards(num: number, sections: Section[]): GenCard[] {
   const cards: GenCard[] = []
   sections.forEach((s, si) => {
-    const seen = new Set<string>()
-    let n = 0
-    for (const p of s.paragraphs) {
-      for (const sen of sentences(p)) {
-        if (n >= 5 || sen.length > 320 || sen.length < 25) continue
-        const colon = p === sen && sen.match(/^([A-Za-z][\w\s()'’/-]{1,48}):\s+(.{15,})$/)
-        const def = sen.match(/^(an?\s+|the\s+)?([A-Za-z][\w\s()'’/-]{1,50}?)\s+(is|are|refers to|means|is defined as|is called|describes)\s+(.{12,})$/i)
-        const term = colon ? colon[1] : def && !/^(it|this|that|these|those|there|they|he|she|we|you|i|which|what|here|one|each|all|some|most)\b/i.test(def[2]) && def[2].split(' ').length <= 6 ? def[2] : null
-        if (!term || seen.has(term.toLowerCase())) continue
-        seen.add(term.toLowerCase())
-        const plural = def && /^are$/i.test(def[3])
-        const article = def?.[1]?.toLowerCase() ?? ''
-        cards.push({
-          id: num * 1000 + cards.length, tier: 1, section: si,
-          question: `What ${plural ? 'are' : 'is'} ${article}${/^[A-Z]{2,}|^[A-Z][a-z]+[A-Z]/.test(term) ? term : term.toLowerCase()}?`,
-          answer: colon ? cap(colon[2]) : cap(sen),
-          hint: `It’s in “${s.title}”.`,
-        })
-        n++
-      }
-    }
-    const body = s.paragraphs.filter((p) => words(p) > 6).join(' ')
-    if (words(body) > 25) {
-      cards.push({
-        id: num * 1000 + cards.length, tier: 3, section: si,
-        question: `Explain “${s.title}” in your own words.`,
-        answer: sentences(body).slice(0, 3).join(' '),
-        hint: 'Start with the main idea, then one example.',
-      })
-    }
+    for (const d of draftLocal(s.title, s.paragraphs)) if (cards.length < MAX_CARDS) cards.push(toGen(d, num * 1000 + cards.length, si))
   })
-  return cards.slice(0, 200)
+  return cards
 }
 
 export function build(m: Pick<Material, 'num' | 'title'>, x: Extracted): Pick<Material, 'sections' | 'slides' | 'cards' | 'image'> {
@@ -261,7 +236,7 @@ export async function setLibraryOwner(id: string) {
       .map((m) => (m.status === 'reading' ? { ...m, status: 'failed', error: 'Reading stopped when the page closed. Remove it and add it again.' } : m))
   } catch { items = [] }
   emit()
-  if (id !== GUEST) void sync()
+  if (id !== GUEST) void sync().then(improveSoon)
 }
 
 export function useLibrary(): Material[] {
@@ -470,6 +445,7 @@ export async function addMaterial(opts: {
     const done = patch(m.id, { ...build(m, x), kind: k, size: blob.size || m.size, status: 'ready', step: undefined, updatedAt: new Date().toISOString() })!
     await persist(done)
     push(done)
+    improveSoon()
     return items.find((i) => i.id === m.id) ?? done
   } catch (e) {
     return fail(m.id, (e as Error).message || 'This file could not be read.')
@@ -516,4 +492,77 @@ export function uploadFiles(files: FileList | File[]): string | null {
   const big = xs.filter((f) => f.size > MAX_BYTES)
   xs.filter((f) => f.size <= MAX_BYTES).forEach((f) => void addMaterial({ name: f.name, size: f.size, mime: f.type, source: 'upload', load: f }))
   return big.length ? `${big.map((f) => f.name).join(', ')} ${big.length > 1 ? 'are' : 'is'} over 40 MB. Try splitting ${big.length > 1 ? 'them' : 'it'} into smaller files.` : null
+}
+
+// ---------- cards from the card server ----------
+//
+// A note gets the device's own cards as soon as it is read. For a logged-in student, the card server
+// (functions/lib/cards.ts) then drafts better ones, one part at a time in the background, and they replace
+// the device's cards of that part. Cards the student has already rated stay, so no progress is lost.
+// Notes added before this get their cards the same way. If the server can't draft cards (not set up,
+// offline, or the hourly limit reached), the device's cards stay and it tries again on the next visit.
+
+let improving = false
+let serverOff = false
+let improveTimer: number | undefined
+/** Starts drafting cards with the card server shortly, for every note that still needs them. */
+export function improveSoon() {
+  window.clearTimeout(improveTimer)
+  improveTimer = window.setTimeout(() => void improveAll(), 1500)
+}
+
+const partText = (s: Section) => s.paragraphs.join('\n').slice(0, 16_000)
+const needsCards = (m: Material) => m.status === 'ready' && m.sections.some((s, i) => !m.aiParts?.includes(i) && partText(s).split(/\s+/).length > 30)
+
+async function improveAll() {
+  if (improving || serverOff) return
+  improving = true
+  try {
+    for (;;) {
+      const who = owner
+      if (!signedInAs(who)) return
+      const m = items.find((x) => x.owner === who && needsCards(x))
+      if (!m || !(await improveNote(m.id))) return
+    }
+  } finally { improving = false }
+}
+
+/** Drafts server cards for the parts of one note that need them. Returns false when the server can't help now. */
+async function improveNote(id: string): Promise<boolean> {
+  const first = items.find((x) => x.id === id)
+  if (!first) return true
+  for (let i = 0; i < first.sections.length; i++) {
+    const m = items.find((x) => x.id === id)
+    if (!m || m.status !== 'ready' || owner !== m.owner) return true
+    if (m.aiParts?.includes(i)) continue
+    const s = m.sections[i]
+    if (partText(s).split(/\s+/).length <= 30) { change(id, { aiParts: [...(m.aiParts ?? []), i] }); continue }
+    let r: Response | null
+    try { r = await meRequest('/cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: s.title, text: partText(s) }) }) } catch { return false }
+    if (!r) return false
+    if (!r.ok) {
+      if (r.status === 503) serverOff = true
+      if (r.status === 400 || r.status === 413) { const n = items.find((x) => x.id === id); if (n) change(id, { aiParts: [...(n.aiParts ?? []), i] }); continue }
+      return false
+    }
+    const drafts = readDrafts(await r.json().catch(() => null))
+    const now = items.find((x) => x.id === id)
+    if (!now) return true
+    const rated = learnerNow().cards
+    // Keep this part's cards that have been rated or written by the student; the rest give way to the new ones.
+    const keep = now.cards.filter((c) => c.section !== i || rated[c.id])
+    if (!drafts.length) { change(id, { aiParts: [...(now.aiParts ?? []), i] }); continue }
+    const used = new Set(keep.map((c) => c.id - now.num * 1000))
+    const fresh: GenCard[] = []
+    let k = 0
+    for (const d of drafts) {
+      while (used.has(k)) k++
+      if (k >= MAX_CARDS) break
+      used.add(k)
+      fresh.push(toGen(d, now.num * 1000 + k, i, true))
+    }
+    const cards = [...keep, ...fresh].sort((a, b) => a.section - b.section || a.tier - b.tier)
+    change(id, { cards, aiParts: [...(now.aiParts ?? []), i].sort((a, b) => a - b) })
+  }
+  return true
 }

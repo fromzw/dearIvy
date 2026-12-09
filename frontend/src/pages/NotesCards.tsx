@@ -5,7 +5,10 @@ import type { User } from '../data/authApi'
 import { dropCard, editCard, MY_NOTES, removeMaterial, renameMaterial, uploadFiles, useLibrary, useSyncNotice, type Material } from '../data/library'
 import { ACCEPT, kindName } from '../lib/extract'
 import { googleAvailability } from '../lib/googleClassroom'
+import { TIERS } from '../learning/cardRules'
+import { noteStudy, readingOf, useLearner } from '../learning/learner'
 
+const mins = (secs: number) => (secs < 60 ? `${Math.round(secs)} s` : secs < 3600 ? `${Math.round(secs / 60)} min` : `${Math.floor(secs / 3600)} h ${Math.round((secs % 3600) / 60)} min`)
 const size = (b: number) => (b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`)
 
 interface Props {
@@ -86,6 +89,11 @@ function MaterialDetail({ m, onBack, onStudy, onLecture }: { m: Material; onBack
   const [confirm, setConfirm] = useState(false)
   useEffect(() => setConfirm(false), [m.id])
   const failed = m.status === 'failed'
+  const learner = useLearner()
+  // Study on this note (O2): reading time per part and focus intervals spent on it.
+  const subId = (i: number) => m.num * 100 + i
+  const study = noteStudy(learner, m.num, m.sections.map((_, i) => subId(i)))
+  const aiDone = m.aiParts?.length ?? 0
 
   return (
     <div className="note-detail">
@@ -107,21 +115,30 @@ function MaterialDetail({ m, onBack, onStudy, onLecture }: { m: Material; onBack
       {m.image && <img className="note-image" src={m.image} alt={`Your picture: ${m.title}`} />}
       {!failed && (
         <>
+          <p className="small note-study">
+            {m.read?.length ?? 0} of {m.sections.length} part{m.sections.length === 1 ? '' : 's'} finished · {mins(study.readSecs)} reading
+            · {study.pomodoros} focus session{study.pomodoros === 1 ? '' : 's'}{study.pomodoros ? ` (${Math.round(study.focusMin)} min)` : ''}
+          </p>
           <ul className="parts">
             {m.sections.map((s, i) => (
               <li key={i}>
-                <span>{s.title}</span>
-                <span className="muted small">{s.paragraphs.join(' ').split(/\s+/).length} words</span>
+                <span>{m.read?.includes(i) ? '✓ ' : ''}{s.title}</span>
+                <span className="muted small">{s.paragraphs.join(' ').split(/\s+/).length} words · {mins(readingOf(learner, subId(i)))} read</span>
                 <span className="muted small">{m.cards.filter((c) => c.section === i).length} cards</span>
               </li>
             ))}
           </ul>
-          <p className="section-label">Cards drafted from this note</p>
+          <p className="section-label">Study cards</p>
+          <p className="muted small">
+            {aiDone >= m.sections.length ? 'Written by DearIvy’s card writer and checked against your note.'
+              : aiDone ? `DearIvy’s card writer has done ${aiDone} of ${m.sections.length} parts. The rest use quick cards drafted on this device until it gets to them.`
+                : 'Quick cards drafted on this device. Log in and DearIvy’s card writer replaces them with cards at all five levels, checked against your note.'}
+          </p>
           {!m.cards.length && <p className="muted small">No cards could be drafted from this file. You can still read it in Focus mode and ask Ivy about it.</p>}
           <ul className="card-list">
             {m.cards.map((c) => (
               <li key={c.id}>
-                <small className="muted">Tier {c.tier} · {m.sections[c.section]?.title}</small>
+                <small className="muted">Tier {c.tier} · {TIERS[c.tier]?.level} · {m.sections[c.section]?.title}</small>
                 {editing === c.id ? (
                   <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) editCard(m.id, c.id, text.trim()); setEditing(null) }}>
                     <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} autoFocus />

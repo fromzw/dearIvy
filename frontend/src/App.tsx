@@ -21,7 +21,7 @@ import { setNotePassages, setQuizCards } from './data/chatApi'
 import { clearReads, markRead, setLibraryOwner, toNote, toReview, useLibrary, type Material } from './data/library'
 import { selectCards, type SupportLevel } from './learning/engines'
 import {
-  activity, intervalLabels, learnerNow, logFocus, logInterrupted, markShown, noteSupport, rate, resetTopics, reviewQueue as dueQueue, setLearnerOwner, topicOf, useLearner, wasShown,
+  activity, addReading, intervalLabels, learnerNow, logFocus, readingOf, logInterrupted, markShown, noteSupport, rate, resetTopics, reviewQueue as dueQueue, setLearnerOwner, topicOf, useLearner, wasShown,
 } from './learning/learner'
 import { syncLearner } from './learning/learnerSync'
 import { QuoteCard } from './components/QuoteCard'
@@ -74,6 +74,9 @@ const pageTitles: Record<Page, string> = {
   dashboard: 'Dashboard', notes: 'Notes & cards', reports: 'This week', phone: 'Phone focus mode', settings: 'Settings', account: 'Account',
 }
 
+/** Words in a part, a picture counting as a short paragraph, for its estimated reading time. */
+const partWords = (s: Note['subChapters'][number]) => (s.blocks ?? s.paragraphs.map((text) => ({ text, image: undefined })))
+  .reduce((n, b) => n + (b.image ? 40 : b.text.split(/\s+/).filter(Boolean).length), 0)
 const levelText = (l: SupportLevel | null) => (l ? l[0].toUpperCase() + l.slice(1) : 'Not started')
 
 export default function App() {
@@ -182,10 +185,27 @@ export default function App() {
   const settings = useMemo(() => fast
     ? { ...defaultSettings, focusMin: 0.5, shortMin: 0.25, longMin: 0.5 }
     : { ...defaultSettings, focusMin: prefs.focusMin }, [prefs.focusMin])
+  // Reading time (NOTE_PROGRESS, Section 4.6.2): counted while a part is open on screen, and saved about once a minute.
+  // intervalRead holds what was read during the current focus interval, which a reset takes back.
+  const pendingRead = useRef<Record<number, number>>({})
+  const intervalRead = useRef<Record<number, number>>({})
+  const intervalNote = useRef<number | null>(null)
+  const flushReading = useCallback(() => {
+    const p = pendingRead.current
+    pendingRead.current = {}
+    addReading(p)
+  }, [])
+  // A finished focus interval counts for the part read most during it (Section 4.6.2: POMODORO_LOG linked to the sub-chapter).
   const onPhaseEnd = useCallback((p: Phase) => {
-    if (p === 'focus') logFocus(settings.focusMin)
+    if (p === 'focus') {
+      const top = Object.entries(intervalRead.current).sort((a, b) => b[1] - a[1])[0]
+      flushReading()
+      logFocus(settings.focusMin, Date.now(), top && intervalNote.current !== null ? { note: intervalNote.current, part: Number(top[0]) } : undefined)
+      intervalRead.current = {}
+      intervalNote.current = null
+    }
     setMood(p === 'focus' ? 'rest' : 'welcome')
-  }, [settings.focusMin])
+  }, [settings.focusMin, flushReading])
   const timer = usePomodoro(settings, onPhaseEnd)
 
   // A new focus length applies straight away when the timer is idle.
@@ -223,10 +243,15 @@ export default function App() {
   const guardActive = prefs.guardOn && mode !== 'ivy' && timer.running && timer.phase === 'focus'
   const onLeave = useCallback(() => {
     logInterrupted()
+    // Reading done during the reset interval isn't counted (Section 4.8.7).
+    flushReading()
+    addReading(Object.fromEntries(Object.entries(intervalRead.current).map(([k, v]) => [k, -v])))
+    intervalRead.current = {}
+    intervalNote.current = null
     setLost(timer.total - timer.remaining)
     timer.reset()
     setMood('playful')
-  }, [timer])
+  }, [timer, flushReading])
   useFocusGuard(guardActive, onLeave)
 
   // Phone link: once the phone page has been opened, the laptop listens for the paired phone and sends it the
@@ -401,8 +426,37 @@ export default function App() {
   const quiet = useQuietMode(prefs.muteNotifs && timer.running && timer.phase === 'focus' && mode !== 'ivy')
 
   const sub = activeNote.subChapters[subIdx] ?? activeNote.subChapters[0]
+  // Count reading time while the part is open, the page is on screen and the student is in it.
+  const readOpen = mode === 'focus' && reading && !page && !needPhone && Boolean(sub)
+  const focusRef = useRef(false)
+  useEffect(() => { focusRef.current = focusRunning }, [focusRunning])
+  const [liveRead, setLiveRead] = useState<{ id: number; secs: number } | null>(null)
+  useEffect(() => {
+    if (!readOpen || !sub) return
+    const id = sub.id, note = activeNote.id
+    let last = Date.now(), unsaved = 0
+    const tick = () => {
+      const now = Date.now()
+      const secs = Math.min(15, (now - last) / 1000)
+      last = now
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) return
+      pendingRead.current[id] = (pendingRead.current[id] ?? 0) + secs
+      if (focusRef.current) {
+        intervalRead.current[id] = (intervalRead.current[id] ?? 0) + secs
+        intervalNote.current = note
+      }
+      unsaved += secs
+      if (unsaved >= 60) { unsaved = 0; flushReading() }
+      setLiveRead({ id, secs: readingOf(learnerNow(), id) + (pendingRead.current[id] ?? 0) })
+    }
+    const t = window.setInterval(tick, 5000)
+    return () => { window.clearInterval(t); tick(); flushReading() }
+  }, [readOpen, sub, activeNote.id, flushReading])
+  // Mark as finished needs half the part's estimated reading time (238 words a minute, Section 4.8.1).
+  const readSecs = !sub ? 0 : Math.max(readingOf(learner, sub.id), liveRead?.id === sub.id ? liveRead.secs : 0)
+  const needSecs = sub ? Math.round((partWords(sub) / 238) * 60 / 2 * (fast ? 0.05 : 1)) : 0
   const finish = () => {
-    if (!sub) return
+    if (!sub || readSecs < needSecs) return
     markRead(activeNote.id, activeNote.subChapters.indexOf(sub))
     setMood('welcome')
     // The pop-up appears once for each sub-chapter (CardShown, FR6); a topic reset clears the flag.
@@ -443,6 +497,7 @@ export default function App() {
     })
   }, [catalog, learner])
   const noteTopic = topicOf(learner, activeNote.topic)
+  const partsDone = useMemo(() => ({ done: readyNotes.reduce((n, m) => n + (m.read?.length ?? 0), 0), total: readyNotes.reduce((n, m) => n + m.sections.length, 0) }), [readyNotes])
   // Entering Review fixes today's queue, so it doesn't reshuffle while the student works through it.
   const firstReview = useRef(true)
   useEffect(() => {
@@ -525,7 +580,7 @@ export default function App() {
           </Panel>
         ) : page ? (
           <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours(), user?.name) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
-            {page === 'dashboard' && <Dashboard topics={topics} week={week} reviewsDue={dueNow.length} onReview={() => goMode('review')} />}
+            {page === 'dashboard' && <Dashboard topics={topics} week={week} reviewsDue={dueNow.length} onReview={() => goMode('review')} parts={partsDone} />}
             {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')} />}
             {page === 'reports' && <Reports week={week} />}
             {page === 'phone' && phoneCode && <PhoneFocus code={phoneCode} paired={phonePaired} remembered={rememberedPhones} currentKey={phoneKey}
@@ -550,7 +605,7 @@ export default function App() {
           </Panel>
         ) : mode === 'focus' ? (
           <FocusMode note={activeNote} clock={prefs.clock} timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
-            subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish}
+            subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish} readSecs={readSecs} needSecs={needSecs}
             files={library} onPickNote={pickNote} />
         ) : mode === 'lecture' ? (
           deck ? <LectureMode slide={slide} setSlide={setSlide} deck={deck} decks={decks} onDeck={(id) => { setDeckId(id); setSlide(0) }} />

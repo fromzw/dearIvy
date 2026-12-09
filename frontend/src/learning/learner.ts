@@ -47,9 +47,13 @@ interface State {
   resetAll?: number // when every topic was last reset
   focus?: FocusEntry[] // finished focus intervals (FOCUS_SESSION), for the dashboard and weekly report
   interrupted?: number[] // when a focus interval was reset by leaving DearIvy or the phone's timer
+  reading?: Record<string, number> // seconds spent reading each sub-chapter (NOTE_PROGRESS), by sub-chapter id
 }
-/** A finished focus interval: when it ended (ms) and its length in minutes. */
-export interface FocusEntry { at: number; min: number }
+/**
+ * A finished focus interval (POMODORO_LOG): when it ended (ms), its length in minutes, and the note and
+ * sub-chapter open during it (the note's num and the sub-chapter's id), when one was.
+ */
+export interface FocusEntry { at: number; min: number; note?: number; part?: number }
 export type LearnerState = State
 
 const KEY = 'dearivy.learner.v1.'
@@ -173,9 +177,32 @@ export function markShown(sub: number) {
 }
 
 const MAX_FOCUS = 5000
-/** Records a finished focus interval. */
-export function logFocus(min: number, at = Date.now()) {
-  commit({ ...state, focus: [...(state.focus ?? []), { at, min }].slice(-MAX_FOCUS) })
+/** Records a finished focus interval, with the note and sub-chapter it was spent on. */
+export function logFocus(min: number, at = Date.now(), where?: { note: number; part: number }) {
+  commit({ ...state, focus: [...(state.focus ?? []), { at, min, ...where }].slice(-MAX_FOCUS) })
+}
+
+/** Adds reading time (seconds, by sub-chapter id). Negative amounts take back time from a focus interval that was reset. */
+export function addReading(secs: Record<number, number>) {
+  const reading = { ...state.reading }
+  let changed = false
+  for (const [id, n] of Object.entries(secs)) {
+    if (!n) continue
+    reading[id] = Math.max(0, Math.round((reading[id] ?? 0) + n))
+    changed = true
+  }
+  if (changed) commit({ ...state, reading })
+}
+export const readingOf = (s: State, sub: number) => s.reading?.[sub] ?? 0
+
+/** Study time on one note: seconds read, and finished focus intervals spent on it (O2). */
+export function noteStudy(s: State, num: number, subIds: number[]): { readSecs: number; pomodoros: number; focusMin: number } {
+  const focus = (s.focus ?? []).filter((f) => f.note === num)
+  return {
+    readSecs: subIds.reduce((n, id) => n + readingOf(s, id), 0),
+    pomodoros: focus.length,
+    focusMin: focus.reduce((n, f) => n + f.min, 0),
+  }
 }
 /** Records a focus interval that was reset because the student left DearIvy or the phone's timer. */
 export function logInterrupted(at = Date.now()) {
@@ -193,7 +220,7 @@ export function noteSupport(topic: string, action: SupportEntry['action'], accep
  */
 export function resetTopics(topics?: string[], subsOf: (topic: string) => number[] = () => [], at = Date.now()) {
   // Focus time is a record of study, not learning progress, so a reset keeps it.
-  if (!topics) return commit({ ...empty(), support: state.support, focus: state.focus, interrupted: state.interrupted, resetAll: at })
+  if (!topics) return commit({ ...empty(), support: state.support, focus: state.focus, interrupted: state.interrupted, reading: state.reading, resetAll: at })
   const drop = new Set(topics)
   const subs = new Set(topics.flatMap(subsOf))
   commit({
@@ -287,9 +314,17 @@ export function mergeLearner(a: State, b: State): State {
     shown: [...new Set([...a.shown, ...b.shown])],
     ...(a.focus?.length || b.focus?.length ? { focus: unionBy([...(a.focus ?? []), ...(b.focus ?? [])], (f) => `${f.at}|${f.min}`, (f) => f.at).slice(-MAX_FOCUS) } : {}),
     ...(a.interrupted?.length || b.interrupted?.length ? { interrupted: [...new Set([...(a.interrupted ?? []), ...(b.interrupted ?? [])])].sort((x, y) => x - y).slice(-MAX_FOCUS) } : {}),
+    ...(a.reading || b.reading ? { reading: mergeReading(a.reading ?? {}, b.reading ?? {}) } : {}),
     ...(Object.keys(resets).length ? { resets } : {}),
     ...(resetAll ? { resetAll } : {}),
   }
+}
+
+// Each side's count only grows (apart from a reset interval taking time back), so the larger one is kept.
+function mergeReading(a: Record<string, number>, b: Record<string, number>) {
+  const out = { ...a }
+  for (const [k, v] of Object.entries(b)) out[k] = Math.max(out[k] ?? 0, v)
+  return out
 }
 
 // ---------- the daily review queue ----------
@@ -316,13 +351,6 @@ export function reviewQueue<C extends Reviewable>(s: State, catalog: C[], at = D
   return [...due, ...fresh]
 }
 
-/** Ratings per button in the last seven days, for the weekly report. */
-export function ratingsThisWeek(s: State, at = Date.now()): Record<Rating, number> {
-  const out: Record<Rating, number> = { again: 0, hard: 0, good: 0, easy: 0 }
-  for (const e of s.log) if (at - e.at < 7 * 86_400_000) out[e.rating]++
-  return out
-}
-
 // ---------- the student's week (dashboard and weekly report) ----------
 
 const DAY = 86_400_000
@@ -344,6 +372,9 @@ export interface Activity {
   ratingsWeek: Record<Rating, number>
   pomodorosWeek: number
   resetsWeek: number
+  focusTotal: number // minutes, ever
+  sessions: number // finished focus intervals, ever
+  accuracy: number | null // share of card ratings that weren't Again, ever (null before the first)
 }
 
 /** What the student did this week (Monday to Sunday) and their study streak, from the learner model. */
@@ -372,5 +403,8 @@ export function activity(s: State, at = Date.now()): Activity {
   return {
     focusToday: round(focusToday), focusWeek: focusWeek.map(round), studiedWeek, streak, cardsWeek, ratingsWeek, pomodorosWeek,
     resetsWeek: (s.interrupted ?? []).filter(inWeek).length,
+    focusTotal: round((s.focus ?? []).reduce((n, f) => n + f.min, 0)),
+    sessions: (s.focus ?? []).length,
+    accuracy: s.log.length ? s.log.filter((e) => e.rating !== 'again').length / s.log.length : null,
   }
 }
