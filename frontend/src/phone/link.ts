@@ -17,12 +17,14 @@
  *   gone    the laptop page was refreshed or closed, the code expired, or the phone was unpaired, so the phone
  *           unpairs and needs a new code (a remembered phone reconnects by itself)
  *   unpaired the student unpaired the phone on the laptop, so the phone unpairs and doesn't reconnect by itself
+ *   left    the phone was away from its timer for longer than AWAY_UNPAIR_MS (closed, or switched to another app), so
+ *           the laptop unpaired it
  *   M|<key> remember this laptop with this key (see remember.ts)
  * Clock check: the phone sends P|<its time> and the laptop answers Q|<phone time>|<laptop time>, so the phone can
  * tell how far apart the two clocks are and show the laptop's end time exactly, whatever the relay's delay.
  */
-export type LinkEvent = 'hello' | 'away' | 'back' | 'locked' | 'reset' | 'restart' | 'end' | 'unpair' | 'gone' | 'unpaired'
-const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'locked', 'reset', 'restart', 'end', 'unpair', 'gone', 'unpaired']
+export type LinkEvent = 'hello' | 'away' | 'back' | 'locked' | 'reset' | 'restart' | 'end' | 'unpair' | 'gone' | 'unpaired' | 'left'
+const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'locked', 'reset', 'restart', 'end', 'unpair', 'gone', 'unpaired', 'left']
 
 export type LinkPhase = 'focus' | 'short' | 'long'
 /** The laptop's timer. endsAt is on the laptop's clock; leftMs is the time left when the message was sent. */
@@ -40,6 +42,8 @@ export const RELAY: string = import.meta.env.VITE_RELAY || `${sameSite ? locatio
 /** While paired the laptop resends its state this often; the phone unpairs after LAPTOP_SILENT_MS without a word. */
 export const HEARTBEAT_MS = 20_000
 export const LAPTOP_SILENT_MS = 65_000
+/** A phone that leaves its timer and isn't back (or locked) within this long is unpaired on the laptop. */
+export const AWAY_UNPAIR_MS = 30_000
 
 /** A fresh channel name that nobody can guess. */
 export function newChannel() {
@@ -65,6 +69,11 @@ export function sendGone(channel: string) {
 /** Laptop side: the student unpaired the phone here. */
 export function sendUnpaired(channel: string) {
   post(channel, 'unpaired', false)
+}
+
+/** Laptop side: the phone was away too long and is no longer paired. */
+export function sendLeft(channel: string) {
+  post(channel, 'left', false)
 }
 
 /** Laptop side: ask the phone to remember this laptop. */
