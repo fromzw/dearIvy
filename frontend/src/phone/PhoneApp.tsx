@@ -5,7 +5,7 @@ import { IvyMark } from '../components/IvyMark'
 import { fmt } from '../components/TimerRing'
 import { decodePair, encodePair, pairExpired, type PairPayload } from './pairing'
 import { ResetNotice } from '../components/ResetNotice'
-import { LAPTOP_SILENT_MS, listenLink, sendLink, sendPing, sendRemembered, type LinkPhase, type LinkState } from './link'
+import { HEARTBEAT_MS, LAPTOP_SILENT_MS, listenLink, sendLink, sendPing, sendRemembered, type LinkPhase, type LinkState } from './link'
 import { addRemembered, forgetRemembered, listenHome, loadRemembered, phoneName, post as postHome } from './remember'
 import { QrScanner } from './QrScanner'
 import { useKeepAwake } from './keepAwake'
@@ -361,6 +361,9 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
     })
     sendLink(ch, 'hello')
     const pings = [0, 1500, 4000, 9000].map((d) => window.setTimeout(() => sendPing(ch), d))
+    // Heartbeat the other way: while the timer is on screen the phone pings every 20 s, so the laptop can tell a
+    // phone that vanished without a word (browser closed, battery died, no signal) from one that is still here.
+    const beat = window.setInterval(() => { if (!document.hidden) sendPing(ch) }, HEARTBEAT_MS)
     // No answer at all means the laptop has moved on to a new code (or closed): back to the scanner. Once paired,
     // the laptop's state arrives at least every 20 s; a minute without it means its page was closed.
     // Either way the phone says so, in case the laptop is still there and thinks it is paired.
@@ -374,6 +377,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
     return () => {
       try { if (sessionStorage.getItem(ACTIVE_KEY) === ch) sessionStorage.removeItem(ACTIVE_KEY) } catch { /* storage blocked */ }
       pings.forEach(window.clearTimeout)
+      window.clearInterval(beat)
       window.clearTimeout(silent)
       window.clearInterval(watchdog)
       document.removeEventListener('visibilitychange', onShow)
