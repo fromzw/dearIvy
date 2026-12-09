@@ -5,6 +5,7 @@ import { fontPairs, type FontPair } from '../fonts'
 import { isMac, type QuietState } from '../hooks/useQuietMode'
 import { phoneSite } from '../phone/pairing'
 import { spotifyEmbed } from '../lib/spotify'
+import { powerModes, type PowerMode } from '../lib/power'
 import { animatedBgs, backgrounds, clockStyles, glassStyles, glows, modeNames, motions, overlays, ringStyles, themes, type Background, type CardTiming, type Mode, type Prefs, type Theme } from '../prefs'
 
 const bgHint = (b: Background) => (b === 'Chrome' ? 'default · animated' : animatedBgs.includes(b) ? 'animated' : '')
@@ -12,6 +13,11 @@ const lookNote = (ms: Mode[]) => {
   const off = modeNames.filter(([m]) => !ms.includes(m)).map(([, l]) => l)
   if (!off.length) return 'Every mode uses your look.'
   return `${off.join(', ')} ${off.length === 1 ? 'keeps' : 'keep'} a plain background${off.includes('Lecture') ? ' (Lecture stays light for slides)' : ''}. Theme colour and font apply everywhere.`
+}
+const powerNote: Record<PowerMode, string> = {
+  Auto: 'Battery saver · Auto: on phones and tablets the background is redrawn less often (it looks the same), and motion stops when the battery is low.',
+  On: 'Battery saver · On: background motion stops and the Pulse light rests until music plays. Best for long sessions on battery.',
+  Off: 'Battery saver · Off: everything moves at your screen’s full rate, even on a phone.',
 }
 const opts = <T extends string>(xs: readonly T[]): [T, string][] => xs.map((x) => [x, x])
 
@@ -140,7 +146,9 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         <Segmented label="Glow" value={prefs.glow} set={(v) => set({ glow: v })} options={opts(glows)} />
         <Segmented label="Floating light" value={prefs.overlay} set={(v) => set({ overlay: v })} options={opts(overlays)} />
         <Segmented label="Ring and dial" value={prefs.ring} set={(v) => set({ ring: v })} options={opts(ringStyles)} />
+        <Segmented label="Battery saver" value={prefs.power} set={(v) => set({ power: v })} options={opts(powerModes)} />
       </div>
+      <p className="muted small power-note">{powerNote[prefs.power]}</p>
       <p className="section-label">Font <span>· all built in, work offline</span></p>
       <div className="font-picks" role="radiogroup" aria-label="Font">
         {(Object.keys(fontPairs) as FontPair[]).map((f) => (

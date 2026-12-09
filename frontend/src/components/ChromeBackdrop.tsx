@@ -7,6 +7,7 @@
 import { useEffect, useRef } from 'react'
 import { levels } from '../audio/engine'
 import { beatLevels } from '../lib/beat'
+import type { PowerLevel } from '../lib/power'
 import type { Overlay, Variant } from '../prefs'
 
 export function ChromeBackdrop({ variant = 'chrome' }: { variant?: Variant }) {
@@ -37,9 +38,9 @@ export function CustomBackdrop({ src, dim, blur }: { src: string; dim: number; b
 }
 
 /** Light drifting over any focus background: soft bokeh, twinkles, or slow waves. Decorative only. */
-export function BackdropOverlay({ kind }: { kind: Overlay }) {
+export function BackdropOverlay({ kind, power = 'full' }: { kind: Overlay; power?: PowerLevel }) {
   if (kind === 'None') return null
-  if (kind === 'Pulse') return <MusicPulse />
+  if (kind === 'Pulse') return <MusicPulse power={power} />
   const n = kind === 'Waves' ? 3 : 28
   return (
     <div className={`bg-overlay ov-${kind.toLowerCase()}`} aria-hidden="true">
@@ -58,25 +59,34 @@ export function BackdropOverlay({ kind }: { kind: Overlay }) {
 }
 
 const BARS = 32
+// Updates a second for the Pulse light, with music playing and without, at each battery level.
+const PULSE_FPS: Record<PowerLevel, { live: number; idle: number }> = {
+  full: { live: 0, idle: 0 }, // 0: every frame the screen draws
+  light: { live: 30, idle: 10 },
+  saver: { live: 20, idle: 2 },
+}
 
 /**
  * Light that moves with the music: a glow that swells on the beat and a row of soft light bars
  * along the bottom that follow the frequencies. With nothing playing it breathes slowly.
  * It measures DearIvy's own music. Spotify's audio can't be measured, so for Spotify songs it
  * follows a beat clock at the song's tempo instead (lib/beat.ts).
+ * To save battery it updates less often on phones (and less again with nothing playing), and on Battery saver
+ * it barely moves until music plays.
  */
-function MusicPulse() {
+function MusicPulse({ power }: { power: PowerLevel }) {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = root.current
     if (!el) return
     const bars = Array.from(el.querySelectorAll<HTMLElement>('.pulse-bar'))
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    let raf = 0, bass = 0
+    const pace = PULSE_FPS[power]
+    let raf = 0, timer = 0, bass = 0
     const frame = (now: number) => {
       const lv = still ? null : levels() ?? beatLevels(now)
       const idle = 0.12 + Math.sin(now / 1600) * 0.06
-      bass += ((lv ? lv.bass : idle) - bass) * 0.35
+      bass += ((lv ? lv.bass : idle) - bass) * (lv && pace.live ? Math.min(1, 0.35 * 60 / pace.live) : 0.35)
       el.style.setProperty('--beat', bass.toFixed(3))
       el.style.setProperty('--shine', (lv ? lv.high : 0.05).toFixed(3))
       el.classList.toggle('live', !!lv)
@@ -84,11 +94,13 @@ function MusicPulse() {
         const v = lv ? lv.bands[Math.floor((i / BARS) * lv.bands.length)] / 255 : 0.08 + Math.sin(now / 900 + i * 0.5) * 0.04
         b.style.transform = `scaleY(${Math.max(0.04, v).toFixed(3)})`
       })
-      raf = requestAnimationFrame(frame)
+      const fps = lv ? pace.live : pace.idle
+      if (fps) timer = window.setTimeout(() => frame(performance.now()), 1000 / fps)
+      else raf = requestAnimationFrame(frame)
     }
     raf = requestAnimationFrame(frame)
-    return () => cancelAnimationFrame(raf)
-  }, [])
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(timer) }
+  }, [power])
   return (
     <div className="bg-overlay ov-pulse" ref={root} aria-hidden="true">
       <span className="pulse-glow" />
