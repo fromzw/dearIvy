@@ -15,8 +15,13 @@ export function dashboardTitle(hour: number, name?: string) {
   return name ? `${hello}, ${name}` : hello
 }
 
-/** Dashboard (Figure 4.6): today at a glance and every topic's mastery with its support level in words. */
-export function Dashboard({ topics, week, reviewsDue, onReview }: { topics: Topic[]; week: Activity; reviewsDue: number; onReview: () => void }) {
+interface Props { topics: Topic[]; week: Activity; reviewsDue: number; onReview: () => void; parts: { done: number; total: number } }
+
+/**
+ * Dashboard (Figure 4.6): today at a glance, the student's study so far (O5: focus hours, sessions, parts
+ * finished and card accuracy), and every topic's mastery with its support level in words.
+ */
+export function Dashboard({ topics, week, reviewsDue, onReview, parts }: Props) {
   // The next focus is the weakest topic the student has started; until then, the first one.
   const started = topics.filter((t) => t.level !== 'new')
   const next = [...started].sort((a, b) => a.mastery - b.mastery)[0] ?? topics[0]
@@ -28,6 +33,14 @@ export function Dashboard({ topics, week, reviewsDue, onReview }: { topics: Topi
           <span className="streak" aria-hidden="true">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <i key={i} className={week.studiedWeek[i] ? 'on' : ''}>{d}</i>)}</span></div>
         <button className="stat" onClick={onReview}><small>Reviews due</small><strong className="display">{reviewsDue}</strong></button>
         <div className="stat"><small>Cards this week</small><strong className="display">{week.cardsWeek}</strong></div>
+      </div>
+      <p className="section-label">So far</p>
+      <div className="stats stats-total">
+        <div className="stat"><small>Focus time</small><strong className="display">{hm(week.focusTotal)}</strong></div>
+        <div className="stat"><small>Focus sessions</small><strong className="display">{week.sessions}</strong></div>
+        <div className="stat"><small>Parts finished</small><strong className="display">{parts.done}<span className="of"> / {parts.total}</span></strong></div>
+        <div className="stat" title="Ratings other than Again, out of every card you've rated"><small>Cards recalled</small>
+          <strong className="display">{week.accuracy === null ? '–' : `${Math.round(week.accuracy * 100)}%`}</strong></div>
       </div>
       <p className="section-label">Topics</p>
       {!topics.length && <p className="muted small">Your topics show here once you upload notes under Notes &amp; cards.</p>}
