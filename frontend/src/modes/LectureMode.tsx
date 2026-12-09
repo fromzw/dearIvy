@@ -1,12 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Close, Pen } from '../components/Icons'
 import { libraryNow, type Material } from '../data/library'
-import { glossary, lecture, type Slide } from '../data/sample'
+import type { Slide } from '../data/sample'
 
 interface Popup { term: string; x: number; y: number; loading: boolean }
 
 export interface Deck { id: string; course: string; title: string; total: number; start: number; slides: (Slide & { image?: string })[] }
-export const sampleDeck: Deck = { id: 'sample', ...lecture }
 export const deckFrom = (m: Material): Deck => ({
   id: m.id, course: m.topic, title: m.title, total: m.slides.length, start: 1,
   slides: m.slides.map((s) => ({ kicker: m.title, title: s.title, bullets: s.bullets, image: s.image })),
@@ -14,10 +13,8 @@ export const deckFrom = (m: Material): Deck => ({
 
 const sentencesOf = (t: string) => t.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()) ?? []
 
-/** An explanation from the student's own material: the glossary first, then a sentence that defines the term in this deck or any other note. */
+/** An explanation from the student's own material: a sentence that defines the term in this deck or any other note. */
 function explain(term: string, deck: Deck, here: number) {
-  const hit = glossary[term.toLowerCase()]
-  if (hit) return hit
   const t = term.toLowerCase()
   const pool: { text: string; source: string; at: number }[] = []
   deck.slides.forEach((s, i) => [s.title, ...s.bullets].forEach((b) => sentencesOf(b).forEach((x) => pool.push({ text: x, source: `${deck.title}, slide ${deck.start + i}`, at: i }))))
@@ -52,7 +49,7 @@ function withTerms(text: string, saved: string[], open: (term: string, el: HTMLE
 /** Lecture mode (Figure 4.3): the light mode. Highlight a word to get an explanation from the student's slides. */
 export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: number; setSlide: (i: number) => void; deck: Deck; decks: Deck[]; onDeck: (id: string) => void }) {
   const lecture = deck
-  const [saved, setSaved] = useState<string[]>(['transitive dependency'])
+  const [saved, setSaved] = useState<string[]>([])
   const [popup, setPopup] = useState<Popup | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const s = lecture.slides[slide]

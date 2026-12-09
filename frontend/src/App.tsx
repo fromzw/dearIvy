@@ -16,23 +16,24 @@ import { MusicPlayer } from './components/MusicPlayer'
 import { Panel } from './components/Panel'
 import { ResetNotice } from './components/ResetNotice'
 import { StudyCardModal } from './components/StudyCardModal'
-import { note, type Note, type Rating } from './data/mock'
-import { setNotePassages } from './data/chatApi'
-import { setLibraryOwner, toNote, toReview, useLibrary, type Material } from './data/library'
+import { noNote, type Note, type Rating } from './data/mock'
+import { setNotePassages, setQuizCards } from './data/chatApi'
+import { clearReads, markRead, setLibraryOwner, toNote, toReview, useLibrary, type Material } from './data/library'
 import { selectCards, type SupportLevel } from './learning/engines'
 import {
   intervalLabels, learnerNow, markShown, noteSupport, rate, ratingsThisWeek, resetTopics, reviewQueue as dueQueue, setLearnerOwner, topicOf, useLearner, wasShown,
 } from './learning/learner'
+import { syncLearner } from './learning/learnerSync'
 import { QuoteCard } from './components/QuoteCard'
 import { applyFont } from './fonts'
 import { useQuietMode } from './hooks/useQuietMode'
-import { notes, reviewQueue, week, type ReviewCard, type Topic } from './data/sample'
+import { week, type ReviewCard, type Topic } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
 import { FocusMode } from './modes/FocusMode'
 import { IvyMode } from './modes/IvyMode'
-import { deckFrom, LectureMode, sampleDeck } from './modes/LectureMode'
+import { deckFrom, LectureMode } from './modes/LectureMode'
 import { ReviewMode } from './modes/ReviewMode'
 import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
@@ -132,8 +133,10 @@ export default function App() {
   const library = useLibrary()
   useEffect(() => { void setLibraryOwner(user?.id ?? 'guest') }, [user?.id])
   // Each student's learner model (mastery, tiers, card schedules) is kept apart, like their notes.
+  // Both are also kept with the account online, so they are the same on every device.
   setLearnerOwner(user?.id ?? 'guest')
   const learner = useLearner()
+  useEffect(() => { void syncLearner() }, [user?.id])
   useEffect(() => {
     // Ivy's chat searches the files a few sentences at a time, so answers stay short and point to the right part.
     setNotePassages(library.filter((m) => m.status === 'ready').flatMap((m) => m.sections.flatMap((s) => s.paragraphs.flatMap((p) => {
@@ -145,22 +148,24 @@ export default function App() {
       return out.filter((t) => t.split(' ').length > 3).map((text) => ({ text, source: `${m.title} · ${s.title}` }))
     }))))
   }, [library])
-  const [activeNote, setActiveNote] = useState<Note>(note)
-  const decks = useMemo(() => [sampleDeck, ...library.filter((m) => m.status === 'ready' && m.slides.length).map(deckFrom)], [library])
-  const [deckId, setDeckId] = useState('sample')
-  const deck = decks.find((d) => d.id === deckId) ?? sampleDeck
-  // Every card the student can meet: their own files first, then the sample note and sample deck.
-  const catalog = useMemo<ReviewCard[]>(() => [
-    ...toReview(library),
-    ...note.subChapters.flatMap((s) => s.cards.map((c) => ({ id: c.id, topic: note.topic, tier: c.tier, question: c.question, answer: c.answer, hint: c.hint }))),
-    ...reviewQueue,
-  ], [library])
+  // The note open in Focus mode: the one the student picked, otherwise their newest. Parts read are kept
+  // with the note, so they show on every device the student logs in on.
+  const readyNotes = useMemo(() => library.filter((m) => m.status === 'ready' && m.sections.length), [library])
+  const [activeNum, setActiveNum] = useState<number | null>(null)
+  const activeMat = readyNotes.find((m) => m.num === activeNum) ?? readyNotes[readyNotes.length - 1]
+  const activeNote = useMemo(() => (activeMat ? toNote(activeMat) : noNote), [activeMat])
+  const finished = useMemo(() => new Set((activeMat?.read ?? []).map((i) => activeNote.id * 100 + i)), [activeMat, activeNote.id])
+  const decks = useMemo(() => library.filter((m) => m.status === 'ready' && m.slides.length).map(deckFrom), [library])
+  const [deckId, setDeckId] = useState('')
+  const deck = decks.find((d) => d.id === deckId) ?? decks[decks.length - 1]
+  // Every card the student can meet: the ones drafted from their own files.
+  const catalog = useMemo<ReviewCard[]>(() => toReview(library), [library])
+  useEffect(() => setQuizCards(catalog), [catalog])
   // Today's queue (Section 4.8.6), worked out live for the counts and fixed when a review session starts.
   const dueNow = useMemo(() => dueQueue(learner, catalog), [learner, catalog])
   const [queue, setQueue] = useState<ReviewCard[]>([])
   const [reading, setReading] = useState(false)
   const [subIdx, setSubIdx] = useState(0)
-  const [finished, setFinished] = useState<Set<number>>(new Set())
   const [pendingCards, setPendingCards] = useState<number | null>(null) // sub-chapter waiting for its pop-up
   const [showCards, setShowCards] = useState<number | null>(null)
   const [lost, setLost] = useState<number | null>(null)
@@ -396,20 +401,22 @@ export default function App() {
 
   const sub = activeNote.subChapters[subIdx] ?? activeNote.subChapters[0]
   const finish = () => {
-    setFinished(new Set(finished).add(sub.id))
+    if (!sub) return
+    markRead(activeNote.id, activeNote.subChapters.indexOf(sub))
     setMood('welcome')
     // The pop-up appears once for each sub-chapter (CardShown, FR6); a topic reset clears the flag.
     if (sub.cards.length && !wasShown(learnerNow(), sub.id)) setPendingCards(sub.id)
   }
   const nextUnread = activeNote.subChapters.findIndex((s) => !finished.has(s.id))
+  // Opening a note starts at its first unread part.
+  const firstUnread = (m: Material) => Math.max(0, m.sections.findIndex((_, i) => !m.read?.includes(i)))
   const studyMaterial = (m: Material) => {
-    setActiveNote(toNote(m)); setSubIdx(0); setFinished(new Set()); setPendingCards(null); setShowCards(null)
+    setActiveNum(m.num); setSubIdx(firstUnread(m)); setPendingCards(null); setShowCards(null)
     setMode('focus'); setPage(null); setReading(true)
   }
-  // Choosing notes during focus: the same file carries on where the student was; another one starts at its first part.
-  const pickNote = (m: Material | null) => {
-    const next = m ? toNote(m) : note
-    if (next.id !== activeNote.id) { setActiveNote(next); setSubIdx(0); setFinished(new Set()); setPendingCards(null) }
+  // Choosing notes during focus: the same file carries on where the student was; another one starts at its first unread part.
+  const pickNote = (m: Material) => {
+    if (m.num !== activeNote.id) { setActiveNum(m.num); setSubIdx(firstUnread(m)); setPendingCards(null) }
     setReading(true)
   }
   const lectureMaterial = (m: Material) => { setDeckId(m.id); setSlide(0); setMode('lecture'); setPage(null) }
@@ -461,14 +468,15 @@ export default function App() {
   // Zone 6 follows the mode.
   const weekMin = week.focusMinutes.reduce((a, b) => a + b, 0) + focusedMin
   const stat = mode === 'lecture'
-    ? { value: (deck.start + slide) / deck.total, title: deck.title, sub: `Slides covered · ${deck.start + slide} of ${deck.total}` }
+    ? deck ? { value: (deck.start + slide) / deck.total, title: deck.title, sub: `Slides covered · ${deck.start + slide} of ${deck.total}` }
+      : { value: 0, title: 'No slides yet', sub: 'Upload a PowerPoint or slide PDF' }
     : mode === 'review'
       ? { value: queue.length ? Math.min(1, reviewed / queue.length) : 1, title: 'Today’s reviews', sub: `${Math.min(reviewed, queue.length)} of ${queue.length} done` }
       : mode === 'ivy'
         ? { value: Math.min(1, weekMin / 600), title: 'This week', sub: `${Math.floor(weekMin / 60)} h ${weekMin % 60} m focused`, hint: 'Weekly goal: 10 hours' }
-        : activeNote !== note
-          ? { value: finished.size / Math.max(1, activeNote.subChapters.length), title: activeNote.title, sub: `Parts read · ${finished.size} of ${activeNote.subChapters.length}` }
-          : { value: noteTopic.mastery, title: note.topic, sub: `Topic mastery · ${levelText(noteTopic.level)}`, hint: 'Topic mastery (BKT)' }
+        : activeMat
+          ? { value: finished.size / Math.max(1, activeNote.subChapters.length), title: activeNote.title, sub: `Parts read · ${finished.size} of ${activeNote.subChapters.length} · ${levelText(noteTopic.level)}` }
+          : { value: 0, title: 'No notes yet', sub: 'Upload notes to start' }
 
   const theme = themes[prefs.theme]
   // The student picks which modes get their background and appearance; the rest stay plain and calm.
@@ -495,7 +503,7 @@ export default function App() {
         </button>
         <span className="brand display"><IvyMark mood={effMood} size={22} /> DearIvy</span>
         {menuOpen && <Menu page={page} onPick={openPage} onClose={closeMenuCb}
-          notes={{ notes: `${notes.length + library.length} notes`, phone: 'Pair', reports: 'Weekly', account: user ? user.name.split(/\s+/)[0] : 'Log in' }}
+          notes={{ notes: `${library.length} note${library.length === 1 ? '' : 's'}`, phone: 'Pair', reports: 'Weekly', account: user ? user.name.split(/\s+/)[0] : 'Log in' }}
           locked={menuLocked}
           onInstall={installer.canInstall ? () => { setMenuOpen(false); void installer.install() } : undefined} />}
       </div>
@@ -517,16 +525,18 @@ export default function App() {
         ) : page ? (
           <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours(), user?.name) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
             {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={dueNow.length} onReview={() => goMode('review')} />}
-            {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')}
-              onOpenNote={() => { if (activeNote !== note) { setActiveNote(note); setSubIdx(0); setFinished(new Set()) } goMode('focus'); setReading(true) }} />}
+            {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
             {page === 'phone' && phoneCode && <PhoneFocus code={phoneCode} paired={phonePaired} remembered={rememberedPhones} currentKey={phoneKey}
               onRemember={rememberPhone} onForget={forgetPhone} onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />}
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account user={user} setUser={setUser} onAlert={setAlert} spotifyNotice={spotifyNotice}
-              onReset={() => { resetTopics(); setFinished(new Set()); setMood('welcome') }}
+              onReset={() => { resetTopics(); clearReads(); setMood('welcome') }}
               spotifyUrl={prefs.spotifyUrl} onPlaySpotify={(spotifyUrl) => { spotifyFull.activate(); setPrefs({ spotifyUrl }) }} spotifyFull={spotifyFull}
-              exportExtra={() => ({ settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, learnerModel: learnerNow(), cardRatings: ratings, focusMinutesThisVisit: focusedMin })} />}
+              exportExtra={() => ({
+                settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, learnerModel: learnerNow(), cardRatings: ratings, focusMinutesThisVisit: focusedMin,
+                notes: readyNotes.map((m) => ({ title: m.title, topic: m.topic, file: m.fileName, added: m.addedAt, parts: m.sections.map((x) => ({ title: x.title, text: x.paragraphs })), partsRead: m.read ?? [], cards: m.cards })),
+              })} />}
           </Panel>
         ) : needPhone && phoneCode ? (
           <Panel title="Pair your phone to begin" onClose={() => goMode('ivy')} wide>
@@ -540,9 +550,13 @@ export default function App() {
         ) : mode === 'focus' ? (
           <FocusMode note={activeNote} clock={prefs.clock} timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
             subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish}
-            sample={note} files={library} onPickNote={pickNote} />
+            files={library} onPickNote={pickNote} />
         ) : mode === 'lecture' ? (
-          <LectureMode slide={slide} setSlide={setSlide} deck={deck} decks={decks} onDeck={(id) => { setDeckId(id); setSlide(id === 'sample' ? 1 : 0) }} />
+          deck ? <LectureMode slide={slide} setSlide={setSlide} deck={deck} decks={decks} onDeck={(id) => { setDeckId(id); setSlide(0) }} />
+            : <Panel title="No slides yet" onClose={() => goMode('focus')}>
+              <p>Lecture mode opens the slides in your notes. Upload a PowerPoint or a slide-style PDF under Notes &amp; cards, or import one from Google Classroom.</p>
+              <div className="panel-actions"><button className="btn btn-accent" onClick={() => openPage('notes')}>Go to Notes &amp; cards</button></div>
+            </Panel>
         ) : mode === 'review' ? (
           <ReviewMode queue={queue} done={reviewed} onRevealChange={setRevealed} onBack={() => goMode('focus')}
             intervals={(c) => intervalLabels(learner, c.id)} struggling={(c) => learner.topics[c.topic]?.level === 'struggling'}
@@ -554,7 +568,7 @@ export default function App() {
             }} />
         ) : (
           <IvyMode name={user?.name} reviewsDue={dueNow.length} topics={topics} focusMin={weekMin}
-            nextPart={activeNote.subChapters[nextUnread === -1 ? 0 : nextUnread].title}
+            nextPart={activeNote.subChapters[nextUnread === -1 ? 0 : nextUnread]?.title ?? ''}
             onAction={(a) => {
               if (a === 'read') { setSubIdx(nextUnread === -1 ? 0 : nextUnread); setReading(true); goMode('focus') }
               else if (a === 'focus') { setReading(false); goMode('focus'); if (!timer.running) timer.start() }

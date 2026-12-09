@@ -22,13 +22,12 @@ interface Props {
   finished: Set<number>
   onFinish: () => void
   clock?: ClockStyle
-  sample: Note // the built-in sample note
   files: Material[] // the student's uploaded and imported files
-  onPickNote: (m: Material | null) => void
+  onPickNote: (m: Material) => void
 }
 
 /** Focus mode (Figure 4.1 and 4.2): the Pomodoro ring, or the reading sheet with a small timer. */
-export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, clock, sample, files, onPickNote }: Props) {
+export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, clock, files, onPickNote }: Props) {
   const sub = note.subChapters[subIdx] ?? note.subChapters[0]
   // After a long break the dots start again; during the long break all four stay lit.
   const done = timer.phase === 'long' ? longEvery : timer.completed % longEvery
@@ -42,10 +41,10 @@ export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, set
   const fileInput = <input ref={fileRef} type="file" hidden multiple accept={ACCEPT}
     onChange={(e) => { if (e.target.files?.length) setWarn(uploadFiles(e.target.files)); e.target.value = '' }} />
   const warnEl = warn && <p className="form-error" role="alert">{warn}</p>
-  const pickerEl = picker && <NotePicker current={note.id} sample={sample} files={files} onUpload={pickUpload} onClose={closePicker}
+  const pickerEl = picker && <NotePicker current={note.id} files={files} onUpload={pickUpload} onClose={closePicker}
     onPick={(m) => { setPicker(false); onPickNote(m) }} />
 
-  if (reading) {
+  if (reading && sub) {
     return (
       <div className="reading">
         <div className="mini-timer glass">
@@ -73,7 +72,9 @@ export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, set
       <TimerRing remaining={timer.remaining} progress={timer.progress} phase={timer.phase} running={timer.running} done={done} cycle={longEvery} clock={clock} />
       {fileInput}
       {warnEl}
-      <p className="studying">{timer.phase === 'focus' ? 'Studying' : 'Up next'} <strong>{sub.title}</strong> · {note.title}</p>
+      {sub
+        ? <p className="studying">{timer.phase === 'focus' ? 'Studying' : 'Up next'} <strong>{sub.title}</strong> · {note.title}</p>
+        : <p className="studying">No notes yet. <button className="link-btn" onClick={() => fileRef.current?.click()}>Upload notes</button> to read them here.</p>}
       <div className="controls">
         <button className="btn btn-accent" onClick={timer.running ? timer.pause : timer.start}>
           {timer.running ? <><Pause size={16} /> Pause</> : <><Play size={16} /> {timer.phase === 'focus' ? (timer.progress > 0 ? 'Resume' : 'Start focus') : 'Start break'}</>}
