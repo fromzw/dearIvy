@@ -39,7 +39,7 @@ import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
-import { HEARTBEAT_MS, listenLink, newChannel, sendGone, sendPong, sendRemember, sendState, sendUnpaired, type LinkState } from './phone/link'
+import { AWAY_UNPAIR_MS, HEARTBEAT_MS, listenLink, newChannel, sendGone, sendLeft, sendPong, sendRemember, sendState, sendUnpaired, type LinkState } from './phone/link'
 import { CODE_LIFE_MS, encodePair, pairPayload } from './phone/pairing'
 import { addRemembered, forgetRemembered, listenHome, loadRemembered, newKey, post as postHome } from './phone/remember'
 import { Reports } from './pages/Reports'
@@ -396,6 +396,13 @@ export default function App() {
     const t = window.setTimeout(() => { setPhoneGone(true); setMood('playful') }, 4000)
     return () => window.clearTimeout(t)
   }, [phonePaired, phoneAway, studyNoTimer])
+  // A phone that left its timer (page closed, or another app) and doesn't come back is no longer paired: the laptop
+  // shows a new code, so focus can't run again until the phone is back on the timer.
+  useEffect(() => {
+    if (!phonePaired || !phoneAway || !phoneChannel) return
+    const t = window.setTimeout(() => { sendLeft(phoneChannel); phoneLeft() }, AWAY_UNPAIR_MS)
+    return () => window.clearTimeout(t)
+  }, [phonePaired, phoneAway, phoneChannel, phoneLeft])
   // No phone, no focus: if the phone unpairs while focus runs, the timer stops.
   useEffect(() => { if (needPhone && focusRunning) timer.pause() }, [needPhone, focusRunning, timer])
   useEffect(() => {
