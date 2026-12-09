@@ -35,12 +35,15 @@ import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
-import { listenLink, newChannel, sendGone, sendPong, sendRemember, sendState, sendUnpaired, type LinkState } from './phone/link'
+import { HEARTBEAT_MS, listenLink, newChannel, sendGone, sendPong, sendRemember, sendState, sendUnpaired, type LinkState } from './phone/link'
 import { CODE_LIFE_MS, encodePair, pairPayload } from './phone/pairing'
 import { addRemembered, forgetRemembered, listenHome, loadRemembered, newKey, post as postHome } from './phone/remember'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
 import { animatedBgs, defaultPrefs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
+
+/** The phone channel of this tab, kept so a reload can tell the phone (see the phone link below). */
+const PHONE_CHANNEL_KEY = 'dearivy.phoneChannel'
 
 // ?fast makes a focus interval 30 s, for demos and screenshots.
 const params = new URLSearchParams(location.search)
@@ -219,8 +222,19 @@ export default function App() {
     const t = window.setTimeout(renewPhoneCode, Math.max(0, phoneCode.expires - Date.now()))
     return () => window.clearTimeout(t)
   }, [phoneCode, phonePaired, renewPhoneCode])
+  // Browsers often drop a message sent while the page unloads (always, in Chrome, once the offline app is
+  // installed), so the channel is also kept for this tab and the goodbye is sent again when the page reloads.
+  // A tab that was closed is caught by the phone itself: the laptop sends its state every 20 s while paired, and
+  // the phone unpairs after a minute of silence.
+  useEffect(() => {
+    try {
+      const prev = sessionStorage.getItem(PHONE_CHANNEL_KEY)
+      if (prev) { sendGone(prev); sessionStorage.removeItem(PHONE_CHANNEL_KEY) }
+    } catch { /* storage blocked */ }
+  }, [])
   useEffect(() => {
     if (!phoneChannel) return
+    try { sessionStorage.setItem(PHONE_CHANNEL_KEY, phoneChannel) } catch { /* storage blocked */ }
     const bye = () => sendGone(phoneChannel)
     window.addEventListener('pagehide', bye)
     return () => window.removeEventListener('pagehide', bye)
@@ -311,6 +325,12 @@ export default function App() {
       }
     }, (key) => postHome(key, 'R'))
   }, [phonePaired, phoneChannel, rememberedPhones])
+  // A knock from the remembered phone that is paired right now means its page was reloaded or reopened without
+  // getting the chance to say so: let the old pairing go, and the "R" above brings it back in on a fresh code.
+  useEffect(() => {
+    if (!phonePaired || !phoneKey) return
+    return listenHome([phoneKey], (_key, m) => { if (m.kind === 'K') phoneLeft() })
+  }, [phonePaired, phoneKey, phoneLeft])
   const focusRunning = timer.running && timer.phase === 'focus'
   // Lecture and Review have no timer, so leaving the phone's focus screen there covers the laptop until it's back.
   const [phoneGone, setPhoneGone] = useState(false)
@@ -332,6 +352,12 @@ export default function App() {
   useEffect(() => {
     if (phoneChannel && phonePaired) sendState(phoneChannel, phoneRef.current.phoneState())
   }, [phoneChannel, phonePaired, timer.phase, timer.running, timer.endsAt, pausedLeft, lost, lostOnPhone, mode])
+  // Heartbeat: the same state every 20 s, so the phone can tell the laptop is still there.
+  useEffect(() => {
+    if (!phoneChannel || !phonePaired) return
+    const id = window.setInterval(() => sendState(phoneChannel, phoneRef.current.phoneState()), HEARTBEAT_MS)
+    return () => window.clearInterval(id)
+  }, [phoneChannel, phonePaired])
   // With a phone paired the cycle runs by itself, so the break and the next focus start without a click.
   const lastPhase = useRef(timer.phase)
   useEffect(() => {

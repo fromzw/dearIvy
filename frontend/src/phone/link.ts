@@ -32,7 +32,12 @@ export interface LinkState {
   mode?: 'focus' | 'lecture' | 'review' | 'ivy' // the laptop's mode; Lecture and Review have no timer
 }
 
-const RELAY = 'https://ntfy.sh/'
+/** The relay. VITE_RELAY points DearIvy at a self-hosted ntfy server instead. */
+export const RELAY: string = import.meta.env.VITE_RELAY || 'https://ntfy.sh/'
+
+/** While paired the laptop resends its state this often; the phone unpairs after LAPTOP_SILENT_MS without a word. */
+export const HEARTBEAT_MS = 20_000
+export const LAPTOP_SILENT_MS = 65_000
 
 /** A fresh channel name that nobody can guess. */
 export function newChannel() {
