@@ -4,8 +4,9 @@
 //   GET  /api/relay/:channel/sse   listen: a Server-Sent Events stream of { event: 'message', message } objects
 //
 // Messages are kept in D1 for ten minutes. A listener's stream checks for new ones every second and closes after
-// 25 seconds, and the browser's EventSource opens it again by itself, sending the id of the last message it had,
-// so nothing is missed in between. Keeping each stream short keeps a request well inside the Workers limits.
+// 25 seconds, and the browser's EventSource opens it again by itself, sending the id of the last message it had
+// (or, on a channel that has been quiet, the id the stream started at), so nothing is missed in between.
+// Keeping each stream short keeps a request well inside the Workers limits.
 
 interface D1Stmt {
   bind(...values: unknown[]): D1Stmt
@@ -65,11 +66,14 @@ export async function relayRoute(db: D1Database, req: Request, path: string, cor
           const rows = last === null
             ? (await db.prepare('SELECT id, body FROM relay WHERE channel = ? AND at >= ? ORDER BY id').bind(channel, started - CATCH_UP_MS).all<Msg>()).results
             : (await db.prepare('SELECT id, body FROM relay WHERE channel = ? AND id > ? ORDER BY id').bind(channel, last).all<Msg>()).results
+          const fresh = last === null
           if (last === null) last = top
           for (const r of rows) {
             await send(`id: ${r.id}\ndata: ${JSON.stringify({ event: 'message', message: r.body })}\n\n`)
             last = Math.max(last, r.id)
           }
+          // A quiet channel still gets a place to resume from, so a slow reconnect misses nothing posted meanwhile.
+          if (fresh && !rows.length) await send(`id: ${last}\n\n`)
           await new Promise((res) => setTimeout(res, POLL_MS))
         }
       } catch { /* the listener went away */ }
