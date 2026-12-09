@@ -14,7 +14,6 @@ seen.
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import random
 import time
@@ -170,7 +169,7 @@ def main(argv=None):
         log(f"benchmark {a.base} on {device}: {per:.2f}s per step, about {per * len(bs) / 60:.0f} min per epoch "
             f"({len(bs)} steps)")
         return
-    best_f1, best_state, since_best = -1.0, None, 0
+    best_f1, since_best = -1.0, 0
     t0 = time.time()
     for epoch in range(a.epochs):
         model.train()
@@ -181,21 +180,24 @@ def main(argv=None):
         r = report([e.label for e in val], pv)
         log(f"epoch {epoch + 1}/{a.epochs}: validation macro-F1 {r['f1_3']:.4f}, accuracy {r['acc3']:.4f} ({time.time() - t0:.0f}s)")
         if r["f1_3"] > best_f1:
-            best_f1, best_state, since_best = r["f1_3"], copy.deepcopy(model.state_dict()), 0
+            # The best epoch is saved to disk, not kept in memory, so large models fit
+            # and an interrupted run keeps its best model.
+            best_f1, since_best = r["f1_3"], 0
+            model.save_pretrained(out / "grader_model")
+            tok.save_pretrained(out / "grader_model")
         else:
             since_best += 1
             if a.patience and since_best >= a.patience:
                 log(f"stopping early: no improvement for {since_best} epochs")
                 break
     log(f"kept the epoch with validation macro-F1 {best_f1:.4f}")
-    model.load_state_dict(best_state)
-    model.eval()
+    del model, opt, sched
+    model = AutoModelForSequenceClassification.from_pretrained(out / "grader_model", dtype=torch.float32)
+    g = Grader(model, tok, device, max_length=a.max_length)
     for k, ex in tests.items():
         p = g.logits([(e.question, e.reference, e.answer) for e in ex]).argmax(-1).numpy()
         results[k]["Fine-tuned grader (ours)"] = report([e.label for e in ex], p)
 
-    model.save_pretrained(out / "grader_model")
-    tok.save_pretrained(out / "grader_model")
     (out / "metrics.json").write_text(json.dumps(results, indent=2))
     lines = ["Macro-F1 and accuracy on each test split (3-way: incorrect / partial / correct; 2-way: correct vs not).", "",
              "| Test split | Grader | n | 3-way macro-F1 | 3-way acc | 2-way macro-F1 | 2-way acc |",
