@@ -114,3 +114,36 @@ test('what a guest did joins the account they log in to', () => {
 })
 
 function near(a: number, b: number) { assert.ok(Math.abs(a - b) < 0.005, `${a} vs ${b}`) }
+
+test('the week: focus per day, streak, cards rated, and focus kept through a reset and a merge', () => {
+  L.setLearnerOwner('week-a')
+  const wed = new Date(2027, 1, 3, 15).getTime() // a Wednesday
+  const mon = L.weekStart(wed)
+  assert.equal(new Date(mon).getDay(), 1)
+  L.logFocus(25, mon + 10 * 3600_000) // Monday
+  L.logFocus(25, wed - 3 * 3600_000) // Wednesday
+  L.logFocus(25, wed - 3600_000)
+  L.logFocus(25, mon - 2 * DAY) // the Saturday before: last week
+  L.rate({ id: 50, topic: 'Geo' }, 'good', 'review', null, wed - 2 * DAY + 3600_000) // Monday
+  L.rate({ id: 51, topic: 'Geo' }, 'again', 'review', null, wed - DAY) // Tuesday
+  L.logInterrupted(wed - 1800_000)
+  const a = L.activity(L.learnerNow(), wed)
+  assert.equal(a.focusToday, 50)
+  assert.deepEqual(a.focusWeek, [25, 0, 50, 0, 0, 0, 0])
+  assert.deepEqual(a.studiedWeek, [true, true, true, false, false, false, false])
+  assert.equal(a.streak, 3) // Monday to Wednesday; the Sunday before has nothing
+  assert.equal(a.cardsWeek, 2)
+  assert.equal(a.ratingsWeek.again, 1)
+  assert.equal(a.pomodorosWeek, 3)
+  assert.equal(a.resetsWeek, 1)
+  // With nothing yet today, yesterday's run still counts.
+  assert.equal(L.activity(L.learnerNow(), wed + DAY).streak, 3)
+  // Resetting learning progress keeps the record of focus time.
+  const before = L.learnerNow()
+  L.resetTopics()
+  assert.equal(L.activity(L.learnerNow(), wed).focusToday, 50)
+  // Focus logged on another device joins in a merge, without doubling what both have.
+  const other = { ...before, focus: [...(before.focus ?? []), { at: wed - 600_000, min: 25 }] }
+  const m = L.mergeLearner(L.learnerNow(), other)
+  assert.equal(L.activity(m, wed).focusToday, 75)
+})

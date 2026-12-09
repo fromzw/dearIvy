@@ -1,30 +1,45 @@
 import type { Rating } from '../data/mock'
-import { week } from '../data/sample'
+import type { Activity } from '../learning/learner'
 
 const labels: Record<Rating, string> = { again: 'Again', hard: 'Hard', good: 'Good', easy: 'Easy' }
+const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+const fullDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
-/** Weekly report (Figure 4.13). Sample values until AnalyticsReportService exists. */
-export function Reports({ extraRatings }: { extraRatings: Record<Rating, number> }) {
-  const max = Math.max(...week.focusMinutes)
-  const ratings = (Object.keys(labels) as Rating[]).map((k) => [k, week.ratings[k] + extraRatings[k]] as const)
-  const rmax = Math.max(...ratings.map(([, n]) => n))
-  const total = week.focusMinutes.reduce((a, b) => a + b, 0)
-  const best = week.focusMinutes.indexOf(max)
-  const fullDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+/** What to try next, from the week's ratings. */
+function nextStep(r: Record<Rating, number>, total: number): string {
+  if (!total) return 'Rate a few study cards this week and I’ll suggest what to work on next.'
+  const top = (Object.keys(labels) as Rating[]).reduce((a, b) => (r[b] > r[a] ? b : a))
+  if (top === 'again') return 'Again was your most common rating, so these cards are still new to you. Reread the parts before reviewing, and keep each review session short.'
+  if (top === 'hard') return 'Hard was your most common rating. Try recalling the answer out loud before you reveal it, and use the hints on Struggling topics.'
+  if (top === 'good') return 'Good was your most common rating, so your review intervals are growing. Keep the daily review short and steady.'
+  return 'Easy was your most common rating. Your cards are spacing out well, so this is a good week to add new notes.'
+}
+
+/** Weekly report (Figure 4.13): this week's focus time and self-ratings, from the student's own record. */
+export function Reports({ week }: { week: Activity }) {
+  const mins = week.focusWeek.map((m) => Math.round(m))
+  const max = Math.max(1, ...mins)
+  const ratings = (Object.keys(labels) as Rating[]).map((k) => [k, week.ratingsWeek[k]] as const)
+  const rated = ratings.reduce((a, [, n]) => a + n, 0)
+  const rmax = Math.max(1, ...ratings.map(([, n]) => n))
+  const total = mins.reduce((a, b) => a + b, 0)
+  const best = mins.indexOf(Math.max(...mins))
   return (
     <>
       <div className="report-grid">
         <figure className="tile">
           <figcaption>Focus minutes this week</figcaption>
-          <div className="week-bars" role="img" aria-label={`Focus minutes: ${week.focusMinutes.map((m, i) => `${fullDays[i]} ${m}`).join(', ')}`}>
-            {week.focusMinutes.map((m, i) => (
+          <div className="week-bars" role="img" aria-label={`Focus minutes: ${mins.map((m, i) => `${fullDays[i]} ${m}`).join(', ')}`}>
+            {mins.map((m, i) => (
               <div key={i} className="wb" title={`${fullDays[i]}: ${m} min`}>
                 <span style={{ height: `${Math.max(2, (m / max) * 100)}%` }} />
-                <small>{week.days[i]}</small>
+                <small>{days[i]}</small>
               </div>
             ))}
           </div>
-          <p className="tile-note">{Math.floor(total / 60)} h {total % 60} m in {week.pomodoros} Pomodoros. {fullDays[best]} was your longest day.</p>
+          <p className="tile-note">{total
+            ? `${Math.floor(total / 60)} h ${total % 60} m in ${week.pomodorosWeek} Pomodoro${week.pomodorosWeek === 1 ? '' : 's'}. ${fullDays[best]} was your longest day.`
+            : 'No focus intervals finished yet this week. Start one in Focus mode.'}</p>
         </figure>
         <figure className="tile">
           <figcaption>Self-ratings this week</figcaption>
@@ -33,10 +48,12 @@ export function Reports({ extraRatings }: { extraRatings: Record<Rating, number>
               <li key={k}><span>{labels[k]}</span><span className="bar"><span style={{ width: `${(n / rmax) * 100}%` }} /></span><span>{n}</span></li>
             ))}
           </ul>
-          <p className="tile-note">{week.resets} focus intervals were reset this week.</p>
+          <p className="tile-note">{week.resetsWeek
+            ? `${week.resetsWeek} focus interval${week.resetsWeek === 1 ? ' was' : 's were'} reset this week.`
+            : 'No focus intervals were reset this week.'}</p>
         </figure>
       </div>
-      <p className="muted small report-next">Next step: Good was your most common rating, so your review intervals are growing. Keep the daily review short and steady.</p>
+      <p className="muted small report-next">Next step: {nextStep(week.ratingsWeek, rated)}</p>
     </>
   )
 }

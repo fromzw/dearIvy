@@ -1,31 +1,33 @@
 import { IvyMark } from '../components/IvyMark'
-import { student, today, type Topic } from '../data/sample'
+import type { Topic } from '../data/sample'
+import type { Activity } from '../learning/learner'
 
 const levelText = { new: 'Not started', struggling: 'Struggling', progressing: 'Progressing', mastered: 'Mastered' }
 
-function hm(min: number) {
+function hm(minutes: number) {
+  const min = Math.round(minutes)
   const h = Math.floor(min / 60)
   return h ? `${h} h ${min % 60} m` : `${min} m`
 }
 
-export function dashboardTitle(hour: number, name = student.name) {
+export function dashboardTitle(hour: number, name?: string) {
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
-  return `${hello}, ${name}`
+  return name ? `${hello}, ${name}` : hello
 }
 
 /** Dashboard (Figure 4.6): today at a glance and every topic's mastery with its support level in words. */
-export function Dashboard({ topics, focusMin, reviewsDue, onReview }: { topics: Topic[]; focusMin: number; reviewsDue: number; onReview: () => void }) {
+export function Dashboard({ topics, week, reviewsDue, onReview }: { topics: Topic[]; week: Activity; reviewsDue: number; onReview: () => void }) {
   // The next focus is the weakest topic the student has started; until then, the first one.
   const started = topics.filter((t) => t.level !== 'new')
   const next = [...started].sort((a, b) => a.mastery - b.mastery)[0] ?? topics[0]
   return (
     <>
       <div className="stats">
-        <div className="stat"><small>Focus today</small><strong className="display">{hm(today.focusMin + focusMin)}</strong></div>
-        <div className="stat"><small>Study streak</small><strong className="display">{today.streakDays} days</strong>
-          <span className="streak" aria-hidden="true">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <i key={i} className={i >= 7 - today.streakDays ? 'on' : ''}>{d}</i>)}</span></div>
+        <div className="stat"><small>Focus today</small><strong className="display">{hm(week.focusToday)}</strong></div>
+        <div className="stat"><small>Study streak</small><strong className="display">{week.streak} day{week.streak === 1 ? '' : 's'}</strong>
+          <span className="streak" aria-hidden="true">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <i key={i} className={week.studiedWeek[i] ? 'on' : ''}>{d}</i>)}</span></div>
         <button className="stat" onClick={onReview}><small>Reviews due</small><strong className="display">{reviewsDue}</strong></button>
-        <div className="stat"><small>Cards this week</small><strong className="display">{today.cardsThisWeek}</strong></div>
+        <div className="stat"><small>Cards this week</small><strong className="display">{week.cardsWeek}</strong></div>
       </div>
       <p className="section-label">Topics</p>
       {!topics.length && <p className="muted small">Your topics show here once you upload notes under Notes &amp; cards.</p>}
