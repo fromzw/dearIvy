@@ -50,6 +50,7 @@ export interface Prefs {
   styleModes: Mode[] // which modes show the background and appearance settings below
   focusMin: number
   cardTiming: CardTiming
+  dailyReviews: number // the daily review target (FR13): most cards in a day's review queue
   reduceTransparency: boolean
   guardOn: boolean
   musicInBreaks: boolean
@@ -75,7 +76,7 @@ export interface Prefs {
 }
 
 export const defaultPrefs: Prefs = {
-  theme: 'Ivy', bg: 'Chrome', styleModes: ['focus', 'review', 'ivy'], focusMin: 25, cardTiming: 'after',
+  theme: 'Ivy', bg: 'Chrome', styleModes: ['focus', 'review', 'ivy'], focusMin: 25, cardTiming: 'after', dailyReviews: 50,
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
   motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', clock: 'Ring', accentShift: false, power: 'Auto',

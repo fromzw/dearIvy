@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { accountToMove, ageFrom, birthdayProblem, emailOk, logIn, MIN_PASSWORD, passwordProblem, signUp, usernameProblem, type Code, type CodeSent, type SocialPending, type User } from '../data/authApi'
+import { accountToMove, ageFrom, birthdayProblem, emailOk, logIn, MIN_PASSWORD, passwordProblem, resetPassword, sendResetCode, signUp, usernameProblem, type Code, type CodeSent, type SocialPending, type User } from '../data/authApi'
 import { squareImage } from '../lib/image'
 import { Image as ImageIcon, User as UserIcon } from './Icons'
 import { FinishSignUp, SocialButtons } from './SocialSignIn'
@@ -43,8 +43,8 @@ export function PhotoPicker({ name, photo, set, size = 84 }: { name: string; pho
 const today = () => new Date().toISOString().slice(0, 10)
 
 /** The step after sign-up where the student types the 6-digit code emailed to them. */
-export function CodeStep({ sent, code, setCode, onResend, onBack, busy }: {
-  sent: CodeSent; code: string; setCode: (c: string) => void; onResend: () => void; onBack: () => void; busy: boolean
+export function CodeStep({ sent, code, setCode, onResend, onBack, busy, purpose = 'to finish making your account' }: {
+  sent: CodeSent; code: string; setCode: (c: string) => void; onResend: () => void; onBack: () => void; busy: boolean; purpose?: string
 }) {
   // Counts down to when another code can be sent.
   const [left, setLeft] = useState(sent.wait)
@@ -55,7 +55,7 @@ export function CodeStep({ sent, code, setCode, onResend, onBack, busy }: {
   }, [sent])
   return (
     <>
-      <p className="muted small auth-note">We emailed a 6-digit code to <b>{sent.email}</b>. Enter it to finish making your account. It may take a minute to arrive, so check your spam folder too.</p>
+      <p className="muted small auth-note">We emailed a 6-digit code to <b>{sent.email}</b>. Enter it {purpose}. It may take a minute to arrive, so check your spam folder too.</p>
       <label className="field"><span>Verification code</span>
         <input className="code-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" autoFocus
           value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
@@ -65,6 +65,56 @@ export function CodeStep({ sent, code, setCode, onResend, onBack, busy }: {
         <button type="button" className="link-btn" disabled={busy || left > 0} onClick={onResend}>{left > 0 ? `Send a new code in ${left}s` : 'Send a new code'}</button>
       </div>
     </>
+  )
+}
+
+/** Forgot password: an emailed code, then a new password. Every other session ends and the student is logged in. */
+function ForgotPassword({ start, remember, onDone, onCancel }: { start: string; remember: boolean; onDone: (u: User) => void; onCancel: () => void }) {
+  const [email, setEmail] = useState(start.includes('@') ? start : '')
+  const [sent, setSent] = useState<CodeSent | null>(null)
+  const [code, setCode] = useState('')
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const ask = async () => {
+    setErr(null); setBusy(true)
+    try { setSent(await sendResetCode(email)); setCode('') } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+  }
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!sent) return ask()
+    const bad = code.length !== 6 ? 'Enter the 6-digit code from the email.' : passwordProblem(pw) ?? (pw !== pw2 ? 'The two passwords don’t match.' : null)
+    if (bad) return setErr(bad)
+    setErr(null); setBusy(true)
+    try { onDone(await resetPassword(sent.email, code, pw, remember)) } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <form className="auth-form" onSubmit={submit} noValidate>
+      <p className="section-label">Reset your password</p>
+      {!sent ? (
+        <>
+          <p className="muted small auth-note">Enter the email you signed up with and we’ll send you a code to set a new password.</p>
+          <label className="field"><span>Email</span>
+            <input type="email" autoCapitalize="none" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoFocus />
+          </label>
+        </>
+      ) : (
+        <>
+          <CodeStep sent={sent} code={code} setCode={setCode} busy={busy} purpose="with a new password. If no account uses this email, no code is sent"
+            onResend={() => void ask()} onBack={() => { setSent(null); setErr(null) }} />
+          <label className="field"><span>New password</span>
+            <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder={`At least ${MIN_PASSWORD} characters, with a number`} />
+          </label>
+          <label className="field"><span>Confirm new password</span>
+            <input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+          </label>
+        </>
+      )}
+      {err && <p className="form-error" role="alert">{err}</p>}
+      <button className="btn btn-accent auth-submit" disabled={busy}>{busy ? 'One moment…' : sent ? 'Set new password and log in' : 'Email me a code'}</button>
+      <button type="button" className="link-btn muted" onClick={onCancel}>Back to log in</button>
+    </form>
   )
 }
 
@@ -133,7 +183,7 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
         <button type="button" role="tab" aria-selected={tab === 'login'} className={tab === 'login' ? 'on' : ''} onClick={() => go('login')}>Log in</button>
         <button type="button" role="tab" aria-selected={tab === 'signup'} className={tab === 'signup' ? 'on' : ''} onClick={() => go('signup')}>Sign up</button>
       </div>
-      <form className="auth-form" onSubmit={submit} noValidate>
+      {forgot && tab === 'login' ? <ForgotPassword start={email} remember={remember} onDone={onDone} onCancel={() => setForgot(false)} /> : <form className="auth-form" onSubmit={submit} noValidate>
         {sent ? (
           <CodeStep sent={sent} code={code} setCode={setCode} busy={busy}
             onResend={() => { setErr(null); void send({ resend: true }) }} onBack={() => { setSent(null); setCode(''); setErr(null) }} />
@@ -182,16 +232,15 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
             {tab === 'login' && (
               <div className="auth-row">
                 <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /><span>Keep me logged in</span></label>
-                <button type="button" className="link-btn" onClick={() => setForgot(!forgot)}>Forgot password?</button>
+                <button type="button" className="link-btn" onClick={() => { setForgot(true); setErr(null) }}>Forgot password?</button>
               </div>
             )}
-            {forgot && tab === 'login' && <p className="muted small auth-note">Resetting a password by email isn’t available yet. If you’re still logged in on another device, you can change it there under Account. Otherwise, sign up again with a different email.</p>}
           </>
         )}
         {err && <p className="form-error" role="alert">{err}</p>}
         <button className="btn btn-accent auth-submit" disabled={busy}>{busy ? 'One moment…' : sent ? (tab === 'signup' ? 'Verify and create account' : 'Verify and log in') : tab === 'signup' ? 'Create account' : 'Log in'}</button>
-      </form>
-      {!sent && <SocialButtons remember={remember} onDone={onDone} onPending={setPending} />}
+      </form>}
+      {!sent && !forgot && <SocialButtons remember={remember} onDone={onDone} onPending={setPending} />}
       <p className="muted small auth-switch">
         {tab === 'login' ? <>New to DearIvy? <button type="button" className="link-btn" onClick={() => go('signup')}>Create an account</button></>
           : <>Already have an account? <button type="button" className="link-btn" onClick={() => go('login')}>Log in</button></>}

@@ -38,6 +38,7 @@ interface Props {
   nextPart: string
   topics: ChatContext['topics']
   focusMin: number
+  hiddenCard?: ChatContext['hiddenCard']
   onAction: (a: ChatAction) => void
 }
 
@@ -45,7 +46,7 @@ interface Props {
  * Ivy mode: the time as it is right now, and a chat with Ivy. A relaxed space, so the focus guard is
  * off here. Replies are worked out on this device from the student's notes (data/chatApi.ts).
  */
-export function IvyMode({ name, reviewsDue, nextPart, topics, focusMin, onAction }: Props) {
+export function IvyMode({ name, reviewsDue, nextPart, topics, focusMin, hiddenCard, onAction }: Props) {
   const now = useClock()
   const [msgs, setMsgs] = useState<ChatMessage[]>(() => { const h = loadChat(); return h.length ? h : [greeting({ now: new Date(), name })] })
   const [follow, setFollow] = useState<string[]>(starters)
@@ -90,7 +91,7 @@ export function IvyMode({ name, reviewsDue, nextPart, topics, focusMin, onAction
     setDraft('')
     setMsgs((m) => [...m, { id: newId(), from: 'me', text: t, at: Date.now() }])
     setTyping(true)
-    const r = await askIvy(t, { now: new Date(), name, reviewsDue, nextPart, topics, focusMin })
+    const r = await askIvy(t, { now: new Date(), name, reviewsDue, nextPart, topics, focusMin, hiddenCard })
     const id = newId()
     setTyping(false)
     setMsgs((m) => [...m, { id, from: 'ivy', text: r.text, at: Date.now(), source: r.source, actions: r.actions }])

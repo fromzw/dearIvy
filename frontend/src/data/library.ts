@@ -15,8 +15,11 @@ import type { ReviewCard } from './sample'
 // blocks holds the part in reading order with its subheadings, lists and pictures; paragraphs is its plain text,
 // for search and cards. Notes read before blocks existed have paragraphs only.
 export interface Section { title: string; paragraphs: string[]; blocks?: Block[] }
-/** A study card of a note. ai: drafted by the card server's language model (otherwise drafted on the device). */
-export interface GenCard { id: number; tier: Tier; question: string; answer: string; hint: string; section: number; ai?: boolean }
+/**
+ * A study card of a note. ai: drafted by the card server's language model; own: written by the student
+ * (origin STUDENT, Section 4.8.1, not checked); otherwise drafted on the device. edited: changed by the student.
+ */
+export interface GenCard { id: number; tier: Tier; question: string; answer: string; hint: string; section: number; ai?: boolean; own?: boolean; edited?: boolean }
 
 export interface Material {
   id: string
@@ -469,15 +472,29 @@ export function markRead(num: number, section: number) {
   change(m.id, { read: [...(m.read ?? []), section].sort((a, b) => a - b) })
 }
 
-/** Marks every part as unread again (when the student resets their learning progress). */
-export function clearReads() {
-  items.filter((m) => m.read?.length).forEach((m) => change(m.id, { read: [] }))
+/** Marks every part as unread again (when the student resets their learning progress), or only one topic's. */
+export function clearReads(topic?: string) {
+  items.filter((m) => m.read?.length && (topic === undefined || topicName(m) === topic)).forEach((m) => change(m.id, { read: [] }))
 }
 
-export function editCard(id: string, cardId: number, question: string) {
+/** The student's own version of a card (status EDITED): used from then on. */
+export function editCard(id: string, cardId: number, edit: { question: string; answer: string }) {
   const m = items.find((x) => x.id === id)
   if (!m) return
-  change(id, { cards: m.cards.map((c) => (c.id === cardId ? { ...c, question } : c)) })
+  change(id, { cards: m.cards.map((c) => (c.id === cardId ? { ...c, ...edit, edited: true } : c)) })
+}
+
+/** A card the student writes themselves (origin STUDENT). Returns false when the note has no room for more. */
+export function addOwnCard(id: string, card: { section: number; tier: Tier; question: string; answer: string; hint: string }): boolean {
+  const m = items.find((x) => x.id === id)
+  if (!m) return false
+  const used = new Set(m.cards.map((c) => c.id - m.num * 1000))
+  let k = 0
+  while (used.has(k)) k++
+  if (k >= MAX_CARDS) return false
+  const own: GenCard = { id: m.num * 1000 + k, ...card, own: true }
+  change(id, { cards: [...m.cards, own].sort((a, b) => a.section - b.section || a.tier - b.tier) })
+  return true
 }
 
 export function dropCard(id: string, cardId: number) {
@@ -549,8 +566,8 @@ async function improveNote(id: string): Promise<boolean> {
     const now = items.find((x) => x.id === id)
     if (!now) return true
     const rated = learnerNow().cards
-    // Keep this part's cards that have been rated or written by the student; the rest give way to the new ones.
-    const keep = now.cards.filter((c) => c.section !== i || rated[c.id])
+    // Keep this part's cards that have been rated, written or edited by the student; the rest give way to the new ones.
+    const keep = now.cards.filter((c) => c.section !== i || rated[c.id] || c.own || c.edited)
     if (!drafts.length) { change(id, { aiParts: [...(now.aiParts ?? []), i] }); continue }
     const used = new Set(keep.map((c) => c.id - now.num * 1000))
     const fresh: GenCard[] = []
