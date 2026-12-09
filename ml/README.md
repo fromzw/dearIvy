@@ -97,5 +97,6 @@ Stronger training options: `--base microsoft/deberta-v3-base` (larger encoder),
 model answer, which doubles the training pairs), `--class-weights` (inverse class
 frequency, so the rarer "partial" mark counts more), `--patience` (early stopping), and
 `--benchmark` (times 30 steps and estimates an epoch, to choose between CPU and MPS).
+On a 16 GB Apple-silicon Mac, DeBERTa-v3-base needs `--device mps --batch-size 4`.
 
 Copy `grader_results/grader_model/*` into `backend/app/models/grader/` to use it.

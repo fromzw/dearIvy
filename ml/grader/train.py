@@ -122,8 +122,10 @@ def main(argv=None):
     # Ours: fine-tuned cross-encoder
     from transformers import AutoModelForSequenceClassification, AutoTokenizer, get_linear_schedule_with_warmup
     tok = AutoTokenizer.from_pretrained(a.base)
+    # float32: some checkpoints (e.g. deberta-v3-base) are stored in fp16, which newer
+    # transformers versions keep by default and which breaks training.
     model = AutoModelForSequenceClassification.from_pretrained(
-        a.base, num_labels=3, ignore_mismatched_sizes=True,
+        a.base, dtype=torch.float32, num_labels=3, ignore_mismatched_sizes=True,
         id2label=dict(enumerate(data.LABELS)), label2id={l: i for i, l in enumerate(data.LABELS)})
     g = Grader(model, tok, device, max_length=a.max_length)
     weight = None

@@ -30,7 +30,7 @@ class Grader:
     @classmethod
     def load(cls, path: str, device: str = "cpu") -> "Grader":
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
-        return cls(AutoModelForSequenceClassification.from_pretrained(path), AutoTokenizer.from_pretrained(path), device)
+        return cls(AutoModelForSequenceClassification.from_pretrained(path, dtype=torch.float32), AutoTokenizer.from_pretrained(path), device)
 
     def encode(self, items):
         a, b = zip(*[pair(q, r, s) for q, r, s in items])

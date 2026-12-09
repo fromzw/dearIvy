@@ -54,7 +54,7 @@ class TrainedGrader:
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
         self._torch = torch
         self.tok = AutoTokenizer.from_pretrained(str(path))
-        self.model = AutoModelForSequenceClassification.from_pretrained(str(path)).eval()
+        self.model = AutoModelForSequenceClassification.from_pretrained(str(path), dtype=torch.float32).eval()
 
     def score(self, question: str, model_answer: str, answer: str) -> float:
         if not answer.strip():
