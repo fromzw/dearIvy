@@ -1,9 +1,11 @@
 // The student's own study material: files they upload and files imported from Google Classroom.
-// Until the FastAPI notes endpoints exist (POST /notes, GET /notes), the text read from each file is
-// kept in this browser's IndexedDB, one library per account (or one for guests). The original file is
-// not kept, only its text, its slides and, for pictures, a small copy of the picture.
+// The text read from each file is kept in this browser's IndexedDB, one library per account (or one for
+// guests), and for a logged-in student also with their account online, so their notes are there on every
+// device (see "notes online" below). The original file is not kept, only its text, its slides and, for
+// pictures, a small copy of the picture.
 import { useSyncExternalStore } from 'react'
 import { extract, kindOf, MAX_BYTES, type Block, type Extracted, type FileKind, type SlideText } from '../lib/extract'
+import { currentUser, notesRequest } from './authApi'
 import type { Note, StudyCard } from './mock'
 import type { ReviewCard } from './sample'
 
@@ -33,6 +35,12 @@ export interface Material {
   image?: string
   /** Reader version. Notes read before parts and pictures were added have none. */
   v?: number
+  /** Parts the student has marked as read (indexes into sections). */
+  read?: number[]
+  /** When the student last changed the note (renamed it, edited a card, read a part). Notes without one use addedAt. */
+  updatedAt?: string
+  /** The note is saved online as it is here. */
+  synced?: boolean
 }
 
 const READER_V = 2
@@ -219,22 +227,41 @@ let owner = 'guest'
 let items: Material[] = []
 const listeners = new Set<() => void>()
 const emit = () => { items = [...items]; listeners.forEach((l) => l()) }
+const GUEST = 'guest'
 
-/** Switches the library to an account's materials (or the guest library). */
+async function loadLocal(id: string): Promise<Material[]> {
+  const xs = (await tx<Material[]>('readonly', (s) => s.getAll())) ?? []
+  // Notes read by the old reader are cleared so they can be added again with parts and pictures.
+  const old = xs.filter((m) => (m.v ?? 1) < READER_V)
+  if (old.length) await tx('readwrite', (s) => { old.forEach((m) => s.delete(m.id)) })
+  return xs.filter((m) => m.owner === id && (m.v ?? 1) >= READER_V)
+}
+
+/**
+ * Switches the library to an account's materials (or the guest library). For an account, the notes on
+ * this device show at once, then are brought in step with the ones saved online (see sync below).
+ */
 export async function setLibraryOwner(id: string) {
+  const from = owner
   owner = id
   try {
-    const xs = (await tx<Material[]>('readonly', (s) => s.getAll())) ?? []
+    let xs = await loadLocal(id)
+    // Notes added while looking around as a guest join the account the student then logs in to, and go online with it.
+    if (from === GUEST && id !== GUEST) {
+      const guestNotes = (await loadLocal(GUEST)).filter((m) => m.status === 'ready')
+      if (guestNotes.length) {
+        const moved = guestNotes.map((m) => ({ ...m, owner: id, synced: false }))
+        await tx('readwrite', (s) => { moved.forEach((m) => s.put(m)) })
+        xs = [...xs, ...moved]
+      }
+    }
     if (owner !== id) return
-    // Notes read by the old reader are cleared so they can be added again with parts and pictures.
-    const old = xs.filter((m) => (m.v ?? 1) < READER_V)
-    if (old.length) await tx('readwrite', (s) => { old.forEach((m) => s.delete(m.id)) })
-    if (owner !== id) return
-    items = xs.filter((m) => m.owner === id && (m.v ?? 1) >= READER_V).sort((a, b) => a.addedAt.localeCompare(b.addedAt))
     // A file still being read when the page closed can't finish now.
-    items = items.map((m) => (m.status === 'reading' ? { ...m, status: 'failed', error: 'Reading stopped when the page closed. Remove it and add it again.' } : m))
+    items = xs.sort((a, b) => a.addedAt.localeCompare(b.addedAt))
+      .map((m) => (m.status === 'reading' ? { ...m, status: 'failed', error: 'Reading stopped when the page closed. Remove it and add it again.' } : m))
   } catch { items = [] }
   emit()
+  if (id !== GUEST) void sync()
 }
 
 export function useLibrary(): Material[] {
@@ -242,6 +269,7 @@ export function useLibrary(): Material[] {
 }
 export const libraryNow = () => items
 
+/** Saves a note on this device only. */
 async function persist(m: Material) {
   try { await tx('readwrite', (s) => s.put(m)) } catch { patch(m.id, { status: 'failed', error: 'This browser’s storage is full, so the note could not be saved.' }) }
 }
@@ -250,20 +278,167 @@ function patch(id: string, p: Partial<Material>) {
   emit()
   return items.find((m) => m.id === id)
 }
-
-export async function removeMaterial(id: string) {
-  items = items.filter((m) => m.id !== id)
-  emit()
-  try { await tx('readwrite', (s) => s.delete(id)) } catch { /* already gone */ }
+/** A change made by the student: saved on this device and, for an account, online. */
+function change(id: string, p: Partial<Material>) {
+  const m = patch(id, { ...p, updatedAt: new Date().toISOString() })
+  if (!m) return
+  void persist(m)
+  push(m)
 }
 
-/** Deletes every material of an account (when the account is deleted). */
+export async function removeMaterial(id: string) {
+  const m = items.find((x) => x.id === id)
+  items = items.filter((x) => x.id !== id)
+  emit()
+  try { await tx('readwrite', (s) => s.delete(id)) } catch { /* already gone */ }
+  if (m && m.owner !== GUEST && m.status === 'ready') {
+    pendingDeletes(m.owner, [...pendingDeletes(m.owner), id])
+    void flushDeletes(m.owner)
+  }
+}
+
+/** Deletes every material of an account on this device (when the account is deleted; the server deletes its copies). */
 export async function clearLibrary(id: string) {
   try {
     const xs = (await tx<Material[]>('readonly', (s) => s.getAll())) ?? []
     await tx('readwrite', (s) => { xs.filter((m) => m.owner === id).forEach((m) => s.delete(m.id)) })
   } catch { /* nothing stored */ }
+  pendingDeletes(id, [])
   if (owner === id) { items = []; emit() }
+}
+
+// ---------- notes online, with the student's account ----------
+//
+// Every note of a logged-in student is also kept on DearIvy's server (functions/lib/notes.ts), so it is there
+// on any device they log in on. This device's copy in IndexedDB still opens first and works offline; sync()
+// then brings the two in step:
+//   - a note only online is downloaded, and one changed online since is downloaded again;
+//   - a note only here that never went online (made offline, in a guest visit, or before notes were kept
+//     online) is uploaded, so nothing a student already had is lost on their first log-in;
+//   - a note that was online but has gone was removed on another device, so it goes here too.
+// Changes are uploaded as they happen. If two devices change the same note, the later change wins.
+// Sync runs on log-in, when the app comes back into view or online, and every minute while it is open.
+
+const DELETES = 'dearivy.notes.deleted.v1'
+function pendingDeletes(id: string, next?: string[]): string[] {
+  let all: Record<string, string[]> = {}
+  try { all = JSON.parse(localStorage.getItem(DELETES) ?? '{}') as Record<string, string[]> } catch { /* start again */ }
+  if (next) {
+    if (next.length) all[id] = [...new Set(next)]; else delete all[id]
+    try { localStorage.setItem(DELETES, JSON.stringify(all)) } catch { /* storage full: tried again next time */ }
+  }
+  return all[id] ?? []
+}
+
+async function flushDeletes(id: string) {
+  for (const noteId of pendingDeletes(id)) {
+    try {
+      const r = await notesRequest(`/${noteId}`, { method: 'DELETE' })
+      if (!r || !r.ok) return
+      pendingDeletes(id, pendingDeletes(id).filter((x) => x !== noteId))
+    } catch { return } // offline: tried again on the next sync
+  }
+}
+
+// What goes online: the note as kept here, less what only matters on this device.
+const wire = (m: Material) => { const { synced: _s, step: _t, ...rest } = m; return JSON.stringify(rest) }
+const signedInAs = (id: string) => id !== GUEST && currentUser()?.id === id
+let syncNotice: string | null = null
+const noticeListeners = new Set<() => void>()
+const setNotice = (n: string | null) => { if (n !== syncNotice) { syncNotice = n; noticeListeners.forEach((l) => l()) } }
+/** A problem keeping notes online (a note too big, the online space full), or null. */
+export function useSyncNotice(): string | null {
+  return useSyncExternalStore((l) => { noticeListeners.add(l); return () => noticeListeners.delete(l) }, () => syncNotice)
+}
+
+const pushing = new Map<string, number>()
+/** Uploads a note shortly after a change (a few quick edits go up once). */
+function push(m: Material) {
+  if (!signedInAs(m.owner) || m.status !== 'ready') return
+  window.clearTimeout(pushing.get(m.id))
+  pushing.set(m.id, window.setTimeout(() => { pushing.delete(m.id); void upload(m.id) }, 600))
+}
+
+async function upload(id: string): Promise<void> {
+  const m = items.find((x) => x.id === id)
+  if (!m || !signedInAs(m.owner) || m.status !== 'ready') return
+  const updated = m.updatedAt ?? m.addedAt
+  let r: Response | null
+  try { r = await notesRequest(`/${m.id}?updated=${encodeURIComponent(new Date(updated).toISOString())}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: wire(m) }) } catch { return }
+  if (!r) return
+  if (r.ok) {
+    const now = items.find((x) => x.id === id)
+    // Mark it as online, unless it changed again while uploading (that change uploads next).
+    if (now && (now.updatedAt ?? now.addedAt) === updated) { const done = patch(id, { synced: true }); if (done) void persist(done) }
+    return
+  }
+  if (r.status === 409) { await download(m.owner, id); return } // changed later on another device
+  if (r.status === 413) {
+    const out = (await r.json().catch(() => null)) as { error?: string } | null
+    setNotice(`“${m.title}” is kept on this device only. ${out?.error ?? ''}`.trim())
+  }
+}
+
+async function download(ownerId: string, id: string): Promise<void> {
+  let r: Response | null
+  try { r = await notesRequest(`/${id}`) } catch { return }
+  if (!r || !r.ok || owner !== ownerId) return
+  let m: Material
+  try { m = JSON.parse(await r.text()) as Material } catch { return }
+  if (!m || m.id !== id || !Array.isArray(m.sections) || owner !== ownerId) return
+  const got: Material = { ...m, owner: ownerId, synced: true, status: 'ready', step: undefined }
+  items = items.some((x) => x.id === id) ? items.map((x) => (x.id === id ? got : x)) : [...items, got].sort((a, b) => a.addedAt.localeCompare(b.addedAt))
+  emit()
+  await persist(got)
+}
+
+let running: Promise<void> | null = null
+let again = false
+/** Brings this device's notes in step with the ones saved online. */
+export function sync(): Promise<void> {
+  if (running) { again = true; return running }
+  running = (async () => {
+    try {
+      do { again = false; await syncOnce(owner) } while (again)
+    } finally { running = null }
+  })()
+  return running
+}
+
+async function syncOnce(id: string) {
+  if (!signedInAs(id)) return
+  await flushDeletes(id)
+  let r: Response | null
+  try { r = await notesRequest('') } catch { return }
+  if (!r || !r.ok || owner !== id) return
+  const online = ((await r.json().catch(() => null)) as { notes?: { id: string; updated: string }[] } | null)?.notes
+  if (!online || owner !== id) return
+  const there = new Map(online.map((n) => [n.id, n.updated]))
+  const gone = new Set(pendingDeletes(id))
+  for (const n of online) {
+    if (gone.has(n.id)) continue
+    const here = items.find((m) => m.id === n.id)
+    const mine = here ? Date.parse(here.updatedAt ?? here.addedAt) : 0
+    if (!here || here.status !== 'ready' || Date.parse(n.updated) > mine) await download(id, n.id)
+    else if (mine > Date.parse(n.updated) || !here.synced) await upload(n.id)
+    if (owner !== id) return
+  }
+  for (const m of items.filter((x) => x.status === 'ready' && !there.has(x.id))) {
+    if (owner !== id) return
+    if (m.synced) {
+      // Removed on another device.
+      items = items.filter((x) => x.id !== m.id)
+      emit()
+      try { await tx('readwrite', (s) => s.delete(m.id)) } catch { /* already gone */ }
+    } else await upload(m.id)
+  }
+}
+
+if (typeof window !== 'undefined') {
+  const later = () => { if (document.visibilityState === 'visible') void sync() }
+  document.addEventListener('visibilitychange', later)
+  window.addEventListener('online', later)
+  window.setInterval(later, 60_000)
 }
 
 const newNum = () => 1_000_000 + Math.floor(Math.random() * 8_000_000_000)
@@ -292,8 +467,9 @@ export async function addMaterial(opts: {
     if (opts.load instanceof Blob) blob = opts.load
     else { patch(m.id, { step: 'Downloading' }); const r = await opts.load(); blob = r.blob; k = r.kind ?? kind }
     const x = await extract(blob, k, (step) => patch(m.id, { step }))
-    const done = patch(m.id, { ...build(m, x), kind: k, size: blob.size || m.size, status: 'ready', step: undefined })!
+    const done = patch(m.id, { ...build(m, x), kind: k, size: blob.size || m.size, status: 'ready', step: undefined, updatedAt: new Date().toISOString() })!
     await persist(done)
+    push(done)
     return items.find((i) => i.id === m.id) ?? done
   } catch (e) {
     return fail(m.id, (e as Error).message || 'This file could not be read.')
@@ -307,22 +483,31 @@ function fail(id: string, error: string): Material {
 }
 
 export function renameMaterial(id: string, title: string) {
-  const m = patch(id, { title })
-  if (m) void persist(m)
+  change(id, { title })
+}
+
+/** Marks a part of a note as read, on every device the student uses. */
+export function markRead(num: number, section: number) {
+  const m = items.find((x) => x.num === num)
+  if (!m || m.read?.includes(section)) return
+  change(m.id, { read: [...(m.read ?? []), section].sort((a, b) => a - b) })
+}
+
+/** Marks every part as unread again (when the student resets their learning progress). */
+export function clearReads() {
+  items.filter((m) => m.read?.length).forEach((m) => change(m.id, { read: [] }))
 }
 
 export function editCard(id: string, cardId: number, question: string) {
   const m = items.find((x) => x.id === id)
   if (!m) return
-  const next = patch(id, { cards: m.cards.map((c) => (c.id === cardId ? { ...c, question } : c)) })
-  if (next) void persist(next)
+  change(id, { cards: m.cards.map((c) => (c.id === cardId ? { ...c, question } : c)) })
 }
 
 export function dropCard(id: string, cardId: number) {
   const m = items.find((x) => x.id === id)
   if (!m) return
-  const next = patch(id, { cards: m.cards.filter((c) => c.id !== cardId) })
-  if (next) void persist(next)
+  change(id, { cards: m.cards.filter((c) => c.id !== cardId) })
 }
 
 /** Adds the files a student picked or dropped. Returns a warning for files that are too big, or null. */

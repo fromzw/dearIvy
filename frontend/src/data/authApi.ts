@@ -6,6 +6,7 @@
 //   socialProviders → GET /api/auth/providers   socialSignIn → POST /api/auth/social
 //   finishSocialSignUp → POST /api/auth/social/finish
 //   connectLogin → POST /api/me/logins   disconnectLogin → DELETE /api/me/logins/:provider
+//   meRequest → /api/me/notes and /api/me/learner (used by library.ts and learnerSync.ts)
 // The signed-in profile is cached on the device so the app opens instantly and works offline.
 // Spotify and Google Classroom links stay on the device they were made on: each device holds its own
 // tokens, because Spotify replaces a refresh token each time it is used.
@@ -108,6 +109,23 @@ async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> 
   }
   return out as T
 }
+
+/**
+ * A signed-in request under /api/me, for the notes and learner model kept with the account
+ * (src/data/library.ts, src/learning/learnerSync.ts). Gives back the response as it is, apart from an
+ * ended session, which logs this device out as for any other call. null when no one is signed in here.
+ */
+export async function meRequest(path: string, init: RequestInit = {}): Promise<Response | null> {
+  const t = token()
+  if (!t) return null
+  const res = await fetch(`${API}/me${path}`, { ...init, headers: { ...init.headers, Authorization: `Bearer ${t}` } })
+  if (res.status === 401) {
+    const out = (await res.clone().json().catch(() => null)) as { code?: string } | null
+    if (out?.code === 'signed_out' && token() === t) { clearSession(); endedListeners.forEach((cb) => cb()) }
+  }
+  return res
+}
+export const notesRequest = (path: string, init?: RequestInit) => meRequest(`/notes${path}`, init)
 
 function linksFor(id: string): Links {
   const all = read<Record<string, Links>>(localStorage, LINKS) ?? {}

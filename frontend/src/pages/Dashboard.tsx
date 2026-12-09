@@ -28,6 +28,7 @@ export function Dashboard({ topics, focusMin, reviewsDue, onReview }: { topics: 
         <div className="stat"><small>Cards this week</small><strong className="display">{today.cardsThisWeek}</strong></div>
       </div>
       <p className="section-label">Topics</p>
+      {!topics.length && <p className="muted small">Your topics show here once you upload notes under Notes &amp; cards.</p>}
       <ul className="topics">
         {topics.map((t) => (
           <li key={t.id} className={`t-${t.level}`}>

@@ -12,6 +12,7 @@
 //   POST   /api/auth/social/finish  make the account for a new social sign-in (username, birthday …)
 //   POST   /api/me/logins        connect Google to the signed-in account
 //   DELETE /api/me/logins/:name  disconnect one
+//   GET|PUT|DELETE /api/me/notes…, GET|PUT /api/me/learner  the student's notes and learner model (functions/lib/notes.ts)
 //
 // Passwords never reach the server as typed. The app stretches each one with PBKDF2-SHA256
 // (210,000 rounds) into a "password key" first; the server salts and hashes that key again
@@ -30,6 +31,7 @@ import {
 import { GOOGLE_WEB_CLIENT_ID, PROVIDER_NAME, PROVIDERS, type Provider, type ProviderIds } from '../../src/data/providers'
 import { SocialError, verifyGoogle, type SocialProfile } from '../lib/social'
 import { checkCode, CODE_TABLE, CodeError, codesOn, forgetCode, sendCode, type MailEnv } from '../lib/emailCode'
+import { deleteAllNotes, NOTE_TABLES, NoteError, notesRoute } from '../lib/notes'
 
 // The parts of the D1 binding this file uses.
 interface D1Stmt {
@@ -68,7 +70,7 @@ const CORS = {
   // The desktop app calls the site from its own origin. Sessions travel in the Authorization header,
   // not cookies, so allowing any origin does not let other sites act for a student.
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   'Access-Control-Max-Age': '86400',
 }
@@ -144,6 +146,7 @@ const SCHEMA = [
      expires INTEGER NOT NULL
    )`,
   CODE_TABLE,
+  ...NOTE_TABLES,
 ]
 
 // Tables are created on first use, so a new database needs no setup step.
@@ -426,6 +429,7 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
       if (hasPassword(me)) await checkPassword(me, b.key)
       else if (b.confirm !== 'DELETE') throw new HttpError(400, 'Type DELETE to confirm.')
       await db.batch([
+        ...deleteAllNotes(db, me.id),
         db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(me.id),
         db.prepare('DELETE FROM identities WHERE user_id = ?').bind(me.id),
         db.prepare('DELETE FROM users WHERE id = ?').bind(me.id),
@@ -450,6 +454,10 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
       if (!owner) await addIdentity(db, me.id, p)
       return json({ user: await publicUser(db, me) })
     }
+    if (path === 'me/notes' || path.startsWith('me/notes/') || path === 'me/learner') {
+      const r = await notesRoute(db, me.id, req, path, CORS)
+      if (r) return r
+    }
     const unlink = /^me\/logins\/(google)$/.exec(path)
     if (unlink && m === 'DELETE') {
       const { logins } = await publicUser(db, me)
@@ -470,7 +478,7 @@ export async function onRequest({ request, env, params }: Context): Promise<Resp
     await ensureSchema(env.DB)
     return await route(env.DB, env, request, path)
   } catch (e) {
-    if (e instanceof HttpError || e instanceof CodeError) return json({ error: e.message, code: e.code }, e.status)
+    if (e instanceof HttpError || e instanceof CodeError || e instanceof NoteError) return json({ error: e.message, code: e.code }, e.status)
     console.error(e)
     return json({ error: 'Something went wrong on DearIvy’s side. Please try again.' }, 500)
   }

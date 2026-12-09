@@ -1,8 +1,7 @@
 // Ivy's chat, answered on the device until the chat module (RAG over the student's notes) is connected.
-// Replies come from simple rules plus a keyword search over the notes, slides, glossary and review cards
-// in data/, so every answer about study content points back to where it was found.
-import { note } from './mock'
-import { glossary, lecture, reviewQueue, type Topic } from './sample'
+// Replies come from simple rules plus a keyword search over the student's own notes, slides and cards,
+// so every answer about study content points back to where it was found.
+import type { ReviewCard, Topic } from './sample'
 
 export type ChatAction = 'focus' | 'review' | 'read' | 'lecture'
 
@@ -32,7 +31,7 @@ export interface ChatContext {
   focusMin: number
 }
 
-export const starters = ['Explain 3NF simply', 'What should I review?', 'Quiz me', "I'm a bit tired"]
+export const starters = ['What should I review?', 'Quiz me', 'Plan my next hour', "I'm a bit tired"]
 
 export function newId() {
   return Math.random().toString(36).slice(2, 10)
@@ -63,23 +62,15 @@ function terms(text: string): string[] {
     .filter((w) => !stop.has(w) && (w.length > 1 || /\d/.test(w))).map(stem)
 }
 
-const basePassages: Passage[] = (() => {
-  const out: { text: string; source: string }[] = []
-  for (const s of note.subChapters) {
-    s.paragraphs.forEach((p) => out.push({ text: p, source: `${note.title} · ${s.title}` }))
-    s.cards.forEach((c) => out.push({ text: `${c.question} ${c.answer}`, source: `${note.title} · ${s.title} card` }))
-  }
-  lecture.slides.forEach((sl, i) => out.push({ text: `${sl.title}. ${sl.bullets.join(' ')}`, source: `${lecture.course} ${lecture.title}, slide ${lecture.start + i + 1}` }))
-  Object.entries(glossary).forEach(([k, g]) => out.push({ text: `${k[0].toUpperCase() + k.slice(1)}: ${g.text}`, source: g.source }))
-  reviewQueue.forEach((c) => out.push({ text: `${c.question} ${c.answer}`, source: `${c.topic} review card` }))
-  return out.map((p) => ({ ...p, terms: new Set(terms(p.text)) }))
-})()
-
 // The student's own uploaded and imported files, set by the app whenever the library changes.
-let passages: Passage[] = basePassages
+let passages: Passage[] = []
 export function setNotePassages(xs: { text: string; source: string }[]) {
-  passages = [...xs.map((p) => ({ ...p, terms: new Set(terms(p.text)) })), ...basePassages]
+  passages = xs.map((p) => ({ ...p, terms: new Set(terms(p.text)) }))
 }
+
+// The cards Ivy quizzes from: today's review cards, drafted from the student's notes.
+let quizCards: ReviewCard[] = []
+export function setQuizCards(cs: ReviewCard[]) { quizCards = cs }
 
 // Words students use that the notes spell differently.
 const aliases: Record<string, string> = {
@@ -137,7 +128,8 @@ const rules: Rule[] = [
     follow: ['Show me the answer', 'Another one'],
   }) : ({ text: 'Ask me for a quiz first and I’ll give you hints as you go.', follow: ['Quiz me'] })],
   [/quiz|test me|ask me|another one|next question/i, () => {
-    const c = pick(reviewQueue)
+    if (!quizCards.length) return { text: 'You don’t have any cards yet. Upload notes under Notes & cards and I’ll draft some to quiz you on.', follow: ['Plan my next hour'] }
+    const c = pick(quizCards)
     quiz = { q: c.question, a: c.answer, topic: c.topic }
     return { text: `${c.topic}: ${c.question}`, follow: ['Give me a hint', 'Show me the answer'] }
   }],
@@ -164,13 +156,17 @@ const rules: Rule[] = [
   })],
   [/what (should|do) i (review|study|revise)|\breview\b|\bdue\b|\bweak|struggl/i, (ctx) => {
     const w = weakest(ctx.topics)
+    if (!w) return { text: 'There’s nothing to review yet. Upload your notes under Notes & cards and I’ll draft study cards from them.', follow: ['Plan my next hour'] }
     return {
       text: `You have ${ctx.reviewsDue} card${ctx.reviewsDue === 1 ? '' : 's'} due. ${w.name} needs the most care right now (${Math.round(w.mastery * 100)}% mastery), so I’d start there and finish with a couple of easy ones.`,
       actions: [{ label: 'Start reviewing', do: 'review' }],
       follow: ['Quiz me', 'Plan my next hour'],
     }
   }],
-  [/plan|schedule|next hour|what now|what next|where (do|should) i start/i, (ctx) => ({
+  [/plan|schedule|next hour|what now|what next|where (do|should) i start/i, (ctx) => !ctx.nextPart ? ({
+    text: 'Start by uploading a note under Notes & cards. Then: 25 minutes reading the first part, a 5-minute break, and a few of the cards I draft from it.',
+    actions: [{ label: 'Start a focus session', do: 'focus' }],
+  }) : ({
     text: `Here’s a simple hour: 25 minutes reading ${ctx.nextPart}, a 5-minute break, then 25 minutes on your ${ctx.reviewsDue} due cards. Done is better than perfect.`,
     actions: [{ label: `Read ${ctx.nextPart}`, do: 'read' }, { label: 'Start a focus session', do: 'focus' }],
     follow: ['What should I review?', 'Quiz me'],
@@ -180,12 +176,12 @@ const rules: Rule[] = [
     follow: ['Plan my next hour', 'Motivate me'],
   })],
   [/\b(open|show|go to)\b.*\b(lecture|slides)\b/i, () => ({
-    text: `Your latest slides are ${lecture.course} ${lecture.title}. Open Lecture mode and highlight anything unfamiliar, and I’ll explain it from your slides.`,
+    text: 'Open Lecture mode to go through the slides in your notes. Highlight anything unfamiliar, and I’ll explain it from your own material.',
     actions: [{ label: 'Open the lecture', do: 'lecture' }],
   })],
   [/who are you|what are you|what can you do|^help\b/i, () => ({
     text: 'I’m Ivy, your study companion. I can explain things from your notes and slides, quiz you, suggest what to review, and help you plan a session. On a hard day I’m also happy to just listen.',
-    follow: ['Explain 3NF simply', 'Quiz me', 'What should I review?'],
+    follow: ['Quiz me', 'What should I review?', 'Plan my next hour'],
   })],
   [/\b(thank|thanks|thx|ty|cheers)\b/i, () => ({ text: pick(['Anytime. I’m proud of the work you’re putting in.', 'Happy to help. Keep going, you’re doing well.']) })],
   [/^(ok|okay|cool|nice|great|got it|alright|sure)[!. ]*$/i, () => ({ text: 'Nice. Want to keep going?', follow: ['Quiz me', 'Plan my next hour'] })],
@@ -226,8 +222,10 @@ function fromNotes(q: string, more: boolean): IvyReply {
   const hits = search(q)
   if (!hits.length) {
     return {
-      text: 'I couldn’t find that in your notes yet. Try asking with a key word from your notes, like glycolysis, 3NF or TCP, or upload the note under Notes & cards so I can learn it.',
-      follow: ['Explain 3NF simply', 'What is glycolysis?', 'Quiz me'],
+      text: passages.length
+        ? 'I couldn’t find that in your notes yet. Try asking with a key word from your notes, or upload the note under Notes & cards so I can learn it.'
+        : 'I can only answer from your own notes, and you haven’t added any yet. Upload them under Notes & cards and ask me again.',
+      follow: ['Quiz me', 'What should I review?'],
     }
   }
   lastTopic = q

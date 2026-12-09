@@ -113,7 +113,7 @@ export function IvyMode({ name, reviewsDue, nextPart, topics, focusMin, onAction
         <p className="ivy-date">{date}</p>
         <p className="greeting display">{hello}. {line}</p>
         <div className="ivy-quick">
-          <button className="btn btn-ghost sm" onClick={() => onAction('read')}>Skim {nextPart}</button>
+          {nextPart && <button className="btn btn-ghost sm" onClick={() => onAction('read')}>Skim {nextPart}</button>}
           <button className="btn btn-ghost sm" onClick={() => onAction('review')}>Flip 5 easy cards</button>
         </div>
         <p className="muted small ivy-relaxed">Relaxed session · switching tabs won’t reset anything</p>
