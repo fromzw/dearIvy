@@ -1,6 +1,9 @@
 """Fine-tune the grader and compare it with the word-overlap and embedding baselines.
 
     python -m grader.train --out grader_results
+    python -m grader.train --out grader_v2 --base microsoft/deberta-v3-base \
+        --augment 1 --class-weights --epochs 5 --patience 2     # the bigger run
+    python -m grader.train --benchmark --base microsoft/deberta-v3-base --device mps   # time per epoch only
 
 Trains on the SciEntsBank and Beetle training sets (validation = 10% of the
 training questions, held out whole) and reports every test split. The
@@ -52,6 +55,13 @@ def main(argv=None):
     ap.add_argument("--max-train", type=int, default=0, help="cap on training examples (0 = all)")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--max-length", type=int, default=256)
+    ap.add_argument("--augment", type=int, default=0,
+                    help="extra training pairs per example, using other correct answers as model answers")
+    ap.add_argument("--class-weights", action="store_true", help="weight the loss by inverse class frequency")
+    ap.add_argument("--patience", type=int, default=0, help="stop after this many epochs without improvement (0 = never)")
+    ap.add_argument("--skip-baselines", action="store_true", help="skip the embedding baseline")
+    ap.add_argument("--benchmark", action="store_true", help="time 30 training steps, print the epoch estimate, exit")
     ap.add_argument("--embedding-model", default="sentence-transformers/all-MiniLM-L6-v2",
                     help='"" to skip the embedding baseline')
     a = ap.parse_args(argv)
@@ -77,24 +87,31 @@ def main(argv=None):
     if a.max_train:
         random.Random(a.seed).shuffle(train)
         train = train[: a.max_train]
+    if a.augment:
+        n0 = len(train)
+        train = data.augment_references(train, a.augment, a.seed)
+        log(f"augmented {n0} -> {len(train)} training pairs")
     log(f"{len(train)} train, {len(val)} validation examples; tests: " +
         ", ".join(f"{k} ({len(v)})" for k, v in tests.items()) + f"; device {device}")
 
     results: dict[str, dict[str, dict]] = {k: {} for k in tests}
-    ytr = np.array([e.label for e in train])
+    if a.skip_baselines or a.benchmark:
+        a.embedding_model = ""
 
     # Baseline 1: word overlap
-    s_tr = np.array([baselines.overlap_score(e.reference, e.answer) for e in train])
+    base_train = [e for e in train if not e.source.endswith("+aug")]
+    ytr = np.array([e.label for e in base_train])
+    s_tr = np.array([baselines.overlap_score(e.reference, e.answer) for e in base_train])
     lo, hi = baselines.tune_thresholds(s_tr, ytr)
     log(f"word overlap thresholds {lo:.3f} / {hi:.3f}")
-    for k, ex in tests.items():
+    for k, ex in ({} if a.benchmark else tests).items():
         s = np.array([baselines.overlap_score(e.reference, e.answer) for e in ex])
         results[k]["Word overlap"] = report([e.label for e in ex], baselines.to_labels(s, lo, hi))
 
     # Baseline 2: sentence-embedding similarity
     if a.embedding_model:
         emb = baselines.EmbeddingScorer(a.embedding_model, device)
-        s_tr = emb.scores([e.reference for e in train], [e.answer for e in train])
+        s_tr = emb.scores([e.reference for e in base_train], [e.answer for e in base_train])
         lo, hi = baselines.tune_thresholds(s_tr, ytr)
         log(f"embedding thresholds {lo:.3f} / {hi:.3f}")
         for k, ex in tests.items():
@@ -108,28 +125,67 @@ def main(argv=None):
     model = AutoModelForSequenceClassification.from_pretrained(
         a.base, num_labels=3, ignore_mismatched_sizes=True,
         id2label=dict(enumerate(data.LABELS)), label2id={l: i for i, l in enumerate(data.LABELS)})
-    g = Grader(model, tok, device)
+    g = Grader(model, tok, device, max_length=a.max_length)
+    weight = None
+    if a.class_weights:
+        counts = np.bincount([e.label for e in train], minlength=3).astype(float)
+        weight = torch.tensor(counts.sum() / (3 * np.maximum(counts, 1)), dtype=torch.float32, device=device)
+        log("class weights " + ", ".join(f"{l} {w:.2f}" for l, w in zip(data.LABELS, weight.tolist())))
+    loss_fn = torch.nn.CrossEntropyLoss(weight=weight)
+
+    def batches(epoch):
+        # Similar lengths share a batch (less padding); batch order is shuffled.
+        rng = random.Random(a.seed + epoch)
+        idx = list(range(len(train)))
+        rng.shuffle(idx)
+        chunk = a.batch_size * 50
+        out = []
+        for c in range(0, len(idx), chunk):
+            part = sorted(idx[c:c + chunk], key=lambda j: len(train[j].reference) + len(train[j].answer))
+            out += [[train[j] for j in part[i:i + a.batch_size]] for i in range(0, len(part), a.batch_size)]
+        rng.shuffle(out)
+        return out
+
+    def step(b):
+        enc = g.encode([(e.question, e.reference, e.answer) for e in b])
+        loss = loss_fn(model(**enc).logits, torch.tensor([e.label for e in b], device=device))
+        opt.zero_grad(); loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step(); sched.step()
+
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.01)
     steps = a.epochs * ((len(train) + a.batch_size - 1) // a.batch_size)
     sched = get_linear_schedule_with_warmup(opt, int(0.1 * steps), steps)
-    best_f1, best_state = -1.0, None
+    if a.benchmark:
+        model.train()
+        bs = batches(0)
+        step(bs[0]); step(bs[1])  # warm-up
+        t = time.time()
+        timed = bs[2:32] or bs[:1]
+        for b in timed:
+            step(b)
+        per = (time.time() - t) / len(timed)
+        log(f"benchmark {a.base} on {device}: {per:.2f}s per step, about {per * len(bs) / 60:.0f} min per epoch "
+            f"({len(bs)} steps)")
+        return
+    best_f1, best_state, since_best = -1.0, None, 0
     t0 = time.time()
     for epoch in range(a.epochs):
         model.train()
-        random.Random(a.seed + epoch).shuffle(train)
-        for i in range(0, len(train), a.batch_size):
-            b = train[i:i + a.batch_size]
-            enc = g.encode([(e.question, e.reference, e.answer) for e in b])
-            loss = model(**enc, labels=torch.tensor([e.label for e in b], device=device)).loss
-            opt.zero_grad(); loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step(); sched.step()
+        for b in batches(epoch):
+            step(b)
         model.eval()
         pv = g.logits([(e.question, e.reference, e.answer) for e in val]).argmax(-1).numpy()
         r = report([e.label for e in val], pv)
         log(f"epoch {epoch + 1}/{a.epochs}: validation macro-F1 {r['f1_3']:.4f}, accuracy {r['acc3']:.4f} ({time.time() - t0:.0f}s)")
         if r["f1_3"] > best_f1:
-            best_f1, best_state = r["f1_3"], copy.deepcopy(model.state_dict())
+            best_f1, best_state, since_best = r["f1_3"], copy.deepcopy(model.state_dict()), 0
+        else:
+            since_best += 1
+            if a.patience and since_best >= a.patience:
+                log(f"stopping early: no improvement for {since_best} epochs")
+                break
+    log(f"kept the epoch with validation macro-F1 {best_f1:.4f}")
     model.load_state_dict(best_state)
     model.eval()
     for k, ex in tests.items():

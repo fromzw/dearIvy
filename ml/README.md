@@ -92,4 +92,10 @@ every card is a new question.
 python -m grader.train --out grader_results   # downloads the data and base models
 ```
 
+Stronger training options: `--base microsoft/deberta-v3-base` (larger encoder),
+`--augment 1` (each answer also paired with another student's correct answer as the
+model answer, which doubles the training pairs), `--class-weights` (inverse class
+frequency, so the rarer "partial" mark counts more), `--patience` (early stopping), and
+`--benchmark` (times 30 steps and estimates an epoch, to choose between CPU and MPS).
+
 Copy `grader_results/grader_model/*` into `backend/app/models/grader/` to use it.

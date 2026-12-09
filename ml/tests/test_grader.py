@@ -69,3 +69,33 @@ def test_end_to_end_training_on_a_tiny_offline_model(tmp_path):
     g = Grader.load(str(out / "grader_model"))
     s = g.scores([("q", "plants make food", "plants make food")])
     assert 0.0 <= s[0] <= 1.0
+
+
+def test_augment_uses_other_correct_answers():
+    ex = [data.Example("q", "ref", "good one", data.CORRECT), data.Example("q", "ref", "good two", data.CORRECT),
+          data.Example("q", "ref", "wrong", data.INCORRECT), data.Example("p", "ref2", "alone", data.PARTIAL)]
+    aug = data.augment_references(ex, extra=1)
+    new = aug[len(ex):]
+    assert aug[: len(ex)] == ex
+    assert all(e.reference in {"good one", "good two"} and e.reference != e.answer for e in new)
+    assert {e.answer: e.label for e in new} == {"good one": 2, "good two": 2, "wrong": 0}
+
+
+def test_training_options_run(tmp_path):
+    pytest.importorskip("transformers")
+    _tiny_model(tmp_path / "base")
+    rows = [{"split": s, "source": f"toy/{s}", "question": f"question {i % 4}",
+             "reference_answer": "plants make food by photosynthesis",
+             "student_answer": ["the moon is cheese", "plants make food", "plants make food by photosynthesis"][i % 3],
+             "label": {0: 1, 1: 2, 2: 0}[i % 3]} for s, n in (("train", 48), ("test_uq", 9)) for i in range(n)]
+    (tmp_path / "toy.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    from grader import train
+    common = ["--data", str(tmp_path / "toy.jsonl"), "--base", str(tmp_path / "base"), "--embedding-model", "",
+              "--device", "cpu", "--batch-size", "2"]
+    train.main(common + ["--out", str(tmp_path / "b"), "--benchmark"])
+    assert "per step" in (tmp_path / "b" / "train.log").read_text()
+    train.main(common + ["--out", str(tmp_path / "o"), "--epochs", "3", "--patience", "1", "--augment", "1",
+                         "--class-weights", "--max-length", "64"])
+    log = (tmp_path / "o" / "train.log").read_text()
+    assert "augmented" in log and "class weights" in log and "kept the epoch" in log
+    assert (tmp_path / "o" / "results.md").exists()
