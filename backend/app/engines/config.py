@@ -40,7 +40,31 @@ class QueueParams:
     daily_target: int = 50
 
 
+@dataclass(frozen=True)
+class MasteryParams:
+    """Where topic mastery for the support levels comes from.
+    "bkt": Bayesian Knowledge Tracing (Section 4.8.4).
+    "recall": the recall model's mean predicted recall of the topic's cards
+    `horizon_days` from now, i.e. how much the student would still remember
+    after a week without review. Chosen over BKT because it predicted recall
+    better on unseen students (ml/reports/final_results.md); BKT stays as the
+    comparison baseline and the fallback before a topic's first review."""
+    source: str = "recall"
+    horizon_days: int = 7
+
+
+@dataclass(frozen=True)
+class GradingParams:
+    """Turning a graded typed answer into a rating (replaces self-rating)."""
+    correct_at: float = 0.75      # grader score at or above this counts as correct
+    partial_at: float = 0.45      # between partial_at and correct_at: partly right -> Hard
+    fast_seconds_per_word: float = 1.5  # correct and at most this fast (per model-answer word) -> Easy
+    min_fast_seconds: float = 4.0       # ... with a floor for very short answers
+
+
 BKT = BKTParams()
+GRADING = GradingParams()
+MASTERY = MasteryParams()
 SUPPORT = SupportParams()
 FSRS = FSRSParams()
 QUEUE = QueueParams()

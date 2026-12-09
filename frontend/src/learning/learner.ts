@@ -30,7 +30,7 @@ export interface LogEntry {
   rating: Rating
   source: Source
   at: number
-  revealMs: number | null // time from showing the question to pressing Show answer
+  revealMs: number | null // time from showing the question to submitting the typed answer
   mastery: number // topic mastery after this rating
 }
 /** A support action Ivy recommended, and whether the student took it (Section 4.8.5). */

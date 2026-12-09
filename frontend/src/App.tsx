@@ -557,7 +557,7 @@ export default function App() {
   else if (mode === 'focus' && moodHints[mood]) hint = moodHints[mood]!
   else if (mode === 'focus') hint = reading ? 'mark the part as finished when you’re done, and I’ll check in.' : 'one sub-chapter at a time. I’ll hold your cards until the break.'
   else if (mode === 'lecture') hint = 'highlight anything that looks unfamiliar.'
-  else if (mode === 'review') hint = reviewed >= queue.length ? 'that’s everything for today. Well done.' : revealed ? 'be honest. Again just means you’ll see it sooner.' : 'try to recall before you peek.'
+  else if (mode === 'review') hint = reviewed >= queue.length ? 'that’s everything for today. Well done.' : revealed ? 'missed it? Again just means you’ll see it sooner.' : 'answer in your own words, then press Enter.'
 
   // Zone 6 follows the mode.
   const weekMin = Math.round(week.focusWeek.reduce((a, b) => a + b, 0))

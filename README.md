@@ -5,6 +5,7 @@ Final year project, Adaptive Learning & Knowledge Tracing Module.
 
 - `frontend/`: React + TypeScript (Vite). The full IvyDesk client from Chapter 4.2: Focus, Lecture, Review and Ivy modes, the fixed corner zones (menu, quote, music, dock, progress ring, Ivy hint), and the menu pages (Dashboard, Notes & cards, weekly report, Phone focus mode, Settings, Account). The adaptive engines run for real in the app (`src/learning/`, below), and the dashboard's day stats (focus today, study streak, cards this week) and the weekly report are worked out from each student's own record: every finished focus interval, every focus interval reset by leaving, and every card rating are kept in the learner model, so they follow the account to every device; Ivy's chat replies are worked out on the device in `chatApi.ts` (simple rules plus a keyword search over the student's own notes, slides and cards, with the source shown) until the chat module is connected. There are no built-in sample notes: Focus, Lecture, Review and the chat start empty and fill up from the notes each student uploads.
 - `backend/`: Python. Adaptive engines (FSRS, BKT, support levels, review queue). FastAPI and PostgreSQL arrive in Sprint 1.
+- `ml/`: DearIvy's own recall-prediction model (a GRU memory model) and the experiment comparing it with SM-2, HLR, BKT and FSRS-6 on public review logs. See `ml/README.md`.
 
 ## Run
 
