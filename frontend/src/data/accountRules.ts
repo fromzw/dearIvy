@@ -13,11 +13,6 @@ export function ageFrom(birthday: string, now = new Date()): number {
   return age
 }
 
-export function ageGroup(birthday: string): string {
-  const a = ageFrom(birthday)
-  return a < 18 ? 'Under 18' : a <= 24 ? '18 to 24' : a <= 34 ? '25 to 34' : '35 and over'
-}
-
 export const normEmail = (email: string) => email.trim().toLowerCase()
 export const normUsername = (name: string) => name.trim().toLowerCase().replace(/^@/, '')
 
