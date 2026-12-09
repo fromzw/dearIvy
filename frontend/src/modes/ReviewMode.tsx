@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { IvyMark } from '../components/IvyMark'
 import type { Rating } from '../data/mock'
 import type { ReviewCard } from '../data/sample'
@@ -13,7 +13,11 @@ const ratings: { key: Rating; label: string }[] = [
 interface Props {
   queue: ReviewCard[]
   done: number
-  onRate: (card: ReviewCard, r: Rating) => void
+  /** The next interval under each rating button, from the card's FSRS memory. */
+  intervals: (card: ReviewCard) => Record<Rating, string>
+  /** Cards of a Struggling topic show their hint (Section 4.6.4). */
+  struggling: (card: ReviewCard) => boolean
+  onRate: (card: ReviewCard, r: Rating, revealMs: number) => void
   onRevealChange: (revealed: boolean) => void
   onBack: () => void
 }
@@ -22,13 +26,21 @@ interface Props {
  * Review mode (Figure 4.4): the daily queue one card at a time, reveal then rate.
  * Keyboard: Space shows the answer, 1 to 4 rate it.
  */
-export function ReviewMode({ queue, done, onRate, onRevealChange, onBack }: Props) {
+export function ReviewMode({ queue, done, intervals, struggling, onRate, onRevealChange, onBack }: Props) {
   const [revealed, setRevealed] = useState(false)
   const card = queue[done]
   const total = queue.length
 
-  const reveal = (v: boolean) => { setRevealed(v); onRevealChange(v) }
-  const rate = (r: Rating) => { onRate(card, r); reveal(false) }
+  const shownAt = useRef(0)
+  const revealMs = useRef(0)
+  useEffect(() => { shownAt.current = Date.now() }, [card?.id])
+
+  const reveal = (v: boolean) => {
+    if (v) revealMs.current = Date.now() - shownAt.current
+    setRevealed(v)
+    onRevealChange(v)
+  }
+  const rate = (r: Rating) => { onRate(card, r, revealMs.current); reveal(false) }
 
   useEffect(() => {
     if (!card) return
@@ -46,12 +58,13 @@ export function ReviewMode({ queue, done, onRate, onRevealChange, onBack }: Prop
       <div className="review-done glass">
         <IvyMark mood="celebrate" size={44} />
         <h2 className="display">All caught up</h2>
-        <p className="muted">You reviewed {total} cards today. The next ones are due tomorrow.</p>
+        <p className="muted">{total ? `You reviewed ${total} card${total === 1 ? '' : 's'}. ` : 'Nothing is due right now. '}Each card comes back when you’re about to forget it.</p>
         <button className="btn btn-accent" onClick={onBack}>Back to focus</button>
       </div>
     )
   }
 
+  const iv = intervals(card)
   return (
     <div className="review">
       <div className="review-head">
@@ -64,6 +77,7 @@ export function ReviewMode({ queue, done, onRate, onRevealChange, onBack }: Prop
       <article key={card.id} className="glass review-card" aria-live="polite">
         <p className="review-meta">{card.topic} · Tier {card.tier}</p>
         <h2 className="display review-q">{card.question}</h2>
+        {struggling(card) && card.hint && <p className="card-hint">Hint: {card.hint}</p>}
         {revealed ? (
           <>
             <hr />
@@ -82,7 +96,7 @@ export function ReviewMode({ queue, done, onRate, onRevealChange, onBack }: Prop
             <button key={r.key} className={`rate glass rate-${r.key}`} onClick={() => rate(r.key)} aria-keyshortcuts={String(i + 1)}>
               <kbd>{i + 1}</kbd>
               <span>{r.label}</span>
-              <small>{card.intervals[r.key]}</small>
+              <small>{iv[r.key]}</small>
             </button>
           ))}
         </div>
