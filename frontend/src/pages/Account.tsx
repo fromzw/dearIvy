@@ -237,6 +237,7 @@ export function GoogleConnection({ user, setUser }: { user: User; setUser: (u: U
         {link ? <button className="btn btn-ghost sm" onClick={disconnect}>Disconnect</button>
           : <button className="btn btn-google sm" disabled={avail !== 'ready' || busy} onClick={() => void connect()}>{busy ? 'Waiting for Google…' : 'Connect'}</button>}
       </div>
+      {!link && avail === 'ready' && <p className="muted small account-note">Google may show a “Google hasn’t verified this app” screen while DearIvy waits for Google’s review. Choose <b>Advanced</b>, then <b>Go to DearIvy</b> to carry on.</p>}
       {err && <p className="form-error" role="alert">{err}</p>}
       {link && (
         <div className="toggle-row classes-toggle">
