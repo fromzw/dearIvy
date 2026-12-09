@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { AuthForms, Avatar, PhotoPicker } from '../components/AuthForms'
 import { IvyMark } from '../components/IvyMark'
-import { ageFrom, changePassword, connectLogin, deleteAccount, disconnectLogin, exportData, logOut, passwordProblem, saveProfile, updateUser, type User } from '../data/authApi'
+import { ageFrom, changePassword, checkPassword, connectLogin, deleteAccount, disconnectLogin, exportData, logOut, passwordProblem, saveProfile, updateUser, type User } from '../data/authApi'
 import { PROVIDER_NAME, PROVIDERS, type Provider } from '../data/providers'
 import { ProviderLogo, useProviders } from '../components/SocialSignIn'
 import { socialCredential } from '../lib/socialSignIn'
@@ -18,7 +18,9 @@ interface Props {
   user: User | null
   setUser: (u: User | null) => void
   onAlert: (on: boolean) => void
-  onReset: () => void
+  /** Resets one topic's learning progress, or every topic's when topic is null. */
+  onReset: (topic: string | null) => void
+  topics: string[]
   spotifyUrl: string | null
   onPlaySpotify: (url: string | null) => void
   spotifyNotice: string | null
@@ -27,13 +29,13 @@ interface Props {
 }
 
 /** Account: sign in or up, the profile (photo, name, birthday), connections, password, data and the destructive actions. */
-export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpotify, spotifyNotice, spotifyFull, exportExtra }: Props) {
+export function Account({ user, setUser, onAlert, onReset, topics, spotifyUrl, onPlaySpotify, spotifyNotice, spotifyFull, exportExtra }: Props) {
   if (!user) {
     return (
       <div className="account">
         <p className="muted account-intro">Log in or create an account to keep your profile, connect Spotify and Google Classroom, and get your study records back on another visit.</p>
         <AuthForms onDone={setUser} />
-        <ResetRow onAlert={onAlert} onReset={onReset} />
+        <ResetRow user={null} topics={topics} onAlert={onAlert} onReset={onReset} />
         <p className="muted small account-note legal-links"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms of Service</a></p>
       </div>
     )
@@ -51,7 +53,7 @@ export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpo
         <button className="btn btn-ghost" onClick={() => exportData(user, exportExtra())}>Download my data</button>
         <button className="btn btn-ghost" onClick={() => { logOut(); setUser(null) }}>Log out</button>
       </div>
-      <ResetRow onAlert={onAlert} onReset={onReset} />
+      <ResetRow user={user} topics={topics} onAlert={onAlert} onReset={onReset} />
       <DeleteRow user={user} onAlert={onAlert} onDeleted={() => setUser(null)} />
       <p className="muted small account-note legal-links"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms of Service</a></p>
     </div>
@@ -347,25 +349,65 @@ function PasswordRow({ user, setUser }: { user: User; setUser: (u: User) => void
   )
 }
 
-function ResetRow({ onAlert, onReset }: { onAlert: (on: boolean) => void; onReset: () => void }) {
+/**
+ * Topic reset (Section 4.5.7 and 4.6.7, FR16): set apart from the routine controls. The student picks a topic
+ * (or every topic), types its name to confirm and, if the account has a password, enters it again.
+ */
+function ResetRow({ user, topics, onAlert, onReset }: { user: User | null; topics: string[]; onAlert: (on: boolean) => void; onReset: (topic: string | null) => void }) {
+  const ALL = '\u0000all'
   const [confirm, setConfirm] = useState(false)
+  const [which, setWhich] = useState(ALL)
   const [typed, setTyped] = useState('')
-  const [done, setDone] = useState(false)
-  const ask = (on: boolean) => { setConfirm(on); setTyped(''); onAlert(on) }
+  const [pw, setPw] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState<string | null>(null)
+  const ask = (on: boolean) => { setConfirm(on); setTyped(''); setPw(''); setErr(null); setWhich(topics[0] ?? ALL); onAlert(on) }
+  const all = which === ALL
+  const word = all ? 'RESET' : which
+  const needPw = Boolean(user?.hasPassword)
+  const submit = async () => {
+    setErr(null)
+    if (needPw) {
+      setBusy(true)
+      try { await checkPassword(pw) } catch (e) { setErr((e as Error).message); setBusy(false); return }
+      setBusy(false)
+    }
+    onReset(all ? null : which)
+    setDone(all ? 'Every topic was reset' : `${which} was reset`)
+    ask(false)
+  }
   return (
     <>
       <div className="danger">
         <div>
           <strong>Reset learning progress</strong>
-          <small>Sets every topic’s mastery and every card’s schedule back to the start. Your notes and cards stay.</small>
+          <small>Sets a topic’s mastery back to the start, its cards to new and its study cards to pop up again. Your notes, cards and focus time stay.</small>
         </div>
-        {!confirm && <button className="btn btn-ghost" onClick={() => ask(true)}>{done ? 'Progress was reset' : 'Reset…'}</button>}
+        {!confirm && <button className="btn btn-ghost" onClick={() => ask(true)}>{done ?? 'Reset…'}</button>}
       </div>
       {confirm && (
-        <form className="confirm" onSubmit={(e) => { e.preventDefault(); onReset(); setDone(true); ask(false) }}>
-          <p><IvyMark mood="alert" size={18} /> Careful, this can’t be undone. Type <strong>RESET</strong> to confirm.</p>
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Type RESET to confirm" autoFocus />
-          <button className="btn btn-danger" disabled={typed !== 'RESET'}>Reset progress</button>
+        <form className="confirm" onSubmit={(e) => { e.preventDefault(); void submit() }}>
+          <p><IvyMark mood="alert" size={18} /> Careful, this can’t be undone.</p>
+          <label className="field">
+            <span>Topic to reset</span>
+            <select value={which} onChange={(e) => { setWhich(e.target.value); setTyped('') }}>
+              {topics.map((t) => <option key={t} value={t}>{t}</option>)}
+              <option value={ALL}>Every topic</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Type <strong>{word}</strong> to confirm</span>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={`Type ${word} to confirm`} autoFocus />
+          </label>
+          {needPw && (
+            <label className="field">
+              <span>Your password</span>
+              <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+            </label>
+          )}
+          {err && <p className="form-error" role="alert">{err}</p>}
+          <button className="btn btn-danger" disabled={busy || typed.trim() !== word || (needPw && !pw)}>{busy ? 'Checking…' : all ? 'Reset every topic' : 'Reset this topic'}</button>
           <button type="button" className="btn btn-ghost" onClick={() => ask(false)}>Cancel</button>
         </form>
       )}

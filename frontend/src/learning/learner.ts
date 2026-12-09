@@ -6,7 +6,7 @@
 // mergeLearner() joins two copies that changed apart, for instance on two devices used offline.
 import { useSyncExternalStore } from 'react'
 import {
-  BKT, buildQueue, classify, dayLabel, nextTier, previewIntervals, schedule, updateMastery, type Memory, type Rating, type SupportLevel,
+  BKT, buildQueue, classify, QUEUE, dayLabel, nextTier, previewIntervals, schedule, updateMastery, type Memory, type Rating, type SupportLevel,
 } from './engines.ts'
 
 export type { Rating, SupportLevel } from './engines.ts'
@@ -337,17 +337,18 @@ export const NEW_PER_DAY = 20
  * target. Cards the student hasn't met yet follow, up to NEW_PER_DAY a day, like a new-card limit,
  * so a new student has something to review before any card is due.
  */
-export function reviewQueue<C extends Reviewable>(s: State, catalog: C[], at = Date.now()): C[] {
+export function reviewQueue<C extends Reviewable>(s: State, catalog: C[], at = Date.now(), target = QUEUE.dailyTarget): C[] {
   const byId = new Map(catalog.map((c) => [c.id, c]))
   const due = buildQueue(
     catalog.filter((c) => s.cards[c.id]).map((c) => ({ id: c.id, memory: s.cards[c.id].memory, struggling: s.topics[c.topic]?.level === 'struggling' })),
-    at,
+    at, target,
   ).map((q) => byId.get(q.id)!)
   const today = new Date(at).setHours(0, 0, 0, 0)
   const firstSeen = new Map<number, number>()
   for (const e of s.log) if (!firstSeen.has(e.card)) firstSeen.set(e.card, e.at)
   const newToday = [...firstSeen.values()].filter((t) => t >= today).length
-  const fresh = catalog.filter((c) => !s.cards[c.id]).slice(0, Math.max(0, NEW_PER_DAY - newToday))
+  // New cards count towards the daily target too.
+  const fresh = catalog.filter((c) => !s.cards[c.id]).slice(0, Math.max(0, Math.min(NEW_PER_DAY - newToday, target - due.length)))
   return [...due, ...fresh]
 }
 

@@ -18,7 +18,7 @@ import { ResetNotice } from './components/ResetNotice'
 import { StudyCardModal } from './components/StudyCardModal'
 import { noNote, type Note } from './data/mock'
 import { setNotePassages, setQuizCards } from './data/chatApi'
-import { clearReads, markRead, setLibraryOwner, toNote, toReview, useLibrary, type Material } from './data/library'
+import { clearReads, markRead, setLibraryOwner, toNote, toReview, topicName, useLibrary, type Material } from './data/library'
 import { selectCards, type SupportLevel } from './learning/engines'
 import {
   activity, addReading, intervalLabels, learnerNow, logFocus, readingOf, logInterrupted, markShown, noteSupport, rate, resetTopics, reviewQueue as dueQueue, setLearnerOwner, topicOf, useLearner, wasShown,
@@ -165,7 +165,7 @@ export default function App() {
   const catalog = useMemo<ReviewCard[]>(() => toReview(library), [library])
   useEffect(() => setQuizCards(catalog), [catalog])
   // Today's queue (Section 4.8.6), worked out live for the counts and fixed when a review session starts.
-  const dueNow = useMemo(() => dueQueue(learner, catalog), [learner, catalog])
+  const dueNow = useMemo(() => dueQueue(learner, catalog, undefined, prefs.dailyReviews), [learner, catalog, prefs.dailyReviews])
   const [queue, setQueue] = useState<ReviewCard[]>([])
   const [reading, setReading] = useState(false)
   const [subIdx, setSubIdx] = useState(0)
@@ -497,12 +497,15 @@ export default function App() {
     })
   }, [catalog, learner])
   const noteTopic = topicOf(learner, activeNote.topic)
+  // Spoiler lock: the review card left on screen with its answer still hidden.
+  const reviewCard = mode !== 'review' && !revealed ? queue[reviewed] : undefined
+  const hiddenCard = reviewCard ? { question: reviewCard.question, answer: reviewCard.answer, topic: reviewCard.topic, hint: reviewCard.hint } : null
   const partsDone = useMemo(() => ({ done: readyNotes.reduce((n, m) => n + (m.read?.length ?? 0), 0), total: readyNotes.reduce((n, m) => n + m.sections.length, 0) }), [readyNotes])
   // Entering Review fixes today's queue, so it doesn't reshuffle while the student works through it.
   const firstReview = useRef(true)
   useEffect(() => {
     if (mode !== 'review') return
-    setQueue(dueQueue(learnerNow(), catalog))
+    setQueue(dueQueue(learnerNow(), catalog, Date.now(), prefs.dailyReviews))
     if (!firstReview.current || !params.get('reviewed')) setReviewed(0)
     firstReview.current = false
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -587,7 +590,17 @@ export default function App() {
               onRemember={rememberPhone} onForget={forgetPhone} onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />}
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account user={user} setUser={setUser} onAlert={setAlert} spotifyNotice={spotifyNotice}
-              onReset={() => { resetTopics(); clearReads(); setMood('welcome') }}
+              topics={topics.map((t) => t.name)}
+              onReset={(topic) => {
+                if (topic === null) { resetTopics(); clearReads() }
+                else {
+                  // The topic's sub-chapters, so their study cards pop up again (Section 4.6.7).
+                  const mats = library.filter((m) => topicName(m) === topic)
+                  resetTopics([topic], () => mats.flatMap((m) => m.sections.map((_, i) => m.num * 100 + i)))
+                  clearReads(topic)
+                }
+                setMood('welcome')
+              }}
               spotifyUrl={prefs.spotifyUrl} onPlaySpotify={(spotifyUrl) => { spotifyFull.activate(); setPrefs({ spotifyUrl }) }} spotifyFull={spotifyFull}
               exportExtra={() => ({
                 settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, learnerModel: learnerNow(), thisWeek: week,
@@ -623,7 +636,7 @@ export default function App() {
               else showMood(res)
             }} />
         ) : (
-          <IvyMode name={user?.name} reviewsDue={dueNow.length} topics={topics} focusMin={weekMin}
+          <IvyMode name={user?.name} reviewsDue={dueNow.length} topics={topics} focusMin={weekMin} hiddenCard={hiddenCard}
             nextPart={activeNote.subChapters[nextUnread === -1 ? 0 : nextUnread]?.title ?? ''}
             onAction={(a) => {
               if (a === 'read') { setSubIdx(nextUnread === -1 ? 0 : nextUnread); setReading(true); goMode('focus') }

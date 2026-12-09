@@ -227,6 +227,7 @@ input, textarea { font: inherit; color: inherit; }
 .explain-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .explain h3 { margin: 0; font-size: 1.15rem; }
 .explain p { margin: 10px 0; font-size: 0.93rem; line-height: 1.55; }
+.explain .explain-quote { margin: 0 0 10px; padding-left: 10px; border-left: 2px solid var(--accent-deep, #2f6b4a); font-size: 0.85rem; color: #55625b; }
 .explain small { color: var(--ink-soft); font-size: 0.76rem; }
 .explain .icon-btn { background: #f0f2ef; }
 .slide-nav { display: flex; justify-content: center; align-items: center; gap: 16px; font-size: 0.9rem; color: var(--ink-soft); }
@@ -373,8 +374,12 @@ button.stat:hover { background: var(--glass-strong); }
 .card-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .card-list li { background: var(--tile); border: 1px solid var(--glass-border); border-radius: 14px; padding: 12px 16px; }
 .card-list p { margin: 6px 0; }
-.card-list form { display: flex; gap: 10px; align-items: flex-end; margin: 6px 0; }
+.card-list form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 6px 0; }
+.card-list form textarea { flex-basis: 100%; }
 .card-list textarea { flex: 1; background: var(--tile); border: 1px solid var(--glass-border); border-radius: 10px; padding: 8px 10px; resize: vertical; }
+.add-card { margin: 4px 0 12px; }
+.add-card-form { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 14px; padding: 14px 16px; border-radius: 14px; background: var(--tile); border: 1px solid var(--glass-border); }
+.add-card-form textarea, .add-card-form select, .field select { width: 100%; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--glass-border); background: var(--tile); color: var(--ink); font: inherit; font-size: 0.95rem; color-scheme: dark; resize: vertical; }
 .card-tools { display: flex; gap: 12px; }
 
 .settings .section-label:first-child { margin-top: 4px; }
@@ -429,6 +434,8 @@ button.stat:hover { background: var(--glass-strong); }
 .confirm p { flex-basis: 100%; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
 .confirm .ivy-mark { color: #e3a196; }
 .confirm input { flex: 1; min-width: 120px; background: var(--tile); border: 1px solid var(--glass-border); border-radius: 999px; padding: 10px 14px; }
+.confirm .field { flex-basis: 100%; }
+.confirm .field select { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--glass-border); background: var(--tile); color: var(--ink); font: inherit; color-scheme: dark; }
 
 /* Ivy moods: small motions only (Section 4.2.7) */
 .ivy-mark { transform-origin: 20% 90%; transition: transform 0.6s ease; }

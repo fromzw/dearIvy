@@ -288,6 +288,26 @@ export async function changePassword(_id: string, current: string, next: string)
   return withLinks(r.user)
 }
 
+/** Checks the student's password again before a destructive step (a reset of learning progress). */
+export async function checkPassword(password: string): Promise<void> {
+  await api('/me/password/check', 'POST', { key: await passwordKey(password) })
+}
+
+/** Forgot password, step 1: emails a code to the address, if an account has it. */
+export async function sendResetCode(email: string): Promise<CodeSent> {
+  if (!emailOk(email)) throw new Error('Please enter the email you signed up with.')
+  return api<CodeSent>('/auth/reset', 'POST', { email: normEmail(email) })
+}
+
+/** Forgot password, step 2: the emailed code and a new password. Ends every other session and logs in here. */
+export async function resetPassword(email: string, code: string, next: string, remember: boolean): Promise<User> {
+  const bad = passwordProblem(next)
+  if (bad) throw new Error(bad)
+  const { token: t, user } = await api<{ token: string; user: Profile }>('/auth/reset', 'POST', { email: normEmail(email), code, next: await passwordKey(next), remember })
+  startSession(t, user, remember)
+  return withLinks(user)
+}
+
 /** Deletes the account. Accounts with a password confirm with it; others pass confirm 'DELETE'. */
 export async function deleteAccount(id: string, password: string, confirm?: string): Promise<void> {
   await api('/me', 'DELETE', confirm ? { confirm } : { key: await passwordKey(password) })

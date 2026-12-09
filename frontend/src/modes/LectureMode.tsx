@@ -1,9 +1,45 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Close, Pen } from '../components/Icons'
+import { meRequest } from '../data/authApi'
 import { libraryNow, type Material } from '../data/library'
 import type { Slide } from '../data/sample'
 
-interface Popup { term: string; x: number; y: number; loading: boolean }
+interface Explanation { text: string; source: string; quote?: string }
+interface Popup { term: string; x: number; y: number; info: Explanation | null }
+
+// Saved explanations (TERM_HIGHLIGHT), per deck, kept on this device so a highlighted term opens again at once.
+const TERMS = 'dearivy.terms.v1'
+type Saved = Record<string, Record<string, Explanation>>
+const loadSaved = (): Saved => { try { return JSON.parse(localStorage.getItem(TERMS) ?? '{}') as Saved } catch { return {} } }
+function saveTerm(deck: string, term: string, e: Explanation) {
+  const all = loadSaved()
+  all[deck] = { ...all[deck], [term.toLowerCase()]: e }
+  try { localStorage.setItem(TERMS, JSON.stringify(all)) } catch { /* storage full: kept for this visit */ }
+}
+
+const NOT_FOUND = 'No matching source'
+/**
+ * An explanation written by the explainer on DearIvy's server (functions/lib/cards.ts) from this slide and
+ * the rest of the deck, checked against them. null when the server can't be asked (offline, logged out, not set up).
+ */
+async function explainWithServer(term: string, deck: Deck, here: number): Promise<Explanation | null> {
+  const slideText = (i: number) => { const x = deck.slides[i]; return x ? [x.title, ...x.bullets].join('\n') : '' }
+  const sentence = sentencesOf(deck.slides[here]?.bullets.join(' ') ?? '').find((x) => x.toLowerCase().includes(term.toLowerCase())) ?? ''
+  // The current slide first, then the slides around it, up to the length the server takes.
+  const order = [here, ...deck.slides.map((_, i) => i).filter((i) => i !== here).sort((a, b) => Math.abs(a - here) - Math.abs(b - here))]
+  let material = ''
+  for (const i of order) { const t = slideText(i); if (material.length + t.length > 11_500) break; material += `${t}\n\n` }
+  let r: Response | null
+  try {
+    r = await meRequest('/explain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ term, sentence, material }) })
+  } catch { return null }
+  if (!r || !r.ok) return null
+  const out = (await r.json().catch(() => null)) as { found?: boolean; text?: string; quote?: string } | null
+  if (!out) return null
+  if (!out.found || !out.text) return { text: '', source: NOT_FOUND }
+  const at = deck.slides.findIndex((x) => [x.title, ...x.bullets].join(' ').toLowerCase().includes((out.quote ?? '').toLowerCase().slice(0, 60)))
+  return { text: out.text, quote: out.quote, source: `${deck.title}${at >= 0 ? `, slide ${deck.start + at}` : ''}` }
+}
 
 export interface Deck { id: string; course: string; title: string; total: number; start: number; slides: (Slide & { image?: string })[] }
 export const deckFrom = (m: Material): Deck => ({
@@ -13,8 +49,8 @@ export const deckFrom = (m: Material): Deck => ({
 
 const sentencesOf = (t: string) => t.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()) ?? []
 
-/** An explanation from the student's own material: a sentence that defines the term in this deck or any other note. */
-function explain(term: string, deck: Deck, here: number) {
+/** The device's own explanation: a sentence that defines the term in this deck or any other note. */
+function explainHere(term: string, deck: Deck, here: number): Explanation {
   const t = term.toLowerCase()
   const pool: { text: string; source: string; at: number }[] = []
   deck.slides.forEach((s, i) => [s.title, ...s.bullets].forEach((b) => sentencesOf(b).forEach((x) => pool.push({ text: x, source: `${deck.title}, slide ${deck.start + i}`, at: i }))))
@@ -32,7 +68,7 @@ function explain(term: string, deck: Deck, here: number) {
   }
   const best = pool.filter((x) => x.text.toLowerCase().includes(t) && x.text.length > term.length + 25).sort((a, b) => score(b) - score(a))[0]
   return best ? { text: best.text, source: best.source }
-    : { text: `“${term}” doesn’t appear elsewhere in your slides or notes yet, so Ivy can’t explain it from your own material. Try a nearby phrase.`, source: 'No matching source' }
+    : { text: `“${term}” isn’t explained in your slides or notes yet, so Ivy can’t explain it from your own material. Try a nearby phrase.`, source: NOT_FOUND }
 }
 
 /** Wrap each saved term in a dotted underline that reopens its explanation (FR27). */
@@ -49,7 +85,9 @@ function withTerms(text: string, saved: string[], open: (term: string, el: HTMLE
 /** Lecture mode (Figure 4.3): the light mode. Highlight a word to get an explanation from the student's slides. */
 export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: number; setSlide: (i: number) => void; deck: Deck; decks: Deck[]; onDeck: (id: string) => void }) {
   const lecture = deck
-  const [saved, setSaved] = useState<string[]>([])
+  const [savedAll, setSavedAll] = useState<Saved>(loadSaved)
+  const known = savedAll[deck.id] ?? {}
+  const saved = Object.keys(known)
   const [popup, setPopup] = useState<Popup | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const s = lecture.slides[slide]
@@ -60,22 +98,25 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
     return { x, y: rect.bottom - box.top + 10 }
   }
 
-  const open = (term: string, el: HTMLElement) => setPopup({ term, ...place(el.getBoundingClientRect()), loading: false })
+  const open = (term: string, el: HTMLElement) => setPopup({ term, ...place(el.getBoundingClientRect()), info: known[term.toLowerCase()] ?? explainHere(term, deck, slide) })
 
   const onSelect = () => {
     const sel = window.getSelection()
     const text = sel?.toString().trim().replace(/\s+/g, ' ')
-    if (!sel || !text || text.length > 48 || !card.current?.contains(sel.anchorNode)) return
+    if (!sel || !text || text.length > 100 || !card.current?.contains(sel.anchorNode)) return
     const pos = place(sel.getRangeAt(0).getBoundingClientRect())
-    const known = saved.some((t) => t.toLowerCase() === text.toLowerCase())
-    setPopup({ term: text, ...pos, loading: !known })
-    if (!known) {
-      window.setTimeout(() => {
-        setPopup((p) => (p && p.term === text ? { ...p, loading: false } : p))
-        if (explain(text, deck, slide).source !== 'No matching source') setSaved((prev) => [...prev, text.toLowerCase()])
-      }, 900)
-    }
+    const before = known[text.toLowerCase()]
+    setPopup({ term: text, ...pos, info: before ?? null })
     sel.removeAllRanges()
+    if (before) return
+    const deckId = deck.id, at = slide
+    void (async () => {
+      const fromServer = await explainWithServer(text, deck, at)
+      // If the explainer can't be reached or the slides don't cover the term, look through all the student's notes here.
+      const info = fromServer && fromServer.source !== NOT_FOUND ? fromServer : explainHere(text, deck, at)
+      if (info.source !== NOT_FOUND) { saveTerm(deckId, text, info); setSavedAll(loadSaved()) }
+      setPopup((p) => (p && p.term === text ? { ...p, info } : p))
+    })()
   }
 
   useEffect(() => setPopup(null), [slide, deck.id])
@@ -89,7 +130,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
     return () => window.removeEventListener('keydown', onKey)
   }, [slide, setSlide])
 
-  const info = popup && !popup.loading ? explain(popup.term, deck, slide) : null
+  const info = popup?.info ?? null
   return (
     <div className="lecture">
       <div className="lecture-head">
@@ -116,7 +157,8 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
             {info ? (
               <>
                 <p>{info.text}</p>
-                <small>{info.source === 'No matching source' ? info.source : `From your slides · ${info.source} · saved, tap the word again anytime`}</small>
+                {info.quote && <blockquote className="explain-quote">“{info.quote}”</blockquote>}
+                <small>{info.source === NOT_FOUND ? info.source : `From your material · ${info.source} · saved, tap the word again anytime`}</small>
               </>
             ) : (
               <p className="typing" aria-label="Ivy is explaining"><i /><i /><i /></p>
