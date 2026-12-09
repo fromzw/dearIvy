@@ -10,32 +10,6 @@ export interface Topic { id: number; name: string; mastery: number; level: Suppo
 
 export const today = { focusMin: 75, streakDays: 5, reviewsDue: 7, cardsThisWeek: 142 }
 
-export type NoteStatus = 'ready' | 'splitting' | 'making' | 'failed'
-export interface NoteRow {
-  id: number
-  title: string
-  subChapters: number
-  cards: number
-  status: NoteStatus
-  reported: number
-  parts: { title: string; cards: number; read: number }[]
-}
-export const notes: NoteRow[] = [
-  { id: 1, title: 'Biology – Cell Respiration', subChapters: 2, cards: 3, status: 'ready', reported: 0,
-    parts: [{ title: '2.1 Glycolysis', cards: 3, read: 0.4 }, { title: '2.2 The Krebs Cycle', cards: 0, read: 0 }] },
-  { id: 2, title: 'Database Systems – Lecture 5', subChapters: 5, cards: 42, status: 'ready', reported: 0,
-    parts: [
-      { title: '5.1 Functional dependencies', cards: 9, read: 1 },
-      { title: '5.2 First and Second Normal Form', cards: 8, read: 1 },
-      { title: '5.3 Third Normal Form', cards: 9, read: 0.6 },
-      { title: '5.4 Boyce–Codd Normal Form', cards: 8, read: 0 },
-      { title: '5.5 Denormalisation', cards: 8, read: 0 },
-    ] },
-  { id: 3, title: 'Operating Systems – Memory', subChapters: 7, cards: 58, status: 'ready', reported: 0, parts: [] },
-  { id: 4, title: 'Statistics – Hypothesis tests', subChapters: 4, cards: 0, status: 'making', reported: 0, parts: [] },
-  { id: 5, title: 'Networking – TCP/IP', subChapters: 6, cards: 51, status: 'ready', reported: 2, parts: [] },
-]
-
 export interface ReviewCard {
   id: number
   topic: string
@@ -44,47 +18,7 @@ export interface ReviewCard {
   answer: string
   hint?: string
 }
-export const reviewQueue: ReviewCard[] = [
-  { id: 1, topic: 'Database Normalisation', tier: 1, question: 'What does it mean for a table to be in First Normal Form?',
-    answer: 'Every column holds a single, atomic value and there are no repeating groups.' },
-  { id: 2, topic: 'Networking Basics', tier: 1, question: 'Which layer of the TCP/IP model does IP belong to?',
-    answer: 'The Internet (network) layer.' },
-  { id: 3, topic: 'Database Normalisation', tier: 2, question: 'Why must transitive dependencies be removed to reach 3NF?',
-    answer: 'Because a non-key attribute would depend on another non-key attribute, so the same fact is stored many times and updates can become inconsistent.' },
-  { id: 5, topic: 'Statistics', tier: 2, question: 'What does a p-value of 0.03 tell you?',
-    answer: 'If the null hypothesis were true, a result at least this extreme would occur about 3% of the time.' },
-  { id: 6, topic: 'Data Structures', tier: 4, question: 'Why is a hash table lookup O(1) on average but O(n) in the worst case?',
-    answer: 'On average keys spread evenly across buckets, but if many keys collide into one bucket the lookup has to scan all of them.' },
-  { id: 7, topic: 'Networking Basics', tier: 2, question: 'Why does TCP use a three-way handshake?',
-    answer: 'So both sides agree on starting sequence numbers and confirm that each can send and receive before data flows.' },
-]
-
 export interface Slide { kicker: string; title: string; bullets: string[] }
-export const lecture = {
-  course: 'Database Systems',
-  title: 'Lecture 5',
-  total: 28,
-  start: 11, // index into slides shown as slide 12
-  slides: [
-    { kicker: 'Normalisation', title: 'Second Normal Form (2NF)',
-      bullets: ['A table is in 2NF when it is in 1NF and has no partial dependency.', 'Every non-key attribute must depend on the whole of a composite key.', 'Fix it by moving attributes that depend on part of the key into their own table.'] },
-    { kicker: 'Normalisation', title: 'Third Normal Form (3NF)',
-      bullets: ['A table is in 3NF when it is already in 2NF and has no transitive dependency.', 'Every non-key attribute must depend on the candidate key, the whole key and nothing but the key.', 'Fix it by moving the dependent attributes into a new table.'] },
-    { kicker: 'Normalisation', title: 'Boyce–Codd Normal Form',
-      bullets: ['BCNF is a stricter version of 3NF.', 'For every functional dependency X → Y, X must be a superkey.', 'Most tables in 3NF are also in BCNF, but overlapping candidate keys can break it.'] },
-  ] as Slide[],
-}
-
-// Explanations generated from the student's own slides (Section 4.6.9). Keys are lower-case terms.
-export const glossary: Record<string, { text: string; source: string }> = {
-  'transitive dependency': { text: 'When a non-key attribute depends on another non-key attribute instead of directly on the key, e.g. StudentID → CourseID → CourseName.', source: 'Lecture 5, slide 12' },
-  'candidate key': { text: 'A minimal set of attributes that uniquely identifies each row. A table can have several; one is chosen as the primary key.', source: 'Lecture 5, slide 4' },
-  'partial dependency': { text: 'When a non-key attribute depends on only part of a composite key rather than the whole key.', source: 'Lecture 5, slide 11' },
-  'functional dependency': { text: 'X → Y means that each value of X is linked to exactly one value of Y.', source: 'Lecture 5, slide 3' },
-  'superkey': { text: 'Any set of attributes that uniquely identifies a row. A candidate key is a superkey with nothing extra.', source: 'Lecture 5, slide 4' },
-  '1nf': { text: 'First Normal Form: every column holds one atomic value and there are no repeating groups.', source: 'Lecture 5, slide 8' },
-  '2nf': { text: 'Second Normal Form: in 1NF and no partial dependencies on a composite key.', source: 'Lecture 5, slide 11' },
-}
 
 export const week = {
   focusMinutes: [62, 88, 25, 130, 4, 92, 70],

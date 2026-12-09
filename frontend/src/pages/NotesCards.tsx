@@ -2,31 +2,28 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { ClassroomBrowser, GoogleLogo } from '../components/ClassroomBrowser'
 import { Back, Chevron, Close, Doc, Flag, Pen, Upload } from '../components/Icons'
 import type { User } from '../data/authApi'
-import { dropCard, editCard, MY_NOTES, removeMaterial, renameMaterial, uploadFiles, useLibrary, type Material } from '../data/library'
-import { note as bioNote, type StudyCard } from '../data/mock'
-import { notes as seed, type NoteRow } from '../data/sample'
+import { dropCard, editCard, MY_NOTES, removeMaterial, renameMaterial, uploadFiles, useLibrary, useSyncNotice, type Material } from '../data/library'
 import { ACCEPT, kindName } from '../lib/extract'
 import { googleAvailability } from '../lib/googleClassroom'
-
-const statusText = (n: NoteRow) =>
-  n.status === 'splitting' ? 'Splitting into parts…' : n.status === 'making' ? 'Making cards…' : n.status === 'failed' ? 'Couldn’t read file' : n.reported ? `${n.reported} reported` : 'Ready'
 
 const size = (b: number) => (b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`)
 
 interface Props {
   user: User | null
   setUser: (u: User) => void
-  onOpenNote: () => void
   onStudy: (m: Material) => void
   onLecture: (m: Material) => void
   onAccount: () => void
 }
 
-/** Notes & cards (Figure 4.7): the student's uploaded and imported notes, their reading status, and editing or reporting cards. */
-export function NotesCards({ user, setUser, onOpenNote, onStudy, onLecture, onAccount }: Props) {
-  const [rows, setRows] = useState<NoteRow[]>(seed)
+/**
+ * Notes & cards (Figure 4.7): the student's uploaded and imported notes, their reading status, and editing
+ * or removing cards. A logged-in student's notes are kept with their account, so they show on every device.
+ */
+export function NotesCards({ user, setUser, onStudy, onLecture, onAccount }: Props) {
   const library = useLibrary()
-  const [openId, setOpenId] = useState<number | string | null>(null)
+  const syncNotice = useSyncNotice()
+  const [openId, setOpenId] = useState<string | null>(null)
   const [classroom, setClassroom] = useState(false)
   const [drag, setDrag] = useState(false)
   const [warn, setWarn] = useState<string | null>(null)
@@ -37,9 +34,6 @@ export function NotesCards({ user, setUser, onOpenNote, onStudy, onLecture, onAc
 
   const mine = library.find((m) => m.id === openId)
   if (mine) return <MaterialDetail m={mine} onBack={() => setOpenId(null)} onStudy={() => onStudy(mine)} onLecture={() => onLecture(mine)} />
-  const open = rows.find((n) => n.id === openId)
-  if (open) return <NoteDetail note={open} onBack={() => setOpenId(null)} onOpenNote={onOpenNote}
-    onReport={() => setRows((r) => r.map((n) => (n.id === open.id ? { ...n, reported: n.reported + 1 } : n)))} />
 
   const google = user?.google
   return (
@@ -55,7 +49,9 @@ export function NotesCards({ user, setUser, onOpenNote, onStudy, onLecture, onAc
           </button>
         )}
       </div>
-      <p className="muted small upload-help">PDF, Word, PowerPoint, pictures of notes, or text. Drop files anywhere here. They’re read on this device and split into parts with study cards.</p>
+      <p className="muted small upload-help">PDF, Word, PowerPoint, pictures of notes, or text. Drop files anywhere here. They’re read on this device and split into parts with study cards{user ? ', then saved to your account so they’re on every device you log in on' : ''}.</p>
+      {!user && <p className="muted small upload-help">You’re looking around as a guest, so notes stay in this browser. <button className="link-btn" onClick={onAccount}>Log in or sign up</button> to keep them with your account.</p>}
+      {syncNotice && <p className="form-error" role="status">{syncNotice}</p>}
       {classroom && google && user && <ClassroomBrowser user={user} setUser={setUser} />}
       {library.length > 0 && <p className="section-label">Your files</p>}
       {library.length > 0 && (
@@ -78,22 +74,7 @@ export function NotesCards({ user, setUser, onOpenNote, onStudy, onLecture, onAc
           ))}
         </ul>
       )}
-      <p className="section-label">{library.length ? 'Sample notes' : 'Your notes'}</p>
-      <ul className="note-list">
-        {rows.map((n) => (
-          <li key={n.id}>
-            <button className="note-row" onClick={() => setOpenId(n.id)} disabled={n.status !== 'ready'}>
-              <Doc size={20} />
-              <span className="note-text">
-                <strong>{n.title}</strong>
-                <small>{n.subChapters ? `${n.subChapters} sub-chapters` : 'Reading file'}{n.cards ? ` · ${n.cards} cards` : ''}</small>
-              </span>
-              <span className={`status ${n.status}`}>{statusText(n)}</span>
-              {n.status === 'ready' && <Chevron size={16} />}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {!library.length && <p className="muted notes-empty">No notes yet. Upload your first file to start.</p>}
     </div>
   )
 }
@@ -164,56 +145,6 @@ function MaterialDetail({ m, onBack, onStudy, onLecture }: { m: Material; onBack
           ? <><button className="btn btn-danger" onClick={() => { void removeMaterial(m.id); onBack() }}>Remove for good</button><button className="btn btn-ghost" onClick={() => setConfirm(false)}>Keep it</button></>
           : <button className="btn btn-ghost" onClick={() => setConfirm(true)}>Remove note</button>}
       </div>
-    </div>
-  )
-}
-
-function NoteDetail({ note, onBack, onOpenNote, onReport }: { note: NoteRow; onBack: () => void; onOpenNote: () => void; onReport: () => void }) {
-  const isBio = note.id === 1
-  const cards: StudyCard[] = isBio ? bioNote.subChapters.flatMap((s) => s.cards) : []
-  const [edits, setEdits] = useState<Record<number, string>>({})
-  const [editing, setEditing] = useState<number | null>(null)
-  const [reported, setReported] = useState<Set<number>>(new Set())
-  const parts = note.parts.length ? note.parts : Array.from({ length: note.subChapters }, (_, i) => ({ title: `Part ${i + 1}`, cards: Math.round(note.cards / note.subChapters), read: 0 }))
-
-  return (
-    <div className="note-detail">
-      <button className="link-btn back" onClick={onBack}><Back size={16} /> All notes</button>
-      <h3 className="display">{note.title}</h3>
-      <ul className="parts">
-        {parts.map((p, i) => (
-          <li key={i}>
-            <span>{p.title}</span>
-            <span className="bar"><span style={{ width: `${p.read * 100}%` }} /></span>
-            <span className="muted small">{Math.round(p.read * 100)}% read · {p.cards} cards</span>
-          </li>
-        ))}
-      </ul>
-      {isBio && (
-        <>
-          <p className="section-label">Cards in 2.1 Glycolysis</p>
-          <ul className="card-list">
-            {cards.map((c) => (
-              <li key={c.id} className={reported.has(c.id) ? 'reported' : ''}>
-                <small className="muted">Tier {c.tier}{reported.has(c.id) ? ' · reported, hidden until checked' : ''}</small>
-                {editing === c.id ? (
-                  <form onSubmit={(e) => { e.preventDefault(); setEditing(null) }}>
-                    <textarea value={edits[c.id] ?? c.question} onChange={(e) => setEdits({ ...edits, [c.id]: e.target.value })} rows={2} autoFocus />
-                    <button className="btn btn-accent sm">Save</button>
-                  </form>
-                ) : (
-                  <p>{edits[c.id] ?? c.question}</p>
-                )}
-                <div className="card-tools">
-                  <button className="link-btn" onClick={() => setEditing(c.id)}><Pen size={14} /> Edit</button>
-                  <button className="link-btn" disabled={reported.has(c.id)} onClick={() => { setReported(new Set(reported).add(c.id)); onReport() }}><Flag size={14} /> Report</button>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <div className="panel-actions"><button className="btn btn-accent" onClick={onOpenNote}>Study this note</button></div>
-        </>
-      )}
     </div>
   )
 }

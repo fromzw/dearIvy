@@ -1,8 +1,9 @@
 // The learner model of one student: each topic's BKT mastery, support level and difficulty tier
 // (TOPIC_MASTERY), each card's FSRS memory (CARD_SCHEDULING_STATE) and the review log (REVIEW_LOG).
-// Every rating goes through rate(), which updates all of them together (Section 4.6.4). Until the
-// FastAPI endpoints exist, the model is kept in this browser's local storage, one per account
-// (or one for guests), like the notes library.
+// Every rating goes through rate(), which updates all of them together (Section 4.6.4). The model is
+// kept in this browser's local storage, one per account (or one for guests), and a logged-in student's
+// model is also kept with their account online (learnerSync.ts), so it is the same on every device.
+// mergeLearner() joins two copies that changed apart, for instance on two devices used offline.
 import { useSyncExternalStore } from 'react'
 import {
   BKT, buildQueue, classify, dayLabel, nextTier, previewIntervals, schedule, updateMastery, type Memory, type Rating, type SupportLevel,
@@ -42,15 +43,27 @@ interface State {
   shown: number[] // sub-chapters whose study cards have been shown (CardShown)
   log: LogEntry[]
   support: SupportEntry[]
+  resets?: Record<string, number> // when each topic was last reset (ms), so a merge doesn't bring old ratings back
+  resetAll?: number // when every topic was last reset
 }
+export type LearnerState = State
 
 const KEY = 'dearivy.learner.v1.'
 const MAX_LOG = 5000
 const empty = (): State => ({ v: 1, topics: {}, cards: {}, shown: [], log: [], support: [] })
 
-let owner = 'guest'
+const GUEST = 'guest'
+let owner = GUEST
 let state: State = load(owner)
 const listeners = new Set<() => void>()
+const changeListeners = new Set<(owner: string) => void>()
+/** Calls back after every change the student makes (a rating, a reset), for keeping the model online. */
+export function onLearnerChange(cb: (owner: string) => void) {
+  changeListeners.add(cb)
+  return () => changeListeners.delete(cb)
+}
+export const learnerOwner = () => owner
+const isEmpty = (s: State) => !s.log.length && !Object.keys(s.topics).length && !s.shown.length && !s.support.length
 
 function load(id: string): State {
   try {
@@ -58,17 +71,42 @@ function load(id: string): State {
     return s?.v === 1 ? { ...empty(), ...s } : empty()
   } catch { return empty() }
 }
+function save(id: string, s: State) {
+  try { localStorage.setItem(KEY + id, JSON.stringify(s)) } catch { /* storage full: keep it for this visit */ }
+}
 function commit(next: State) {
   state = next
-  try { localStorage.setItem(KEY + owner, JSON.stringify(state)) } catch { /* storage full: keep it for this visit */ }
+  save(owner, state)
+  listeners.forEach((l) => l())
+  changeListeners.forEach((l) => l(owner))
+}
+
+/** The model saved on this device for an account (or the guest). */
+export const loadLearner = (id: string): State => (id === owner ? state : load(id))
+
+/** Puts in a copy of an account's model that came from elsewhere (the server, or a merge), without counting it as a new change. */
+export function replaceLearner(id: string, next: State) {
+  save(id, next)
+  if (id !== owner) return
+  state = next
   listeners.forEach((l) => l())
 }
 
 /** Switches to the signed-in student's model (or the guest one). */
 export function setLearnerOwner(id: string) {
   if (id === owner) return
+  const from = owner
   owner = id
   state = load(id)
+  // What a student did while looking around as a guest joins the account they then log in to.
+  if (from === GUEST && id !== GUEST) {
+    const guest = load(GUEST)
+    if (!isEmpty(guest)) {
+      try { localStorage.removeItem(KEY + GUEST) } catch { /* nothing stored */ }
+      commit(mergeLearner(state, guest))
+      return
+    }
+  }
   listeners.forEach((l) => l())
 }
 
@@ -139,8 +177,8 @@ export function noteSupport(topic: string, action: SupportEntry['action'], accep
  * the card-shown flags cleared and the topic's review logs removed. No topics given resets them all.
  * subsOf maps a topic to its sub-chapter ids, so their study cards appear again.
  */
-export function resetTopics(topics?: string[], subsOf: (topic: string) => number[] = () => []) {
-  if (!topics) return commit({ ...empty(), support: state.support })
+export function resetTopics(topics?: string[], subsOf: (topic: string) => number[] = () => [], at = Date.now()) {
+  if (!topics) return commit({ ...empty(), support: state.support, resetAll: at })
   const drop = new Set(topics)
   const subs = new Set(topics.flatMap(subsOf))
   commit({
@@ -149,7 +187,87 @@ export function resetTopics(topics?: string[], subsOf: (topic: string) => number
     cards: Object.fromEntries(Object.entries(state.cards).filter(([, c]) => !drop.has(c.topic))),
     shown: state.shown.filter((id) => !subs.has(id)),
     log: state.log.filter((e) => !drop.has(e.topic)),
+    resets: { ...state.resets, ...Object.fromEntries(topics.map((t) => [t, at])) },
   })
+}
+
+// ---------- joining two copies ----------
+
+/** A topic's model worked out again from its ratings, oldest first, as rate() would have made it. */
+function replayTopic(entries: LogEntry[]): TopicModel {
+  let t = newTopic()
+  for (const e of entries) {
+    const mastery = updateMastery(t.mastery, e.rating)
+    const recent = [...t.recent, e.rating].slice(-10)
+    const level = classify(mastery, recent)
+    const tier = nextTier({ tier: t.tier, sinceChange: t.sinceChange }, level)
+    t = { mastery, recent, level, tier: tier.tier, sinceChange: tier.sinceChange, ratings: t.ratings + 1,
+      masteredAt: t.masteredAt ?? (level === 'mastered' ? new Date(e.at).toISOString() : null) }
+  }
+  return t
+}
+
+/**
+ * Joins two copies of one student's model that changed apart (two devices, or a guest visit and the
+ * account). The review log is the union of both; a topic or card changed on only one side keeps that
+ * side's state, and one changed on both is worked out again from the joined log, so no rating is lost.
+ * Resets are kept: ratings from before a topic's reset don't come back.
+ */
+export function mergeLearner(a: State, b: State): State {
+  const resetAll = Math.max(a.resetAll ?? 0, b.resetAll ?? 0) || undefined
+  const resets: Record<string, number> = { ...a.resets }
+  for (const [k, v] of Object.entries(b.resets ?? {})) resets[k] = Math.max(resets[k] ?? 0, v)
+  const cutoff = (topic: string) => Math.max(resetAll ?? 0, resets[topic] ?? 0)
+  const alive = (e: { topic: string; at: number }) => e.at > cutoff(e.topic)
+
+  const seen = new Set<string>()
+  const log = [...a.log, ...b.log].filter((e) => {
+    const k = `${e.card}|${e.at}|${e.rating}|${e.source}`
+    if (seen.has(k) || !alive(e)) return false
+    seen.add(k)
+    return true
+  }).sort((x, y) => x.at - y.at)
+  const complete = log.length <= MAX_LOG // the whole history is there, so replaying it is exact
+  const lastAt = (s: State, pick: (e: LogEntry) => boolean) => s.log.reduce((m, e) => (pick(e) && alive(e) ? Math.max(m, e.at) : m), 0)
+
+  const topics: Record<string, TopicModel> = {}
+  for (const name of new Set([...Object.keys(a.topics), ...Object.keys(b.topics)])) {
+    const ta = lastAt(a, (e) => e.topic === name), tb = lastAt(b, (e) => e.topic === name)
+    // A side's topic counts unless it was reset after that side last rated it.
+    const inA = Boolean(a.topics[name]) && (ta > 0 || cutoff(name) === 0)
+    const inB = Boolean(b.topics[name]) && (tb > 0 || cutoff(name) === 0)
+    if (!inA && !inB) continue
+    if (inA && inB && ta !== tb && complete) topics[name] = replayTopic(log.filter((e) => e.topic === name))
+    else topics[name] = (inA && inB ? (tb > ta ? b : a) : inA ? a : b).topics[name]
+  }
+
+  const cards: Record<string, CardModel> = {}
+  for (const id of new Set([...Object.keys(a.cards), ...Object.keys(b.cards)])) {
+    const ca = a.cards[id], cb = b.cards[id]
+    const ok = (c?: CardModel) => c && c.memory.lastReview > cutoff(c.topic)
+    const pa = ok(ca) ? ca : undefined, pb = ok(cb) ? cb : undefined
+    if (!pa && !pb) continue
+    if (pa && pb && pa.memory.lastReview !== pb.memory.lastReview && complete) {
+      let memory: Memory | null = null
+      for (const e of log) if (String(e.card) === id) memory = schedule(memory, e.rating, e.at)
+      cards[id] = memory ? { topic: pa.topic, memory } : (pb.memory.lastReview > pa.memory.lastReview ? pb : pa)
+    } else cards[id] = pa && pb ? (pb.memory.lastReview > pa.memory.lastReview ? pb : pa) : (pa ?? pb)!
+  }
+
+  const sup = new Set<string>()
+  const support = [...a.support, ...b.support].filter((x) => {
+    const k = `${x.at}|${x.topic}|${x.action}`
+    if (sup.has(k)) return false
+    sup.add(k)
+    return true
+  }).sort((x, y) => x.at - y.at).slice(-1000)
+
+  return {
+    v: 1, topics, cards, log: log.slice(-MAX_LOG), support,
+    shown: [...new Set([...a.shown, ...b.shown])],
+    ...(Object.keys(resets).length ? { resets } : {}),
+    ...(resetAll ? { resetAll } : {}),
+  }
 }
 
 // ---------- the daily review queue ----------

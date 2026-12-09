@@ -63,4 +63,54 @@ test('each student has their own model, and a reset clears mastery, schedules, s
   assert.equal(s.log.length, 0)
 })
 
+test('two devices rating apart are joined without losing a rating', () => {
+  // Device A and device B start from the same copy, then each rates offline.
+  L.setLearnerOwner('dev-a')
+  L.rate({ id: 1, topic: 'Chem' }, 'good', 'popup', null, T0)
+  const base = L.learnerNow()
+  L.replaceLearner('dev-b', base)
+  L.rate({ id: 2, topic: 'Chem' }, 'again', 'review', null, T0 + 1000)
+  L.rate({ id: 3, topic: 'Physics' }, 'easy', 'review', null, T0 + 1500)
+  const a = L.learnerNow()
+  L.setLearnerOwner('dev-b')
+  L.rate({ id: 1, topic: 'Chem' }, 'hard', 'review', null, T0 + 2000)
+  const b = L.learnerNow()
+  const m = L.mergeLearner(a, b)
+  assert.equal(m.log.length, 4)
+  assert.deepEqual(m.log.map((e) => e.at), [T0, T0 + 1000, T0 + 1500, T0 + 2000])
+  // Chem was rated on both sides, so it is worked out again from all three ratings, in order.
+  L.setLearnerOwner('dev-ref')
+  L.rate({ id: 1, topic: 'Chem' }, 'good', 'popup', null, T0)
+  L.rate({ id: 2, topic: 'Chem' }, 'again', 'review', null, T0 + 1000)
+  L.rate({ id: 1, topic: 'Chem' }, 'hard', 'review', null, T0 + 2000)
+  const ref = L.learnerNow()
+  near(m.topics.Chem.mastery, ref.topics.Chem.mastery)
+  assert.deepEqual(m.topics.Chem.recent, ref.topics.Chem.recent)
+  assert.deepEqual(m.cards['1'].memory, ref.cards['1'].memory)
+  assert.ok(m.topics.Physics && m.cards['3'])
+  // Joining is the same either way round, and joining again changes nothing.
+  assert.deepEqual(L.mergeLearner(b, a), m)
+  assert.deepEqual(L.mergeLearner(m, a), m)
+})
+
+test('a reset on one device is not undone by the other device’s older ratings', () => {
+  L.setLearnerOwner('reset-a')
+  L.rate({ id: 7, topic: 'Art' }, 'good', 'popup', null, T0)
+  const old = L.learnerNow()
+  L.resetTopics(['Art'], () => [], T0 + 5000)
+  const m = L.mergeLearner(L.learnerNow(), old)
+  assert.equal(m.topics.Art, undefined)
+  assert.equal(m.cards['7'], undefined)
+  assert.equal(m.log.length, 0)
+})
+
+test('what a guest did joins the account they log in to', () => {
+  L.setLearnerOwner('guest')
+  L.rate({ id: 9, topic: 'Music' }, 'good', 'popup', null, T0)
+  L.setLearnerOwner('new-account')
+  assert.ok(L.learnerNow().topics.Music)
+  L.setLearnerOwner('guest')
+  assert.equal(L.learnerNow().log.length, 0)
+})
+
 function near(a: number, b: number) { assert.ok(Math.abs(a - b) < 0.005, `${a} vs ${b}`) }
