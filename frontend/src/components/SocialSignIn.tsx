@@ -6,14 +6,6 @@ import { pictureToPhoto, preloadSocial, socialAvailable, socialCredential } from
 import { PhotoPicker } from './AuthForms'
 import { GoogleLogo } from './ClassroomBrowser'
 
-export function AppleLogo({ size = 18 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden="true">
-      <path d="M16.37 12.73c-.02-2.3 1.88-3.41 1.97-3.46-1.07-1.57-2.74-1.78-3.33-1.8-1.42-.14-2.77.84-3.49.84-.72 0-1.83-.82-3.01-.8-1.55.02-2.98.9-3.78 2.29-1.61 2.8-.41 6.93 1.16 9.2.77 1.11 1.68 2.35 2.88 2.31 1.16-.05 1.6-.75 3-.75s1.79.75 3.01.72c1.25-.02 2.04-1.13 2.8-2.24.88-1.29 1.24-2.54 1.26-2.6-.03-.01-2.42-.93-2.47-3.71zM14.08 6c.64-.78 1.07-1.85.95-2.93-.92.04-2.04.61-2.7 1.39-.59.69-1.11 1.79-.97 2.85 1.03.08 2.08-.52 2.72-1.31z" />
-    </svg>
-  )
-}
-
 export function FacebookLogo({ size = 18 }: { size?: number }) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
@@ -24,7 +16,7 @@ export function FacebookLogo({ size = 18 }: { size?: number }) {
 }
 
 export const ProviderLogo = ({ provider, size }: { provider: Provider; size?: number }) =>
-  provider === 'google' ? <GoogleLogo size={size} /> : provider === 'apple' ? <AppleLogo size={size} /> : <FacebookLogo size={size} />
+  provider === 'google' ? <GoogleLogo size={size} /> : <FacebookLogo size={size} />
 
 /** The social sign-ins that are switched on for this site (none in the desktop app or offline). */
 export function useProviders(): ProviderIds | null {
@@ -38,7 +30,7 @@ export function useProviders(): ProviderIds | null {
   return ids
 }
 
-/** "Continue with Google / Apple / Facebook". Logs straight in, or hands over a sign-up to finish. */
+/** "Continue with Google / Facebook". Logs straight in, or hands over a sign-up to finish. */
 export function SocialButtons({ remember, onDone, onPending }: { remember: boolean; onDone: (u: User) => void; onPending: (p: SocialPending) => void }) {
   const ids = useProviders()
   const [busy, setBusy] = useState<Provider | null>(null)
@@ -70,7 +62,7 @@ export function SocialButtons({ remember, onDone, onPending }: { remember: boole
 
 const today = () => new Date().toISOString().slice(0, 10)
 
-/** After a first Google, Apple or Facebook sign-in: the details DearIvy needs that the provider doesn't share. */
+/** After a first Google or Facebook sign-in: the details DearIvy needs that the provider doesn't share. */
 export function FinishSignUp({ pending, onDone, onCancel }: { pending: SocialPending; onDone: (u: User) => void; onCancel: () => void }) {
   const { profile } = pending
   const via = PROVIDER_NAME[profile.provider]
@@ -117,7 +109,6 @@ export function FinishSignUp({ pending, onDone, onCancel }: { pending: SocialPen
       <label className="field"><span>Email</span>
         <input type="email" autoCapitalize="none" autoComplete="email" value={email} readOnly={emailFixed} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
       </label>
-      {emailFixed && /@privaterelay\.appleid\.com$/.test(email) && <p className="muted small auth-note">This is the private address Apple made for you. Email sent to it reaches your own inbox.</p>}
       <label className="field"><span>Birthday</span>
         <input type="date" autoComplete="bday" value={birthday} max={today()} min="1900-01-01" onChange={(e) => setBirthday(e.target.value)} />
       </label>

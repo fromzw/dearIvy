@@ -264,7 +264,7 @@ function SpotifyLogo() {
   )
 }
 
-/** Account > Security: the Google, Apple and Facebook accounts that can log in to this one. */
+/** Account > Security: the Google and Facebook accounts that can log in to this one. */
 function SignInMethods({ user, setUser }: { user: User; setUser: (u: User) => void }) {
   const ids = useProviders()
   const [busy, setBusy] = useState<Provider | null>(null)
@@ -302,7 +302,7 @@ function SignInMethods({ user, setUser }: { user: User; setUser: (u: User) => vo
 }
 
 function PasswordRow({ user, setUser }: { user: User; setUser: (u: User) => void }) {
-  // Accounts made with Google, Apple or Facebook start without a password and can add one.
+  // Accounts made with Google or Facebook start without a password and can add one.
   const first = user.hasPassword === false
   const [open, setOpen] = useState(false)
   const [cur, setCur] = useState('')
@@ -325,7 +325,7 @@ function PasswordRow({ user, setUser }: { user: User; setUser: (u: User) => void
   return (
     <>
       <div className="toggle-row">
-        <div><span>Password</span><small>{done ? 'Your password was saved.' : first ? 'You log in with Google, Apple or Facebook. Add a password to also log in with your username or email.' : 'Change the password you use to log in.'}</small></div>
+        <div><span>Password</span><small>{done ? 'Your password was saved.' : first ? 'You log in with Google or Facebook. Add a password to also log in with your username or email.' : 'Change the password you use to log in.'}</small></div>
         {!open && <button className="btn btn-ghost sm" onClick={() => { setOpen(true); setDone(false); setErr(null) }}>{first ? 'Set…' : 'Change…'}</button>}
       </div>
       {open && (

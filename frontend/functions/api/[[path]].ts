@@ -7,10 +7,10 @@
 //   PATCH  /api/me               change name, username, birthday, photo or guardian consent
 //   POST   /api/me/password      change the password (ends the student's other sessions)
 //   DELETE /api/me               delete the account and everything stored with it
-//   GET    /api/auth/providers   which of Google, Apple and Facebook sign-in are switched on
-//   POST   /api/auth/social      sign in with Google, Apple or Facebook
+//   GET    /api/auth/providers   which of Google and Facebook sign-in are switched on
+//   POST   /api/auth/social      sign in with Google or Facebook
 //   POST   /api/auth/social/finish  make the account for a new social sign-in (username, birthday …)
-//   POST   /api/me/logins        connect Google, Apple or Facebook to the signed-in account
+//   POST   /api/me/logins        connect Google or Facebook to the signed-in account
 //   DELETE /api/me/logins/:name  disconnect one
 //
 // Passwords never reach the server as typed. The app stretches each one with PBKDF2-SHA256
@@ -19,7 +19,7 @@
 // plan only get a few milliseconds of CPU per request.
 //
 // Social sign-in: the provider's token is checked with the provider (functions/lib/social.ts).
-// A known Google, Apple or Facebook account logs straight in. Otherwise, if the provider vouches for
+// A known Google or Facebook account logs straight in. Otherwise, if the provider vouches for
 // the email and a DearIvy account has that email, the two are joined. Otherwise the student finishes
 // signing up (username, birthday, guardian consent) with a short-lived ticket. Accounts made this
 // way have no password until the student sets one under Account.
@@ -28,7 +28,7 @@ import {
   ageFrom, birthdayProblem, CONSENT_NEEDED, emailOk, nameProblem, normEmail, normUsername, photoOk, usernameProblem,
 } from '../../src/data/accountRules'
 import { GOOGLE_WEB_CLIENT_ID, PROVIDER_NAME, PROVIDERS, type Provider, type ProviderIds } from '../../src/data/providers'
-import { SocialError, verifyApple, verifyFacebook, verifyGoogle, type SocialProfile } from '../lib/social'
+import { SocialError, verifyFacebook, verifyGoogle, type SocialProfile } from '../lib/social'
 
 // The parts of the D1 binding this file uses.
 interface D1Stmt {
@@ -45,7 +45,6 @@ interface D1Database {
 interface Env {
   DB?: D1Database
   GOOGLE_CLIENT_ID?: string // defaults to DearIvy's own client
-  APPLE_CLIENT_ID?: string // the Services ID from the Apple Developer account, e.g. site.dearivy.signin
   FACEBOOK_APP_ID?: string // the App ID from developers.facebook.com
 }
 interface Context { request: Request; env: Env; params: { path?: string | string[] } }
@@ -93,7 +92,7 @@ function passwordKey(v: unknown): string {
   return v
 }
 
-// Accounts made with Google, Apple or Facebook have an empty salt and hash until a password is set.
+// Accounts made with Google or Facebook have an empty salt and hash until a password is set.
 const hasPassword = (r: Row) => r.hash !== ''
 
 async function publicUser(db: D1Database, r: Row) {
@@ -127,8 +126,8 @@ const SCHEMA = [
    )`,
   'CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id)',
   'CREATE TABLE IF NOT EXISTS login_fails (key TEXT PRIMARY KEY, count INTEGER NOT NULL, window_start INTEGER NOT NULL)',
-  `CREATE TABLE IF NOT EXISTS identities (   -- Google, Apple and Facebook accounts joined to a student
-     provider TEXT NOT NULL,            -- google | apple | facebook
+  `CREATE TABLE IF NOT EXISTS identities (   -- Google and Facebook accounts joined to a student
+     provider TEXT NOT NULL,            -- google | facebook
      subject TEXT NOT NULL,             -- the provider's id for the person
      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
      email TEXT,
@@ -249,7 +248,7 @@ async function login(db: D1Database, b: Record<string, unknown>) {
   if (!user || !same(h, user.hash)) {
     await noteFail(db, ident)
     if (user && !hasPassword(user)) {
-      const via = (await publicUser(db, user)).logins.map((p) => PROVIDER_NAME[p]).join(' or ') || 'Google, Apple or Facebook'
+      const via = (await publicUser(db, user)).logins.map((p) => PROVIDER_NAME[p]).join(' or ') || 'Google or Facebook'
       throw new HttpError(401, `This account signs in with ${via}. Use that button above, or set a password under Account once you’re in.`, 'no_password')
     }
     throw new HttpError(401, 'That username or email and password don’t match an account.', 'no_match')
@@ -282,11 +281,10 @@ async function checkPassword(me: Row, key: unknown) {
   if (!same(await hashKey(passwordKey(key), me.salt), me.hash)) throw new HttpError(403, 'That password isn’t right.', 'wrong_password')
 }
 
-// ---- Google, Apple and Facebook ----
+// ---- Google and Facebook ----
 
 const providerIds = (env: Env): ProviderIds => ({
   google: env.GOOGLE_CLIENT_ID?.trim() || GOOGLE_WEB_CLIENT_ID,
-  apple: env.APPLE_CLIENT_ID?.trim() || null,
   facebook: env.FACEBOOK_APP_ID?.trim() || null,
 })
 const PENDING_FOR = 30 * 60_000
@@ -300,7 +298,6 @@ async function verifySocial(env: Env, b: Record<string, unknown>): Promise<Socia
   if (typeof token !== 'string' || !token || token.length > 8192) throw new HttpError(400, `${PROVIDER_NAME[provider]} sign-in didn’t go through. Please try again.`)
   try {
     if (provider === 'google') return await verifyGoogle(token, id)
-    if (provider === 'apple') return await verifyApple(token, id, String(b.nonce ?? ''), String(b.name ?? ''))
     return await verifyFacebook(token, id)
   } catch (e) {
     if (e instanceof SocialError) throw new HttpError(401, e.message, 'social_failed')
@@ -415,7 +412,7 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
     }
     if (path === 'me/password' && m === 'POST') {
       const b = await body(req)
-      // A first password (for an account made with Google, Apple or Facebook) needs no current one.
+      // A first password (for an account made with Google or Facebook) needs no current one.
       if (hasPassword(me)) await checkPassword(me, b.key)
       const salt = randomHex(16)
       await db.batch([
@@ -431,7 +428,7 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
       if (!owner) await addIdentity(db, me.id, p)
       return json({ user: await publicUser(db, me) })
     }
-    const unlink = /^me\/logins\/(google|apple|facebook)$/.exec(path)
+    const unlink = /^me\/logins\/(google|facebook)$/.exec(path)
     if (unlink && m === 'DELETE') {
       const { logins } = await publicUser(db, me)
       if (!hasPassword(me) && logins.length <= 1) throw new HttpError(400, 'Set a password first, so you can still log in after disconnecting this.', 'last_login')

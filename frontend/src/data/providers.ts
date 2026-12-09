@@ -1,8 +1,8 @@
 // The outside accounts a student can sign in with, shared by the app and the account server.
 
-export type Provider = 'google' | 'apple' | 'facebook'
-export const PROVIDERS: Provider[] = ['google', 'apple', 'facebook']
-export const PROVIDER_NAME: Record<Provider, string> = { google: 'Google', apple: 'Apple', facebook: 'Facebook' }
+export type Provider = 'google' | 'facebook'
+export const PROVIDERS: Provider[] = ['google', 'facebook']
+export const PROVIDER_NAME: Record<Provider, string> = { google: 'Google', facebook: 'Facebook' }
 
 /** Which providers this copy of DearIvy can use, with the public ID each one needs (null when not set up). */
 export type ProviderIds = Record<Provider, string | null>

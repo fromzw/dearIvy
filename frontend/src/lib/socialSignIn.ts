@@ -1,11 +1,11 @@
-// Signing in with Google, Apple or Facebook. Each provider's own script opens its sign-in pop-up and
+// Signing in with Google or Facebook. Each provider's own script opens its sign-in pop-up and
 // hands back a token, which goes to DearIvy's server to be checked (functions/lib/social.ts).
 // The scripts are loaded when the buttons appear, because browsers block pop-ups that open late.
 import { FACEBOOK_GRAPH, type Provider, type ProviderIds } from '../data/providers'
 import { googleSignInToken, preloadGoogleScript } from './googleClassroom'
 
 /** What the server needs to check one sign-in. */
-export interface SocialCredential { provider: Provider; token: string; nonce?: string; name?: string }
+export interface SocialCredential { provider: Provider; token: string }
 
 /** Social sign-in needs a web page the providers know (dearivy.site), so the desktop app uses passwords. */
 export const socialAvailable = () => /^https?:$/.test(location.protocol) && location.hostname !== 'tauri.localhost'
@@ -20,32 +20,7 @@ function loadScript(src: string, ready: () => boolean): Promise<void> {
   })
 }
 
-// ---- Apple ----
-
-interface AppleSignInResult { authorization: { id_token: string }; user?: { name?: { firstName?: string; lastName?: string }; email?: string } }
-interface AppleId { auth: { init: (c: Record<string, unknown>) => void; signIn: () => Promise<AppleSignInResult> } }
-declare global { interface Window { AppleID?: AppleId; FB?: Fb; fbAsyncInit?: () => void } }
-
-let apple: Promise<void> | null = null
-const loadApple = () => (apple ??= loadScript('https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js', () => Boolean(window.AppleID))
-  .catch((e) => { apple = null; throw e }))
-
-async function appleCredential(clientId: string): Promise<SocialCredential> {
-  await loadApple()
-  const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join('')
-  // The redirect address must be listed under the Services ID's Return URLs, even though the pop-up never uses it.
-  window.AppleID!.auth.init({ clientId, scope: 'name email', redirectURI: `${location.origin}/`, usePopup: true, nonce, state: nonce })
-  try {
-    const r = await window.AppleID!.auth.signIn()
-    const name = [r.user?.name?.firstName, r.user?.name?.lastName].filter(Boolean).join(' ')
-    return { provider: 'apple', token: r.authorization.id_token, nonce, name }
-  } catch (e) {
-    const code = (e as { error?: string }).error
-    throw new Error(code === 'popup_closed_by_user' || code === 'user_cancelled_authorize' ? 'The Apple window was closed before signing in finished.'
-      : code === 'popup_blocked_by_browser' ? 'Your browser blocked the Apple sign-in window. Allow pop-ups for this site and try again.'
-        : 'Apple couldn’t complete the sign-in.')
-  }
-}
+declare global { interface Window { FB?: Fb } }
 
 // ---- Facebook ----
 
@@ -71,7 +46,6 @@ async function facebookCredential(appId: string): Promise<SocialCredential> {
 export function preloadSocial(ids: ProviderIds) {
   if (!socialAvailable()) return
   if (ids.google) preloadGoogleScript()
-  if (ids.apple) void loadApple().catch(() => {})
   if (ids.facebook) void loadFacebook(ids.facebook).catch(() => {})
 }
 
@@ -80,7 +54,6 @@ export async function socialCredential(provider: Provider, ids: ProviderIds): Pr
   const id = ids[provider]
   if (!id) throw new Error('That sign-in option isn’t switched on yet.')
   if (provider === 'google') return { provider, token: await googleSignInToken(id) }
-  if (provider === 'apple') return appleCredential(id)
   return facebookCredential(id)
 }
 

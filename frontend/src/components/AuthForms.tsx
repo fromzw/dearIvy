@@ -60,7 +60,7 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [forgot, setForgot] = useState(false)
-  // A first Google, Apple or Facebook sign-in, waiting for a username and birthday.
+  // A first Google or Facebook sign-in, waiting for a username and birthday.
   const [pending, setPending] = useState<SocialPending | null>(null)
   const minor = /^\d{4}-\d{2}-\d{2}$/.test(birthday) && ageFrom(birthday) < 18 && ageFrom(birthday) >= 13
 
