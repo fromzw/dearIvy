@@ -49,6 +49,12 @@ export interface Prefs {
   bg: Background
   styleModes: Mode[] // which modes show the background and appearance settings below
   focusMin: number
+  shortMin: number // short break (FR2)
+  longMin: number // long break
+  longEvery: number // focus intervals before a long break
+  breakAlerts: boolean // chime and notify when a break starts and 30 s before it ends (C6)
+  reviewReminders: boolean // remind once a day when cards are due (E3)
+  reminderAt: string // the time of day for the review reminder, HH:MM
   cardTiming: CardTiming
   dailyReviews: number // the daily review target (FR13): most cards in a day's review queue
   reduceTransparency: boolean
@@ -75,8 +81,16 @@ export interface Prefs {
   showQuote: boolean // false folds Ivy's motivation card down to a small button
 }
 
+// Timer choices (FR2): the report's defaults are 25, 5 and 15 minutes, and a long break after every fourth interval.
+export const focusLengths = [15, 25, 30, 45, 60]
+export const shortBreaks = [3, 5, 10]
+export const longBreaks = [10, 15, 20, 30]
+export const longEveryChoices = [2, 3, 4, 5, 6]
+export const reminderTimes = ['08:00', '13:00', '17:00', '19:00', '21:00']
+
 export const defaultPrefs: Prefs = {
-  theme: 'Ivy', bg: 'Chrome', styleModes: ['focus', 'review', 'ivy'], focusMin: 25, cardTiming: 'after', dailyReviews: 50,
+  theme: 'Ivy', bg: 'Chrome', styleModes: ['focus', 'review', 'ivy'], focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4,
+  breakAlerts: true, reviewReminders: true, reminderAt: '19:00', cardTiming: 'after', dailyReviews: 50,
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
   motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', clock: 'Ring', accentShift: false, power: 'Auto',
@@ -105,6 +119,13 @@ export function loadPrefs(): Prefs {
     if (!clockStyles.includes(p.clock)) p.clock = defaultPrefs.clock
     if (!powerModes.includes(p.power)) p.power = defaultPrefs.power
     if (typeof p.showQuote !== 'boolean') p.showQuote = defaultPrefs.showQuote
+    if (!focusLengths.includes(p.focusMin)) p.focusMin = defaultPrefs.focusMin
+    if (!shortBreaks.includes(p.shortMin)) p.shortMin = defaultPrefs.shortMin
+    if (!longBreaks.includes(p.longMin)) p.longMin = defaultPrefs.longMin
+    if (!longEveryChoices.includes(p.longEvery)) p.longEvery = defaultPrefs.longEvery
+    if (typeof p.breakAlerts !== 'boolean') p.breakAlerts = defaultPrefs.breakAlerts
+    if (typeof p.reviewReminders !== 'boolean') p.reviewReminders = defaultPrefs.reviewReminders
+    if (!reminderTimes.includes(p.reminderAt)) p.reminderAt = defaultPrefs.reminderAt
     if (p.reduceTransparency) { p.glass = 'Solid'; p.reduceTransparency = false }
     if (!backgrounds.includes(p.bg) || (p.bg === 'Custom' && !p.customBg)) p.bg = defaultPrefs.bg
     return p
