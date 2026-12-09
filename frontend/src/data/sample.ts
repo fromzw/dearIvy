@@ -1,18 +1,12 @@
 // Sample data for the screens other than the Focus note (Figures 4.3 to 4.13).
 // Shapes follow the ERD; every number here is illustrative until the API exists.
 import type { Rating } from './mock'
-import type { SupportLevel } from './mockApi'
+import type { SupportLevel } from '../learning/engines'
 
 export const student = { name: 'Zhen Wei', email: 'student@example.com', ageGroup: '18 to 24', joined: 'September 2026' }
 
-export interface Topic { id: number; name: string; mastery: number; level: SupportLevel }
-export const topics: Topic[] = [
-  { id: 1, name: 'Data Structures', mastery: 0.96, level: 'mastered' },
-  { id: 2, name: 'Database Normalisation', mastery: 0.68, level: 'progressing' },
-  { id: 3, name: 'Biology', mastery: 0.3, level: 'progressing' },
-  { id: 4, name: 'Networking Basics', mastery: 0.34, level: 'struggling' },
-  { id: 5, name: 'Statistics', mastery: 0.22, level: 'struggling' },
-]
+/** A topic on the dashboard: its BKT mastery and support level ('new' before its first card is rated). */
+export interface Topic { id: number; name: string; mastery: number; level: SupportLevel | 'new'; tier: number }
 
 export const today = { focusMin: 75, streakDays: 5, reviewsDue: 7, cardsThisWeek: 142 }
 
@@ -48,26 +42,21 @@ export interface ReviewCard {
   tier: number
   question: string
   answer: string
-  intervals: Record<Rating, string>
+  hint?: string
 }
 export const reviewQueue: ReviewCard[] = [
   { id: 1, topic: 'Database Normalisation', tier: 1, question: 'What does it mean for a table to be in First Normal Form?',
-    answer: 'Every column holds a single, atomic value and there are no repeating groups.', intervals: { again: '<1 day', hard: '2 days', good: '4 days', easy: '9 days' } },
+    answer: 'Every column holds a single, atomic value and there are no repeating groups.' },
   { id: 2, topic: 'Networking Basics', tier: 1, question: 'Which layer of the TCP/IP model does IP belong to?',
-    answer: 'The Internet (network) layer.', intervals: { again: '<1 day', hard: '1 day', good: '3 days', easy: '7 days' } },
+    answer: 'The Internet (network) layer.' },
   { id: 3, topic: 'Database Normalisation', tier: 2, question: 'Why must transitive dependencies be removed to reach 3NF?',
-    answer: 'Because a non-key attribute would depend on another non-key attribute, so the same fact is stored many times and updates can become inconsistent.',
-    intervals: { again: '<1 day', hard: '2 days', good: '5 days', easy: '11 days' } },
-  { id: 4, topic: 'Biology', tier: 1, question: 'Where in the cell does glycolysis take place?',
-    answer: 'In the cytoplasm.', intervals: { again: '<1 day', hard: '2 days', good: '3 days', easy: '8 days' } },
+    answer: 'Because a non-key attribute would depend on another non-key attribute, so the same fact is stored many times and updates can become inconsistent.' },
   { id: 5, topic: 'Statistics', tier: 2, question: 'What does a p-value of 0.03 tell you?',
-    answer: 'If the null hypothesis were true, a result at least this extreme would occur about 3% of the time.', intervals: { again: '<1 day', hard: '1 day', good: '2 days', easy: '6 days' } },
+    answer: 'If the null hypothesis were true, a result at least this extreme would occur about 3% of the time.' },
   { id: 6, topic: 'Data Structures', tier: 4, question: 'Why is a hash table lookup O(1) on average but O(n) in the worst case?',
-    answer: 'On average keys spread evenly across buckets, but if many keys collide into one bucket the lookup has to scan all of them.',
-    intervals: { again: '<1 day', hard: '6 days', good: '18 days', easy: '41 days' } },
+    answer: 'On average keys spread evenly across buckets, but if many keys collide into one bucket the lookup has to scan all of them.' },
   { id: 7, topic: 'Networking Basics', tier: 2, question: 'Why does TCP use a three-way handshake?',
-    answer: 'So both sides agree on starting sequence numbers and confirm that each can send and receive before data flows.',
-    intervals: { again: '<1 day', hard: '1 day', good: '3 days', easy: '7 days' } },
+    answer: 'So both sides agree on starting sequence numbers and confirm that each can send and receive before data flows.' },
 ]
 
 export interface Slide { kicker: string; title: string; bullets: string[] }

@@ -1,7 +1,7 @@
 import { IvyMark } from '../components/IvyMark'
 import { student, today, type Topic } from '../data/sample'
 
-const levelText = { struggling: 'Struggling', progressing: 'Progressing', mastered: 'Mastered' }
+const levelText = { new: 'Not started', struggling: 'Struggling', progressing: 'Progressing', mastered: 'Mastered' }
 
 function hm(min: number) {
   const h = Math.floor(min / 60)
@@ -15,7 +15,9 @@ export function dashboardTitle(hour: number, name = student.name) {
 
 /** Dashboard (Figure 4.6): today at a glance and every topic's mastery with its support level in words. */
 export function Dashboard({ topics, focusMin, reviewsDue, onReview }: { topics: Topic[]; focusMin: number; reviewsDue: number; onReview: () => void }) {
-  const next = [...topics].sort((a, b) => a.mastery - b.mastery)[0]
+  // The next focus is the weakest topic the student has started; until then, the first one.
+  const started = topics.filter((t) => t.level !== 'new')
+  const next = [...started].sort((a, b) => a.mastery - b.mastery)[0] ?? topics[0]
   return (
     <>
       <div className="stats">
@@ -33,11 +35,18 @@ export function Dashboard({ topics, focusMin, reviewsDue, onReview }: { topics: 
             <span className="bar" role="meter" aria-valuenow={Math.round(t.mastery * 100)} aria-valuemin={0} aria-valuemax={100} aria-label={`${t.name} mastery`}>
               <span style={{ width: `${t.mastery * 100}%` }} />
             </span>
-            <span className="small topic-val"><b>{Math.round(t.mastery * 100)}%</b> <span className={`lvl lvl-${t.level}`}>{levelText[t.level]}</span></span>
+            <span className="small topic-val" title={`Card difficulty tier ${t.tier} of 5`}><b>{Math.round(t.mastery * 100)}%</b> <span className={`lvl lvl-${t.level}`}>{levelText[t.level]}</span></span>
           </li>
         ))}
       </ul>
-      <p className="ivy-note"><IvyMark mood="empathetic" size={18} /> {next.name} is your next focus. I’ll add hints and suggest an extra Pomodoro there.</p>
+      {next && (
+        <p className="ivy-note"><IvyMark mood="empathetic" size={18} />{' '}
+          {next.level === 'new' ? `Start with ${next.name}: finish a part and I’ll check in with a few cards.`
+            : next.level === 'struggling' ? `${next.name} is your next focus. I’ll add hints and suggest an extra Pomodoro there.`
+              : next.level === 'mastered' ? 'Every topic you’ve started is mastered. Time for something new?'
+                : `${next.name} is your next focus. A review or another part will lift it.`}
+        </p>
+      )}
     </>
   )
 }

@@ -176,18 +176,19 @@ export function build(m: Pick<Material, 'num' | 'title'>, x: Extracted): Pick<Ma
 
 export function toNote(m: Material): Note {
   const byPart = (i: number): StudyCard[] => m.cards.filter((c) => c.section === i)
-    .map((c) => ({ id: c.id, tier: c.tier, question: c.question, answer: c.answer, hint: c.hint, intervals: { again: '1d', hard: '2d', good: '3d', easy: '7d' } }))
-  return { id: m.num, topic: m.topic, title: m.title, subChapters: m.sections.map((s, i) => ({ id: m.num * 100 + i, title: s.title, paragraphs: s.paragraphs, blocks: s.blocks, cards: byPart(i) })) }
+    .map((c) => ({ id: c.id, tier: c.tier, question: c.question, answer: c.answer, hint: c.hint }))
+  return { id: m.num, topic: topicName(m), title: m.title, subChapters: m.sections.map((s, i) => ({ id: m.num * 100 + i, title: s.title, paragraphs: s.paragraphs, blocks: s.blocks, cards: byPart(i) })) }
 }
 
 export function toReview(ms: Material[]): ReviewCard[] {
   return ms.filter((m) => m.status === 'ready').flatMap((m) => m.cards.map((c) => ({
-    id: c.id, topic: m.topic === MY_NOTES ? m.title : m.topic, tier: c.tier, question: c.question, answer: c.answer,
-    intervals: { again: '<1 day', hard: '1 day', good: '3 days', easy: '7 days' },
+    id: c.id, topic: topicName(m), tier: c.tier, question: c.question, answer: c.answer, hint: c.hint,
   })))
 }
 
 export const MY_NOTES = 'My notes'
+/** The topic a file's cards count towards: its Classroom course, or the file itself for the student's own notes. */
+export const topicName = (m: Pick<Material, 'topic' | 'title'>) => (m.topic === MY_NOTES ? m.title : m.topic)
 
 // ---------- storage (IndexedDB) ----------
 
