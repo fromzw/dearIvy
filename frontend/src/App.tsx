@@ -35,7 +35,9 @@ import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
-import { listenLink, newChannel, sendGone, sendPong, sendState, type LinkState } from './phone/link'
+import { listenLink, newChannel, sendGone, sendPong, sendRemember, sendState, sendUnpaired, type LinkState } from './phone/link'
+import { CODE_LIFE_MS, encodePair, pairPayload } from './phone/pairing'
+import { addRemembered, forgetRemembered, listenHome, loadRemembered, newKey, post as postHome } from './phone/remember'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
 import { animatedBgs, defaultPrefs, loadPrefs, savePrefs, themes, type Mode, type Page, type Prefs, type Variant } from './prefs'
@@ -199,12 +201,24 @@ export default function App() {
   // interval resets, whether focus was already running, was restarted here, or began after a break.
   // Pairing is required for Focus, Lecture and Review; Ivy mode works without a phone.
   // Every page load starts unpaired. Refreshing or closing the laptop page tells the phone, which unpairs too,
-  // so the student has to scan a new code.
-  const [phoneChannel, setPhoneChannel] = useState<string | null>(null)
+  // so the student has to scan a new code (or a remembered phone reconnects by itself).
+  // Each pairing code has its own new channel and lasts two minutes. Whenever the phone unpairs, from either side,
+  // or the code runs out, the laptop makes a new one, so a phone never sees a code it has already used.
+  const [phoneCode, setPhoneCode] = useState<{ channel: string; expires: number } | null>(null)
+  const phoneChannel = phoneCode?.channel ?? null
   const [phonePaired, setPhonePaired] = useState(false)
   const [phoneAway, setPhoneAway] = useState(false)
   const needPhone = mode !== 'ivy' && !phonePaired
-  useEffect(() => { if ((page === 'phone' || needPhone) && !phoneChannel) setPhoneChannel(newChannel()) }, [page, needPhone, phoneChannel])
+  const renewPhoneCode = useCallback(() => setPhoneCode((old) => {
+    if (old) sendGone(old.channel) // a phone still holding the old code goes back to its scanner
+    return { channel: newChannel(), expires: Date.now() + CODE_LIFE_MS }
+  }), [])
+  useEffect(() => { if ((page === 'phone' || needPhone) && !phoneCode) renewPhoneCode() }, [page, needPhone, phoneCode, renewPhoneCode])
+  useEffect(() => {
+    if (!phoneCode || phonePaired) return
+    const t = window.setTimeout(renewPhoneCode, Math.max(0, phoneCode.expires - Date.now()))
+    return () => window.clearTimeout(t)
+  }, [phoneCode, phonePaired, renewPhoneCode])
   useEffect(() => {
     if (!phoneChannel) return
     const bye = () => sendGone(phoneChannel)
@@ -219,22 +233,56 @@ export default function App() {
     reset: lostOnPhone ? lost : null,
     mode,
   })
-  const phoneRef = useRef({ timer, onLeave, lost, lostOnPhone, phoneState })
-  phoneRef.current = { timer, onLeave, lost, lostOnPhone, phoneState }
+  const phonePair = () => pairPayload({ remaining: timer.remaining, running: timer.running, onBreak: timer.phase !== 'focus', label: phoneLabel }, phoneCode)
+  const phoneRef = useRef({ timer, onLeave, lost, lostOnPhone, phoneState, phonePair })
+  phoneRef.current = { timer, onLeave, lost, lostOnPhone, phoneState, phonePair }
   const resetForPhone = useCallback(() => {
     const { timer: t, onLeave: leave } = phoneRef.current
     if (t.running && t.phase === 'focus') { setLostOnPhone(true); leave() }
   }, [])
+  // Remembered phones (remember.ts): the key of the current pairing, if it is a remembered phone, and the code
+  // last handed to a remembered phone, so its hello can be matched to it.
+  const [rememberedPhones, setRememberedPhones] = useState(() => loadRemembered('phones'))
+  const [phoneKey, setPhoneKey] = useState<string | null>(null)
+  const offered = useRef<{ channel: string; key: string } | null>(null)
+  const askedToRemember = useRef<string | null>(null)
+  // The phone left: forget this pairing and show a new code.
+  const phoneLeft = useCallback(() => {
+    setPhonePaired(false); setPhoneAway(false); setPhoneKey(null)
+    setPhoneCode({ channel: newChannel(), expires: Date.now() + CODE_LIFE_MS })
+  }, [])
+  // Unpaired here: tell the phone, which goes back to its scanner and doesn't reconnect by itself.
   const unpairPhone = useCallback(() => {
-    setPhoneChannel((old) => { if (old) sendGone(old); return newChannel() })
-    setPhonePaired(false); setPhoneAway(false)
+    setPhoneCode((old) => { if (old) sendUnpaired(old.channel); return { channel: newChannel(), expires: Date.now() + CODE_LIFE_MS } })
+    setPhonePaired(false); setPhoneAway(false); setPhoneKey(null)
+  }, [])
+  const rememberPhone = useCallback(() => {
+    if (!phoneChannel) return
+    const key = newKey()
+    askedToRemember.current = key
+    sendRemember(phoneChannel, key)
+  }, [phoneChannel])
+  const forgetPhone = useCallback((key: string) => {
+    forgetRemembered('phones', key)
+    setRememberedPhones(loadRemembered('phones'))
+    setPhoneKey((k) => (k === key ? null : k))
   }, [])
   useEffect(() => {
     if (!phoneChannel) return
-    const stop = listenLink(phoneChannel, { ping: (t) => sendPong(phoneChannel, t), event: (e) => {
+    const stop = listenLink(phoneChannel, { ping: (t) => sendPong(phoneChannel, t), remembered: (name) => {
+      const key = askedToRemember.current
+      if (!key) return
+      askedToRemember.current = null
+      addRemembered('phones', { key, name, added: Date.now() })
+      setRememberedPhones(loadRemembered('phones'))
+      setPhoneKey(key)
+    }, event: (e) => {
       const r = phoneRef.current
-      if (e === 'hello') { setPhonePaired(true); setPhoneAway(false); sendState(phoneChannel, r.phoneState()) }
-      else if (e === 'unpair') { setPhonePaired(false); setPhoneAway(false) }
+      if (e === 'hello') {
+        setPhonePaired(true); setPhoneAway(false); sendState(phoneChannel, r.phoneState())
+        setPhoneKey(offered.current?.channel === phoneChannel ? offered.current.key : null)
+      }
+      else if (e === 'unpair') phoneLeft()
       else if (e === 'away') setPhoneAway(true)
       else if (e === 'back' || e === 'locked') setPhoneAway(false) // a locked phone isn't being used
       else if (e === 'reset') resetForPhone()
@@ -243,10 +291,26 @@ export default function App() {
         if (r.lost !== null && r.lostOnPhone) { setLost(null); setLostOnPhone(false); setMood('welcome') }
         if (e === 'restart' && !r.timer.running) r.timer.start()
         if (e === 'end' && r.timer.running) r.timer.pause()
+        if (e === 'end') phoneLeft() // End on the phone takes it back to its scanner
       }
     } })
     return stop
-  }, [phoneChannel, resetForPhone])
+  }, [phoneChannel, resetForPhone, phoneLeft])
+  // While no phone is paired, wait on each remembered phone's home channel and hand a fresh code to the one that
+  // knocks. "R" on opening wakes a phone that is already waiting on its scan screen.
+  useEffect(() => {
+    if (phonePaired || !phoneChannel || !rememberedPhones.length) return
+    return listenHome(rememberedPhones.map((p) => p.key), (key, m) => {
+      if (m.kind === 'K') {
+        if (offered.current?.channel === phoneChannel && offered.current.key !== key) return // one phone per code
+        offered.current = { channel: phoneChannel, key }
+        postHome(key, 'J|' + encodePair(phoneRef.current.phonePair()))
+      } else if (m.kind === 'F') {
+        forgetRemembered('phones', key, false)
+        setRememberedPhones(loadRemembered('phones'))
+      }
+    }, (key) => postHome(key, 'R'))
+  }, [phonePaired, phoneChannel, rememberedPhones])
   const focusRunning = timer.running && timer.phase === 'focus'
   // Lecture and Review have no timer, so leaving the phone's focus screen there covers the laptop until it's back.
   const [phoneGone, setPhoneGone] = useState(false)
@@ -386,18 +450,19 @@ export default function App() {
             {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')}
               onOpenNote={() => { if (activeNote !== note) { setActiveNote(note); setSubIdx(0); setFinished(new Set()) } goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
-            {page === 'phone' && phoneChannel && <PhoneFocus channel={phoneChannel} paired={phonePaired}
-              onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />}
+            {page === 'phone' && phoneCode && <PhoneFocus code={phoneCode} paired={phonePaired} remembered={rememberedPhones} currentKey={phoneKey}
+              onRemember={rememberPhone} onForget={forgetPhone} onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />}
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account user={user} setUser={setUser} onAlert={setAlert} spotifyNotice={spotifyNotice}
               onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }}
               spotifyUrl={prefs.spotifyUrl} onPlaySpotify={(spotifyUrl) => { spotifyFull.activate(); setPrefs({ spotifyUrl }) }} spotifyFull={spotifyFull}
               exportExtra={() => ({ settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, cardRatings: ratings, focusMinutesThisVisit: focusedMin })} />}
           </Panel>
-        ) : needPhone && phoneChannel ? (
+        ) : needPhone && phoneCode ? (
           <Panel title="Pair your phone to begin" onClose={() => goMode('ivy')} wide>
             <p className="pair-gate">Focus, Lecture and Review need your phone on the DearIvy timer, so it stays out of reach while you study. Ivy mode works without it.</p>
-            <PhoneFocus channel={phoneChannel} paired={false} onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining}
+            <PhoneFocus code={phoneCode} paired={false} remembered={rememberedPhones} currentKey={null}
+              onRemember={rememberPhone} onForget={forgetPhone} onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining}
               running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />
             <UploadPrompt files={library} onClassroom={() => openPage('notes')} />
             <div className="panel-actions"><button className="btn btn-ghost" onClick={() => goMode('ivy')}>Go to Ivy mode</button></div>
