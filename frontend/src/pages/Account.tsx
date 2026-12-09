@@ -31,6 +31,7 @@ export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpo
         <p className="muted account-intro">Log in or create an account to keep your profile, connect Spotify and Google Classroom, and get your study records back on another visit.</p>
         <AuthForms onDone={setUser} />
         <ResetRow onAlert={onAlert} onReset={onReset} />
+        <p className="muted small account-note legal-links"><a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a></p>
       </div>
     )
   }
@@ -48,6 +49,7 @@ export function Account({ user, setUser, onAlert, onReset, spotifyUrl, onPlaySpo
       </div>
       <ResetRow onAlert={onAlert} onReset={onReset} />
       <DeleteRow user={user} onAlert={onAlert} onDeleted={() => setUser(null)} />
+      <p className="muted small account-note legal-links"><a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a></p>
     </div>
   )
 }

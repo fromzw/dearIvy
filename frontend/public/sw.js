@@ -16,6 +16,8 @@ self.addEventListener('fetch', (e) => {
   if (req.headers.has('authorization') || /(^|\.)(spotify\.com|scdn\.co|google\.com|googleapis\.com|googleusercontent\.com)$/.test(new URL(req.url).hostname)) return
   // Pages: network first so updates arrive, cache when offline.
   if (req.mode === 'navigate') {
+    // Standalone pages (privacy, terms) are fetched as they are and never stand in for the app.
+    if (/\.html$/.test(new URL(req.url).pathname) && !/\/index\.html$/.test(new URL(req.url).pathname)) return
     e.respondWith(fetch(req).then((res) => { caches.open(CACHE).then((c) => c.put('./index.html', res.clone())); return res }).catch(() => caches.match('./index.html')))
     return
   }
