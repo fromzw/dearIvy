@@ -1,7 +1,7 @@
 import type { Block } from '../lib/extract'
 
 // Sample data until the FastAPI endpoints exist. Shapes follow the report's ERD (Figure 4.10).
-export type Rating = 'again' | 'hard' | 'good' | 'easy'
+export type { Rating } from '../learning/engines'
 
 export interface StudyCard {
   id: number
@@ -9,8 +9,6 @@ export interface StudyCard {
   question: string
   answer: string
   hint: string
-  // Next interval per rating, as returned by the API (the client does no FSRS maths).
-  intervals: Record<Rating, string>
 }
 
 export interface SubChapter {
@@ -49,21 +47,18 @@ export const note: Note = {
           question: 'Where in the cell does glycolysis take place?',
           answer: 'In the cytoplasm.',
           hint: 'It happens before the mitochondria are involved.',
-          intervals: { again: '1d', hard: '2d', good: '3d', easy: '8d' },
         },
         {
           id: 102, tier: 2,
           question: 'What is the net ATP gain from glycolysis for one glucose molecule, and why is it not four?',
           answer: 'A net gain of two ATP: four are produced, but two are used up in the early steps to phosphorylate glucose.',
           hint: 'Think about the investment phase and the payoff phase.',
-          intervals: { again: '1d', hard: '2d', good: '3d', easy: '8d' },
         },
         {
           id: 103, tier: 3,
           question: 'Why must NAD+ be regenerated when oxygen is not available?',
           answer: 'Glycolysis needs NAD+ to accept electrons. Without oxygen, converting pyruvate to lactate or ethanol turns NADH back into NAD+, so glycolysis can keep producing ATP.',
           hint: 'What would happen to glycolysis if all the NAD+ became NADH?',
-          intervals: { again: '1d', hard: '2d', good: '3d', easy: '8d' },
         },
       ],
     },

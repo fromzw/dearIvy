@@ -19,11 +19,14 @@ import { StudyCardModal } from './components/StudyCardModal'
 import { note, type Note, type Rating } from './data/mock'
 import { setNotePassages } from './data/chatApi'
 import { setLibraryOwner, toNote, toReview, useLibrary, type Material } from './data/library'
-import { rateCard, resetTopic, topicState, type SupportLevel } from './data/mockApi'
+import { selectCards, type SupportLevel } from './learning/engines'
+import {
+  intervalLabels, learnerNow, markShown, noteSupport, rate, ratingsThisWeek, resetTopics, reviewQueue as dueQueue, setLearnerOwner, topicOf, useLearner, wasShown,
+} from './learning/learner'
 import { QuoteCard } from './components/QuoteCard'
 import { applyFont } from './fonts'
 import { useQuietMode } from './hooks/useQuietMode'
-import { notes, reviewQueue, topics as sampleTopics, week } from './data/sample'
+import { notes, reviewQueue, week, type ReviewCard, type Topic } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
@@ -70,7 +73,7 @@ const pageTitles: Record<Page, string> = {
   dashboard: 'Dashboard', notes: 'Notes & cards', reports: 'This week', phone: 'Phone focus mode', settings: 'Settings', account: 'Account',
 }
 
-const levelText = (l: SupportLevel) => l[0].toUpperCase() + l.slice(1)
+const levelText = (l: SupportLevel | null) => (l ? l[0].toUpperCase() + l.slice(1) : 'Not started')
 
 export default function App() {
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs)
@@ -128,6 +131,9 @@ export default function App() {
   // The student's own files (uploads and Google Classroom imports), kept per account on this device.
   const library = useLibrary()
   useEffect(() => { void setLibraryOwner(user?.id ?? 'guest') }, [user?.id])
+  // Each student's learner model (mastery, tiers, card schedules) is kept apart, like their notes.
+  setLearnerOwner(user?.id ?? 'guest')
+  const learner = useLearner()
   useEffect(() => {
     // Ivy's chat searches the files a few sentences at a time, so answers stay short and point to the right part.
     setNotePassages(library.filter((m) => m.status === 'ready').flatMap((m) => m.sections.flatMap((s) => s.paragraphs.flatMap((p) => {
@@ -143,8 +149,15 @@ export default function App() {
   const decks = useMemo(() => [sampleDeck, ...library.filter((m) => m.status === 'ready' && m.slides.length).map(deckFrom)], [library])
   const [deckId, setDeckId] = useState('sample')
   const deck = decks.find((d) => d.id === deckId) ?? sampleDeck
-  // Like a daily new-card limit: today's queue adds up to 20 cards drafted from the student's own files.
-  const queue = useMemo(() => [...toReview(library).slice(-20), ...reviewQueue], [library])
+  // Every card the student can meet: their own files first, then the sample note and sample deck.
+  const catalog = useMemo<ReviewCard[]>(() => [
+    ...toReview(library),
+    ...note.subChapters.flatMap((s) => s.cards.map((c) => ({ id: c.id, topic: note.topic, tier: c.tier, question: c.question, answer: c.answer, hint: c.hint }))),
+    ...reviewQueue,
+  ], [library])
+  // Today's queue (Section 4.8.6), worked out live for the counts and fixed when a review session starts.
+  const dueNow = useMemo(() => dueQueue(learner, catalog), [learner, catalog])
+  const [queue, setQueue] = useState<ReviewCard[]>([])
   const [reading, setReading] = useState(false)
   const [subIdx, setSubIdx] = useState(0)
   const [finished, setFinished] = useState<Set<number>>(new Set())
@@ -154,12 +167,11 @@ export default function App() {
   const [lostOnPhone, setLostOnPhone] = useState(false)
   const [mood, setMood] = useState<IvyMood>('welcome')
   const [alert, setAlert] = useState(false)
-  const [mastery, setMastery] = useState(topicState().mastery)
-  const [level, setLevel] = useState<SupportLevel>('progressing')
+  const [popup, setPopup] = useState<{ sub: number; title: string; topic: string; cards: Note['subChapters'][number]['cards'] } | null>(null)
   const [slide, setSlide] = useState(1)
   const [reviewed, setReviewed] = useState(Number(params.get('reviewed') ?? 0))
   const [revealed, setRevealed] = useState(false)
-  const [ratings, setRatings] = useState<Record<Rating, number>>({ again: 0, hard: 0, good: 0, easy: 0 })
+  const ratings = useMemo<Record<Rating, number>>(() => ratingsThisWeek(learner), [learner])
   const [focusedMin, setFocusedMin] = useState(0)
 
   const settings = useMemo(() => fast
@@ -188,6 +200,19 @@ export default function App() {
       setPendingCards(null)
     }
   }, [pendingCards, prefs.cardTiming, timer.phase, timer.running])
+
+  // Card selection (Section 4.8.2): three cards at the topic's tier, four with hints for a Struggling topic.
+  useEffect(() => {
+    if (showCards === null) return
+    const s = activeNote.subChapters.find((x) => x.id === showCards)
+    setShowCards(null)
+    if (!s?.cards.length) return
+    const now = learnerNow()
+    const t = topicOf(now, activeNote.topic)
+    const cards = selectCards(s.cards, t.tier, t.level ?? 'progressing', (id) => Boolean(now.cards[id]))
+    markShown(s.id)
+    setPopup({ sub: s.id, title: s.title, topic: activeNote.topic, cards })
+  }, [showCards, activeNote])
 
   // The guard is off in Ivy mode, the relaxed one (Section 4.2.3).
   const guardActive = prefs.guardOn && mode !== 'ivy' && timer.running && timer.phase === 'focus'
@@ -373,10 +398,10 @@ export default function App() {
   const finish = () => {
     setFinished(new Set(finished).add(sub.id))
     setMood('welcome')
-    if (sub.cards.length) setPendingCards(sub.id)
+    // The pop-up appears once for each sub-chapter (CardShown, FR6); a topic reset clears the flag.
+    if (sub.cards.length && !wasShown(learnerNow(), sub.id)) setPendingCards(sub.id)
   }
   const nextUnread = activeNote.subChapters.findIndex((s) => !finished.has(s.id))
-  const cardSub = useMemo(() => activeNote.subChapters.find((s) => s.id === showCards), [showCards, activeNote])
   const studyMaterial = (m: Material) => {
     setActiveNote(toNote(m)); setSubIdx(0); setFinished(new Set()); setPendingCards(null); setShowCards(null)
     setMode('focus'); setPage(null); setReading(true)
@@ -401,7 +426,26 @@ export default function App() {
   const menuLocked = timer.phase === 'focus' && (timer.running || timer.progress > 0)
   const closeMenuCb = useCallback(() => setMenuOpen(false), [])
 
-  const topics = sampleTopics.map((t) => (t.name === note.topic ? { ...t, mastery, level } : t))
+  // Every topic the student has cards in, with its live mastery, support level and tier.
+  const topics = useMemo<Topic[]>(() => {
+    const names = [...new Set([...catalog.map((c) => c.topic), ...Object.keys(learner.topics)])]
+    return names.map((name, i) => {
+      const t = topicOf(learner, name)
+      return { id: i + 1, name, mastery: t.mastery, level: t.level ?? 'new', tier: t.tier }
+    })
+  }, [catalog, learner])
+  const noteTopic = topicOf(learner, activeNote.topic)
+  // Entering Review fixes today's queue, so it doesn't reshuffle while the student works through it.
+  const firstReview = useRef(true)
+  useEffect(() => {
+    if (mode !== 'review') return
+    setQueue(dueQueue(learnerNow(), catalog))
+    if (!firstReview.current || !params.get('reviewed')) setReviewed(0)
+    firstReview.current = false
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode])
+  const showMood = (r: { level: SupportLevel; firstMastered: boolean }) =>
+    setMood(r.level === 'struggling' ? 'empathetic' : r.level === 'mastered' && r.firstMastered ? 'celebrate' : 'welcome')
   const effMood: IvyMood = alert ? 'alert' : mood
 
   // Zone 7: Ivy's one-line hint, worded for the mode and her current state (Table 4.3).
@@ -419,12 +463,12 @@ export default function App() {
   const stat = mode === 'lecture'
     ? { value: (deck.start + slide) / deck.total, title: deck.title, sub: `Slides covered · ${deck.start + slide} of ${deck.total}` }
     : mode === 'review'
-      ? { value: Math.min(1, reviewed / queue.length), title: 'Today’s reviews', sub: `${Math.min(reviewed, queue.length)} of ${queue.length} done` }
+      ? { value: queue.length ? Math.min(1, reviewed / queue.length) : 1, title: 'Today’s reviews', sub: `${Math.min(reviewed, queue.length)} of ${queue.length} done` }
       : mode === 'ivy'
         ? { value: Math.min(1, weekMin / 600), title: 'This week', sub: `${Math.floor(weekMin / 60)} h ${weekMin % 60} m focused`, hint: 'Weekly goal: 10 hours' }
         : activeNote !== note
           ? { value: finished.size / Math.max(1, activeNote.subChapters.length), title: activeNote.title, sub: `Parts read · ${finished.size} of ${activeNote.subChapters.length}` }
-          : { value: mastery, title: note.topic, sub: `Topic mastery · ${levelText(level)}`, hint: 'Topic mastery (BKT)' }
+          : { value: noteTopic.mastery, title: note.topic, sub: `Topic mastery · ${levelText(noteTopic.level)}`, hint: 'Topic mastery (BKT)' }
 
   const theme = themes[prefs.theme]
   // The student picks which modes get their background and appearance; the rest stay plain and calm.
@@ -472,7 +516,7 @@ export default function App() {
           </Panel>
         ) : page ? (
           <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours(), user?.name) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
-            {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={queue.length - reviewed} onReview={() => goMode('review')} />}
+            {page === 'dashboard' && <Dashboard topics={topics} focusMin={focusedMin} reviewsDue={dueNow.length} onReview={() => goMode('review')} />}
             {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')}
               onOpenNote={() => { if (activeNote !== note) { setActiveNote(note); setSubIdx(0); setFinished(new Set()) } goMode('focus'); setReading(true) }} />}
             {page === 'reports' && <Reports extraRatings={ratings} />}
@@ -480,9 +524,9 @@ export default function App() {
               onRemember={rememberPhone} onForget={forgetPhone} onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />}
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account user={user} setUser={setUser} onAlert={setAlert} spotifyNotice={spotifyNotice}
-              onReset={() => { const r = resetTopic(); setMastery(r.mastery); setLevel(r.level); setMood('welcome') }}
+              onReset={() => { resetTopics(); setFinished(new Set()); setMood('welcome') }}
               spotifyUrl={prefs.spotifyUrl} onPlaySpotify={(spotifyUrl) => { spotifyFull.activate(); setPrefs({ spotifyUrl }) }} spotifyFull={spotifyFull}
-              exportExtra={() => ({ settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, cardRatings: ratings, focusMinutesThisVisit: focusedMin })} />}
+              exportExtra={() => ({ settings: { ...prefs, customBg: prefs.customBg ? 'a picture kept on this device' : null }, topics, learnerModel: learnerNow(), cardRatings: ratings, focusMinutesThisVisit: focusedMin })} />}
           </Panel>
         ) : needPhone && phoneCode ? (
           <Panel title="Pair your phone to begin" onClose={() => goMode('ivy')} wide>
@@ -501,13 +545,15 @@ export default function App() {
           <LectureMode slide={slide} setSlide={setSlide} deck={deck} decks={decks} onDeck={(id) => { setDeckId(id); setSlide(id === 'sample' ? 1 : 0) }} />
         ) : mode === 'review' ? (
           <ReviewMode queue={queue} done={reviewed} onRevealChange={setRevealed} onBack={() => goMode('focus')}
-            onRate={(_c, r) => {
-              setRatings((x) => ({ ...x, [r]: x[r] + 1 }))
+            intervals={(c) => intervalLabels(learner, c.id)} struggling={(c) => learner.topics[c.topic]?.level === 'struggling'}
+            onRate={(c, r, revealMs) => {
+              const res = rate(c, r, 'review', revealMs)
               setReviewed((n) => n + 1)
-              setMood(reviewed + 1 >= queue.length ? 'celebrate' : 'welcome')
+              if (reviewed + 1 >= queue.length) setMood('celebrate')
+              else showMood(res)
             }} />
         ) : (
-          <IvyMode name={user?.name} reviewsDue={queue.length - reviewed} topics={topics} focusMin={weekMin}
+          <IvyMode name={user?.name} reviewsDue={dueNow.length} topics={topics} focusMin={weekMin}
             nextPart={activeNote.subChapters[nextUnread === -1 ? 0 : nextUnread].title}
             onAction={(a) => {
               if (a === 'read') { setSubIdx(nextUnread === -1 ? 0 : nextUnread); setReading(true); goMode('focus') }
@@ -531,16 +577,28 @@ export default function App() {
       {/* Zone 6: progress ring */}
       <CornerStat {...stat} />
 
-      {cardSub && (
-        <StudyCardModal title={cardSub.title} cards={cardSub.cards} struggling={level === 'struggling'}
-          onRate={(_c, r) => {
-            const res = rateCard(r)
-            setRatings((x) => ({ ...x, [r]: x[r] + 1 }))
-            setMastery(res.mastery)
-            setLevel(res.level)
-            setMood(res.level === 'struggling' ? 'empathetic' : res.level === 'mastered' ? 'celebrate' : 'welcome')
+      {popup && (
+        <StudyCardModal key={popup.sub} title={popup.title} topic={popup.topic} cards={popup.cards}
+          struggling={learner.topics[popup.topic]?.level === 'struggling'}
+          intervals={(c) => intervalLabels(learner, c.id)}
+          onRate={(c, r, revealMs) => {
+            const res = rate({ id: c.id, topic: popup.topic }, r, 'popup', revealMs)
+            showMood(res)
+            return res
           }}
-          onDone={() => setShowCards(null)} />
+          onSupport={(action) => {
+            // Support actions are recommendations; the choice is logged for the reports (Section 4.8.5).
+            noteSupport(popup.topic, 'reread', action !== null)
+            noteSupport(popup.topic, 'extra-pomodoro', action === 'extra-pomodoro')
+            if (!action) return
+            const at = activeNote.subChapters.findIndex((x) => x.id === popup.sub)
+            if (at >= 0) setSubIdx(at)
+            setReading(true)
+            goMode('focus')
+            // On a break the extra Pomodoro is the next focus interval; otherwise it starts now.
+            if (action === 'extra-pomodoro' && !timer.running && timer.phase === 'focus') timer.start()
+          }}
+          onDone={() => setPopup(null)} />
       )}
       {!splash && !user && !guest && <AuthScreen onDone={setUser} onGuest={lookAround} />}
       {splash && <Splash onDone={endSplash} />}

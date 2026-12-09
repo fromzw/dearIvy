@@ -586,7 +586,7 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .topic-val b { font-weight: 600; min-width: 36px; text-align: right; }
 .lvl { font-size: 0.74rem; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--glass-border); }
 .lvl-mastered { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-.lvl-progressing { background: rgba(255,255,255,0.06); }
+.lvl-progressing, .lvl-new { background: rgba(255,255,255,0.06); }
 .lvl-struggling { background: rgba(169, 193, 234, 0.14); }
 .topics .bar > span { transition: width 0.9s var(--ease); }
 .topics li.t-struggling .bar > span { background: var(--break); }
