@@ -1,14 +1,10 @@
-// Sample data for the screens other than the Focus note (Figures 4.3 to 4.13).
-// Shapes follow the ERD; every number here is illustrative until the API exists.
-import type { Rating } from './mock'
+// Shared shapes, and fixed content: the default name, focus sounds and Ivy's quotes.
 import type { SupportLevel } from '../learning/engines'
 
-export const student = { name: 'Zhen Wei', email: 'student@example.com', ageGroup: '18 to 24', joined: 'September 2026' }
 
 /** A topic on the dashboard: its BKT mastery and support level ('new' before its first card is rated). */
 export interface Topic { id: number; name: string; mastery: number; level: SupportLevel | 'new'; tier: number }
 
-export const today = { focusMin: 75, streakDays: 5, reviewsDue: 7, cardsThisWeek: 142 }
 
 export interface ReviewCard {
   id: number
@@ -20,13 +16,6 @@ export interface ReviewCard {
 }
 export interface Slide { kicker: string; title: string; bullets: string[] }
 
-export const week = {
-  focusMinutes: [62, 88, 25, 130, 4, 92, 70],
-  days: ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
-  ratings: { again: 18, hard: 13, good: 79, easy: 32 } as Record<Rating, number>,
-  resets: 3,
-  pomodoros: 19,
-}
 
 export const focusSounds = [
   { id: 'lofi', name: 'Lo-fi study', kind: 'Lo-fi · 76 bpm', tint: ['#7fb59a', '#25382f'] },
