@@ -7,6 +7,8 @@ interface Props {
   sub: SubChapter
   finished: boolean
   onFinish: () => void
+  readSecs: number
+  needSecs: number
   onClose: () => void
   nextTitle?: string
   onNext?: () => void
@@ -16,8 +18,12 @@ interface Props {
   picker?: ReactNode // the note chooser, shown in the header
 }
 
-/** Light reading sheet (Figure 4.2a). Scroll depth feeds the reading progress bar. */
-export function ReadingSheet({ note, sub, finished, onFinish, onClose, nextTitle, onNext, prevTitle, onPrev, onPart, picker }: Props) {
+/**
+ * Light reading sheet (Figure 4.2a). Scroll depth feeds the reading progress bar. A part can be marked as
+ * finished once the student has scrolled to its end and spent at least half its estimated reading time on it
+ * (Section 4.8.2), so cards can't be collected by skipping through.
+ */
+export function ReadingSheet({ note, sub, finished, onFinish, readSecs, needSecs, onClose, nextTitle, onNext, prevTitle, onPrev, onPart, picker }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [read, setRead] = useState(0)
 
@@ -35,6 +41,10 @@ export function ReadingSheet({ note, sub, finished, onFinish, onClose, nextTitle
   }, [sub.id])
 
   const index = note.subChapters.findIndex((s) => s.id === sub.id)
+  const atEnd = read >= 0.97
+  const left = Math.max(0, needSecs - readSecs)
+  const wait = finished ? null : !atEnd ? 'Scroll to the end of this part to finish it.'
+    : left > 0 ? `Keep reading: about ${left >= 90 ? `${Math.ceil(left / 60)} min` : `${Math.max(5, Math.ceil(left / 5) * 5)} s`} more before you can finish this part.` : null
   return (
     <article className="sheet">
       <header className="sheet-head">
@@ -60,9 +70,10 @@ export function ReadingSheet({ note, sub, finished, onFinish, onClose, nextTitle
         <div className="foot-nav">
           <button className="btn btn-ghost sm" onClick={onPrev} disabled={!prevTitle} title={prevTitle ? `Previous: ${prevTitle}` : undefined}>‹ Previous</button>
           <span>Part {index + 1} of {note.subChapters.length} · {Math.round(read * 100)}% read</span>
+          {wait && atEnd && <span id="finish-wait" className="finish-wait">{wait}</span>}
         </div>
         <div className="foot-actions">
-          <button className="btn btn-ghost" onClick={onFinish} disabled={finished}>
+          <button className="btn btn-ghost" onClick={onFinish} disabled={finished || Boolean(wait)} title={wait ?? undefined} aria-describedby={wait ? 'finish-wait' : undefined}>
             {finished ? 'Finished' : 'Mark as finished'}
           </button>
           <button className="btn btn-accent" onClick={onNext} disabled={!nextTitle} title={nextTitle ? `Next: ${nextTitle}` : undefined}>Next ›</button>
