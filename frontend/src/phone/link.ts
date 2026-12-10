@@ -36,6 +36,7 @@ export interface LinkState {
   reset?: number | null // seconds lost, while the laptop shows a reset caused by the phone
   mode?: 'focus' | 'lecture' | 'review' | 'ivy' // the laptop's mode; Lecture and Review have no timer
   alarm?: string // the laptop's alarm ringtone, or Off, so the phone knows to vibrate with it
+  guard?: boolean // the laptop's Focus guard setting; false lets the phone leave its timer during focus
 }
 
 /** The relay: this site's own when it is served from Cloudflare, otherwise the published site's. VITE_RELAY
