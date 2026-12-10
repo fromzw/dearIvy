@@ -58,7 +58,10 @@ export function languageOf(s: string): string {
   return english >= 0.12 ? 'english' : 'latin'
 }
 
-export type Rejection = 'schema' | 'grounding' | 'giveaway' | 'duplicate' | 'language'
+export type Rejection = 'schema' | 'grounding' | 'giveaway' | 'vague' | 'duplicate' | 'language'
+
+// A question that points at the material instead of asking about something in it: "the notes", "this part", "the author".
+const POINTS_AT_NOTE = /\b(the|this|that|these|above) (notes?|text|passage|part|section|reading|material|slides?|extract|excerpt|author|chapter)\b|\bin this (part|section|chapter)\b/i
 
 /** Checks one drafted card against the note's text (Table 4.12). Returns why it fails, or null if it passes. */
 export function check(card: DraftCard, noteText: string, kept: DraftCard[], noteLanguage = languageOf(noteText)): Rejection | null {
@@ -76,6 +79,13 @@ export function check(card: DraftCard, noteText: string, kept: DraftCard[], note
   // Giveaway: the answer isn't in the question or the hint.
   const ans = normalize(card.answer).replace(/[.'"]+$/g, '')
   if (ans && (normalize(card.question).includes(ans) || normalize(card.hint).includes(ans))) return 'giveaway'
+  // Vague: the question names something from its source sentence or its answer (an answer may name what the
+  // source only calls "it"), doesn't point at "the notes" instead of
+  // asking about them, and the answer says more than the question already does.
+  const srcWords = new Set([...contentWords(card.source), ...answerWords])
+  if (POINTS_AT_NOTE.test(card.question) || !contentWords(card.question).some((w) => srcWords.has(w))) return 'vague'
+  const qWords = new Set(contentWords(card.question))
+  if (answerWords.length && answerWords.every((w) => qWords.has(w))) return 'vague'
   // Duplicate: not nearly the same question as a card already kept for this part.
   if (kept.some((k) => jaccard(k.question, card.question) >= 0.8)) return 'duplicate'
   // Language: in the same language as the note.
@@ -99,7 +109,7 @@ export function readDrafts(raw: unknown): DraftCard[] {
 export function accept(drafts: DraftCard[], noteText: string, already: DraftCard[] = []): { kept: DraftCard[]; rejected: Record<Rejection, number> } {
   const lang = languageOf(noteText)
   const kept: DraftCard[] = []
-  const rejected: Record<Rejection, number> = { schema: 0, grounding: 0, giveaway: 0, duplicate: 0, language: 0 }
+  const rejected: Record<Rejection, number> = { schema: 0, grounding: 0, giveaway: 0, vague: 0, duplicate: 0, language: 0 }
   for (const d of drafts) {
     const why = check(d, noteText, [...already, ...kept], lang)
     if (why) rejected[why]++
