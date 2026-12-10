@@ -68,6 +68,15 @@ export default function PhoneApp() {
   const scanning = !pair
   const scanningRef = useRef(scanning)
   useEffect(() => { scanningRef.current = scanning }, [scanning])
+  // iPhone Safari can drop these connections while the phone is in another app (which is also what resets focus),
+  // so they are opened again whenever the page comes back on screen and when the student taps Reconnect.
+  const [homeEpoch, setHomeEpoch] = useState(0)
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible') setHomeEpoch((n) => n + 1) }
+    document.addEventListener('visibilitychange', back)
+    window.addEventListener('pageshow', back)
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('pageshow', back) }
+  }, [])
   useEffect(() => {
     if (!laptops.length) return
     const wants = () => scanningRef.current && auto.current
@@ -76,14 +85,14 @@ export default function PhoneApp() {
       else if (m.kind === 'R') { if (wants()) postHome(key, 'K') }
       else if (m.kind === 'F') { forgetRemembered('laptops', key, false); setLaptops(loadRemembered('laptops')) }
     }, (key) => { if (wants()) postHome(key, 'K') })
-  }, [laptops, onCode])
+  }, [laptops, onCode, homeEpoch])
   // Back on the scan screen: knock once, in case the laptop is already open and waiting.
   useEffect(() => {
     if (scanning && auto.current) laptops.forEach((l) => postHome(l.key, 'K'))
   }, [scanning, laptops])
   const reconnect = () => {
     auto.current = true
-    laptops.forEach((l) => postHome(l.key, 'K'))
+    setHomeEpoch((n) => n + 1) // a fresh connection knocks as soon as it opens
     setNotice('Looking for your laptop. Open DearIvy on it and it connects by itself.')
   }
   const forgetLaptops = () => {
