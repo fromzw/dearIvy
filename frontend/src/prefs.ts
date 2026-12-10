@@ -33,6 +33,8 @@ export const glows = ['Off', 'Soft', 'Vivid'] as const
 export type Glow = (typeof glows)[number]
 export const overlays = ['None', 'Pulse', 'Sparkle', 'Waves'] as const
 export type Overlay = (typeof overlays)[number]
+export const contrasts = ['Soft', 'Normal', 'High'] as const
+export type Contrast = (typeof contrasts)[number]
 export const clockStyles = ['Ring', 'Digital', 'Flip', 'Analog', 'Dots', 'Minimal'] as const
 export type ClockStyle = (typeof clockStyles)[number]
 export type Background = (typeof backgrounds)[number]
@@ -77,6 +79,7 @@ export interface Prefs {
   clock: ClockStyle
   accentShift: boolean // let the accent colour slowly cycle through neighbouring hues
   power: PowerMode // Battery saver: Auto eases off on phones and tablets and on a low battery
+  contrast: Contrast // how strongly text and panel edges stand out from the background
   showQuote: boolean // false folds Ivy's motivation card down to a small button
 }
 
@@ -93,7 +96,7 @@ export const defaultPrefs: Prefs = {
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
   motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', clock: 'Ring', accentShift: false, power: 'Auto',
-  showQuote: true,
+  showQuote: true, contrast: 'Normal',
 }
 
 const KEY = 'dearivy.prefs.v1'
@@ -118,6 +121,7 @@ export function loadPrefs(): Prefs {
     if (!alarms.includes(p.alarm)) p.alarm = defaultPrefs.alarm
     if (!clockStyles.includes(p.clock)) p.clock = defaultPrefs.clock
     if (!powerModes.includes(p.power)) p.power = defaultPrefs.power
+    if (!contrasts.includes(p.contrast)) p.contrast = defaultPrefs.contrast
     if (typeof p.showQuote !== 'boolean') p.showQuote = defaultPrefs.showQuote
     if (!focusLengths.includes(p.focusMin)) p.focusMin = defaultPrefs.focusMin
     if (!shortBreaks.includes(p.shortMin)) p.shortMin = defaultPrefs.shortMin
