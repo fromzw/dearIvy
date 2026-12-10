@@ -223,7 +223,7 @@ export default function App() {
       const at = Date.now()
       setGrow(at)
       window.clearTimeout(growTimer.current)
-      growTimer.current = window.setTimeout(() => setGrow(null), 6000)
+      growTimer.current = window.setTimeout(() => setGrow(null), 7500)
       const top = Object.entries(intervalRead.current).sort((a, b) => b[1] - a[1])[0]
       flushReading()
       logFocus(settings.focusMin, Date.now(), top && intervalNote.current !== null ? { note: intervalNote.current, part: Number(top[0]) } : undefined)
