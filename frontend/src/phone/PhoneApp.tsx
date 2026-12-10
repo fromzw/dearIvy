@@ -8,6 +8,7 @@ import { ResetNotice } from '../components/ResetNotice'
 import { HEARTBEAT_MS, LAPTOP_SILENT_MS, listenLink, sendLink, sendPing, sendRemembered, type LinkPhase, type LinkState } from './link'
 import { addRemembered, forgetRemembered, listenHome, loadRemembered, phoneName, post as postHome } from './remember'
 import { QrScanner } from './QrScanner'
+import { sessionEndedNotice } from './session'
 import { useKeepAwake } from './keepAwake'
 import { allowLockDetection, canTellLock, lockedSince, onLock, startIfAllowed } from './screenLock'
 import { applyFont } from '../fonts'
@@ -102,12 +103,13 @@ export default function PhoneApp() {
     setNotice(why ?? null)
     history.replaceState(null, '', location.pathname + '?phone&nosplash')
   }, [])
-  const laptopGone = useCallback((why: 'gone' | 'unpaired' | 'silent' | 'left') => {
-    if (why === 'unpaired') pairAgain('Your phone was unpaired on your laptop. Scan the new code to pair again.')
+  const laptopGone = useCallback((why: 'gone' | 'unpaired' | 'ended' | 'silent' | 'left') => {
+    if (why === 'ended') pairAgain(sessionEndedNotice('laptop', laptops.length > 0))
+    else if (why === 'unpaired') pairAgain('Your phone was unpaired on your laptop. Scan the new code to pair again.')
     else if (why === 'left') pairAgain('You were away from the DearIvy timer too long, so your phone was unpaired. Scan the new code to pair again.', true)
     else if (why === 'silent') pairAgain('Your laptop didn’t answer, so this code may have been replaced. Scan the code on your laptop now.')
     else pairAgain('Your laptop page was refreshed or closed, so your phone was unpaired. Scan the new code to carry on.', true)
-  }, [pairAgain])
+  }, [pairAgain, laptops.length])
 
   // Battery: this page is always on a phone, with the screen kept on, so the background is redrawn about 12 times a
   // second rather than 60 to 120 (it moves too slowly to tell). While paired, half a minute without a touch
@@ -129,7 +131,7 @@ export default function PhoneApp() {
   return (
     <div className={`phone-app ${dim ? 'dimmed' : ''}`} ref={root}>
       <div className="app bg-chrome phone-bg"><ChromeBackdrop variant="chrome" /></div>
-      {pair ? <PhoneTimer key={encodePair(pair)} pair={pair} onExit={() => pairAgain()} onPairAgain={() => pairAgain()} onLaptopGone={laptopGone} onRemember={remember} /> : (
+      {pair ? <PhoneTimer key={encodePair(pair)} pair={pair} onExit={() => pairAgain(sessionEndedNotice('phone', laptops.length > 0))} onPairAgain={() => pairAgain()} onLaptopGone={laptopGone} onRemember={remember} /> : (
         <main className="pair-screen">
           <span className="brand display"><IvyMark size={22} /> DearIvy</span>
           <h1 className="display">Scan to focus</h1>
@@ -286,7 +288,7 @@ const WARN_S = 30
  */
 function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
   pair: PairPayload; onExit: () => void; onPairAgain: () => void
-  onLaptopGone: (why: 'gone' | 'unpaired' | 'silent' | 'left') => void; onRemember: (key: string) => void
+  onLaptopGone: (why: 'gone' | 'unpaired' | 'ended' | 'silent' | 'left') => void; onRemember: (key: string) => void
 }) {
   const code = encodePair(pair)
   const ch = pair.channel
@@ -348,7 +350,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
     try { sessionStorage.setItem(ACTIVE_KEY, ch) } catch { /* storage blocked */ }
     const stop = listenLink(ch, {
       state: apply,
-      event: (e) => { if (e === 'gone' || e === 'unpaired' || e === 'left') { saveLeft(null); goneRef.current(e) } },
+      event: (e) => { if (e === 'gone' || e === 'unpaired' || e === 'ended' || e === 'left') { saveLeft(null); goneRef.current(e) } },
       remember: (key) => { rememberRef.current(key); sendRemembered(ch, phoneName()) },
       pong: (sent, laptop) => {
         const now = Date.now(), rtt = now - sent

@@ -17,6 +17,8 @@
  *   gone    the laptop page was refreshed or closed, the code expired, or the phone was unpaired, so the phone
  *           unpairs and needs a new code (a remembered phone reconnects by itself)
  *   unpaired the student unpaired the phone on the laptop, so the phone unpairs and doesn't reconnect by itself
+ *   ended   the student ended the session on the laptop: the phone unpairs and doesn't reconnect by itself, so the
+ *           timer stays locked until the phone is paired again (a remembered phone with Reconnect, others by scanning)
  *   left    the phone was away from its timer for longer than AWAY_UNPAIR_MS (closed, or switched to another app), or
  *           silent for PHONE_SILENT_MS, so the laptop unpaired it
  *   M|<key> remember this laptop with this key (see remember.ts)
@@ -24,8 +26,8 @@
  * after that, and the laptop answers Q|<phone time>|<laptop time>, so the phone can tell how far apart the two clocks
  * are and show the laptop's end time exactly, whatever the relay's delay, and the laptop knows the phone is there.
  */
-export type LinkEvent = 'hello' | 'away' | 'back' | 'locked' | 'reset' | 'restart' | 'end' | 'unpair' | 'gone' | 'unpaired' | 'left'
-const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'locked', 'reset', 'restart', 'end', 'unpair', 'gone', 'unpaired', 'left']
+export type LinkEvent = 'hello' | 'away' | 'back' | 'locked' | 'reset' | 'restart' | 'end' | 'unpair' | 'gone' | 'unpaired' | 'ended' | 'left'
+const EVENTS: LinkEvent[] = ['hello', 'away', 'back', 'locked', 'reset', 'restart', 'end', 'unpair', 'gone', 'unpaired', 'ended', 'left']
 
 export type LinkPhase = 'focus' | 'short' | 'long'
 /** The laptop's timer. endsAt is on the laptop's clock; leftMs is the time left when the message was sent. */
@@ -73,6 +75,11 @@ export function sendGone(channel: string) {
 /** Laptop side: the student unpaired the phone here. */
 export function sendUnpaired(channel: string) {
   post(channel, 'unpaired', false)
+}
+
+/** Laptop side: the student ended the session here. */
+export function sendEnded(channel: string) {
+  post(channel, 'ended', false)
 }
 
 /** Laptop side: the phone was away too long and is no longer paired. */
