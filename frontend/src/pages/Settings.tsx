@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Image as ImageIcon } from '../components/Icons'
+import { Image as ImageIcon, ringtoneIcons } from '../components/Icons'
 import { shrinkImage } from '../lib/image'
 import { fontPairs, type FontPair } from '../fonts'
 import { isMac, type QuietState } from '../hooks/useQuietMode'
@@ -174,11 +174,22 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
           options={longBreaks.map((m) => [m, `${m} min`])} />
         <Segmented label="Long break after" value={prefs.longEvery} set={(v) => set({ longEvery: v })}
           options={longEveryChoices.map((n) => [n, `${n} intervals`])} />
-        <Segmented label="Alarm" value={prefs.alarm} set={(v) => { set({ alarm: v }); previewRing(v) }} options={opts(alarms)} />
         <Segmented<CardTiming> label="Show study cards" value={prefs.cardTiming} set={(v) => set({ cardTiming: v })}
           options={[['after', 'After focus'], ['now', 'Right away'], ['session', 'End of session']]} />
         <Segmented label="Daily review limit" value={prefs.dailyReviews} set={(v) => set({ dailyReviews: v })}
           options={[[20, '20 cards'], [50, '50 cards'], [100, '100 cards'], [200, '200 cards']]} />
+      </div>
+      <p className="section-label">Alarm <span>· one ringtone when focus starts, a break starts and the session ends · tap to hear it</span></p>
+      <div className="alarm-picks" role="radiogroup" aria-label="Alarm">
+        {alarms.map((a) => {
+          const Art = ringtoneIcons[a]
+          return (
+            <button key={a} role="radio" aria-checked={prefs.alarm === a} className={`alarm-pick ${prefs.alarm === a ? 'on' : ''}`}
+              onClick={() => { set({ alarm: a }); previewRing(a) }}>
+              <Art size={26} /><span>{a}</span>
+            </button>
+          )
+        })}
       </div>
       <div className="toggles">
         <Toggle label="Focus guard" sub="Restart the interval if you leave the study page or open DearIvy on another device" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />

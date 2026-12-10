@@ -29,21 +29,39 @@ export function chime(kind: 'break' | 'focus' | 'soon' = 'break') {
 
 // The alarm (one ringtone for every timer alert): it rings when a focus interval starts, when a break starts and
 // when the break or the whole session ends. The tones are made on the spot, so there is no sound file to load.
-export const ringtones = ['Bell', 'Marimba', 'Digital', 'Harp'] as const
+export const ringtones = ['Bell', 'Chimes', 'Marimba', 'Digital', 'Harp', 'Piano', 'Music box', 'Birds', 'Gong', 'Pulse', 'Sunrise'] as const
 export type Ringtone = (typeof ringtones)[number]
 export type Alarm = Ringtone | 'Off'
 export const alarms: readonly Alarm[] = ['Off', ...ringtones]
 
-type Note = { at: number; f: number; len: number; type: OscillatorType; vol: number; partials?: [number, number][] }
+// One note: when it starts (s), its pitch (Hz), how long it rings (s), its wave, its loudness, any overtones as
+// [pitch multiple, loudness], and a pitch it slides to.
+type Note = { at: number; f: number; len: number; type: OscillatorType; vol: number; partials?: [number, number][]; to?: number }
+const notes = (fs: number[], gap: number, rest: Omit<Note, 'at' | 'f'>, from = 0): Note[] => fs.map((f, i) => ({ at: from + i * gap, f, ...rest }))
 const tones: Record<Ringtone, Note[]> = {
   // Three strikes of a small bell, with the bell's uneven overtones.
   Bell: [0, 0.55, 1.1].map((at) => ({ at, f: 988, len: 1.3, type: 'sine', vol: 0.3, partials: [[2.76, 0.35], [5.4, 0.15]] })),
+  // Wind chimes: high, uneven, ringing on.
+  Chimes: [1568, 1760, 2093, 1319, 1976, 1568, 2349].map((f, i) => ({ at: [0, 0.17, 0.3, 0.52, 0.66, 0.88, 1.05][i], f, len: 1.5, type: 'sine', vol: 0.16, partials: [[2.4, 0.2]] })),
   // A rising arpeggio, played twice.
-  Marimba: [0, 1].flatMap((r) => [523, 659, 784, 1047, 784].map((f, i) => ({ at: r * 0.9 + i * 0.12, f, len: 0.45, type: 'sine' as const, vol: 0.32, partials: [[4, 0.25]] as [number, number][] }))),
-  // A classic clock-radio beep: four quick beeps, twice.
-  Digital: [0, 0.8].flatMap((r) => [0, 1, 2, 3].map((i) => ({ at: r + i * 0.13, f: 1046, len: 0.08, type: 'square' as const, vol: 0.09 }))),
+  Marimba: [0, 0.9].flatMap((r) => notes([523, 659, 784, 1047, 784], 0.12, { len: 0.45, type: 'sine', vol: 0.32, partials: [[4, 0.25]] }, r)),
+  // A clock-radio beep: four quick beeps, twice.
+  Digital: [0, 0.8].flatMap((r) => notes([1046, 1046, 1046, 1046], 0.13, { len: 0.08, type: 'square', vol: 0.09 }, r)),
   // A soft upward sweep over a pentatonic scale.
-  Harp: [523, 587, 659, 784, 880, 1047, 1175, 1319].map((f, i) => ({ at: i * 0.09, f, len: 1.2, type: 'triangle', vol: 0.22 })),
+  Harp: notes([523, 587, 659, 784, 880, 1047, 1175, 1319], 0.09, { len: 1.2, type: 'triangle', vol: 0.22 }),
+  // A short piano phrase that lands on a chord.
+  Piano: [...notes([523, 659, 784], 0.22, { len: 0.9, type: 'triangle', vol: 0.24, partials: [[2, 0.35], [3, 0.12]] }),
+    ...[523, 659, 784, 1047].map((f) => ({ at: 0.72, f, len: 1.6, type: 'triangle' as const, vol: 0.14, partials: [[2, 0.3]] as [number, number][] }))],
+  // A tinkling music box tune.
+  'Music box': notes([1568, 1319, 1047, 1319, 1568, 2093], 0.2, { len: 0.9, type: 'sine', vol: 0.17, partials: [[3, 0.3], [5, 0.1]] }),
+  // Two bursts of bird chirps.
+  Birds: [0, 0.75].flatMap((r) => notes([2600, 3000, 2700, 3200], 0.1, { len: 0.07, type: 'sine', vol: 0.14, to: 3800 }, r)),
+  // One deep gong, with its humming overtones.
+  Gong: [{ at: 0, f: 196, len: 3, type: 'sine', vol: 0.4, partials: [[1.48, 0.5], [2.03, 0.45], [2.97, 0.25], [4.2, 0.15]] }],
+  // A bright synth pulse in two short figures.
+  Pulse: [0, 0.6].flatMap((r) => notes([784, 988, 784], 0.14, { len: 0.12, type: 'triangle', vol: 0.22 }, r)),
+  // A slow rising tone that ends on a soft ping.
+  Sunrise: [{ at: 0, f: 392, len: 1.2, type: 'triangle', vol: 0.16, to: 1175 }, { at: 1.1, f: 1568, len: 1.1, type: 'sine', vol: 0.2, partials: [[2.76, 0.2]] }],
 }
 
 let lastRing = 0
@@ -57,8 +75,10 @@ export function ring(tone: Alarm, c: AudioContext | null = audio, force = false)
   for (const n of tones[tone]) {
     for (const [mul, v] of [[1, 1] as [number, number], ...(n.partials ?? [])]) {
       const o = c.createOscillator(), g = c.createGain()
-      o.type = mul === 1 ? n.type : 'sine'; o.frequency.value = n.f * mul
+      o.type = mul === 1 ? n.type : 'sine'
       const len = mul === 1 ? n.len : n.len * 0.5
+      o.frequency.setValueAtTime(n.f * mul, t + n.at)
+      if (n.to) o.frequency.exponentialRampToValueAtTime(n.to * mul, t + n.at + n.len * 0.8)
       g.gain.setValueAtTime(0.0001, t + n.at)
       g.gain.exponentialRampToValueAtTime(n.vol * v, t + n.at + 0.008)
       g.gain.exponentialRampToValueAtTime(0.0001, t + n.at + len)
