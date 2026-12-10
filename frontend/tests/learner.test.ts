@@ -182,3 +182,16 @@ test('study on each note: reading time per part, focus sessions per note, and th
   assert.equal(L.readingOf(m, 800), 12)
   assert.equal(L.readingOf(m, 900), 5)
 })
+
+test('the study streak counts full focus cycles, keeps them through a reset and joins them across devices', () => {
+  L.setLearnerOwner('streak-a')
+  const before = L.studyStreak(L.learnerNow())
+  L.logCycle(1000)
+  L.logCycle(2000)
+  assert.equal(L.studyStreak(L.learnerNow()), before + 2)
+  L.resetTopics()
+  assert.equal(L.studyStreak(L.learnerNow()), before + 2, 'a topic reset keeps the streak')
+  const a = L.learnerNow()
+  const b = { ...a, cycles: [2000, 3000] }
+  assert.deepEqual(L.mergeLearner(a, b).cycles, [...(a.cycles ?? []).filter((t) => t < 1000), 1000, 2000, 3000])
+})

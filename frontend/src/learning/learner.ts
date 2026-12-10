@@ -55,6 +55,7 @@ interface State {
   resetAll?: number // when every topic was last reset
   focus?: FocusEntry[] // finished focus intervals (FOCUS_SESSION), for the dashboard and weekly report
   interrupted?: number[] // when a focus interval was reset by leaving DearIvy or the phone's timer
+  cycles?: number[] // when each full focus cycle (every focus interval up to the long break) was finished, for the study streak
   reading?: Record<string, number> // seconds spent reading each sub-chapter (NOTE_PROGRESS), by sub-chapter id
 }
 /**
@@ -193,6 +194,13 @@ export function logFocus(min: number, at = Date.now(), where?: { note: number; p
   commit({ ...state, focus: [...(state.focus ?? []), { at, min, ...where }].slice(-MAX_FOCUS) })
 }
 
+/** Records a full focus cycle: the last focus interval before the long break has just finished. */
+export function logCycle(at = Date.now()) {
+  commit({ ...state, cycles: [...(state.cycles ?? []), at].slice(-MAX_FOCUS) })
+}
+/** The study streak shown in Focus mode: full focus cycles finished, ever. */
+export const studyStreak = (s: State) => s.cycles?.length ?? 0
+
 /** Adds reading time (seconds, by sub-chapter id). Negative amounts take back time from a focus interval that was reset. */
 export function addReading(secs: Record<number, number>) {
   const reading = { ...state.reading }
@@ -231,7 +239,7 @@ export function noteSupport(topic: string, action: SupportEntry['action'], accep
  */
 export function resetTopics(topics?: string[], subsOf: (topic: string) => number[] = () => [], at = Date.now()) {
   // Focus time is a record of study, not learning progress, so a reset keeps it.
-  if (!topics) return commit({ ...empty(), support: state.support, focus: state.focus, interrupted: state.interrupted, reading: state.reading, resetAll: at })
+  if (!topics) return commit({ ...empty(), support: state.support, focus: state.focus, interrupted: state.interrupted, cycles: state.cycles, reading: state.reading, resetAll: at })
   const drop = new Set(topics)
   const subs = new Set(topics.flatMap(subsOf))
   commit({
@@ -325,6 +333,7 @@ export function mergeLearner(a: State, b: State): State {
     shown: [...new Set([...a.shown, ...b.shown])],
     ...(a.focus?.length || b.focus?.length ? { focus: unionBy([...(a.focus ?? []), ...(b.focus ?? [])], (f) => `${f.at}|${f.min}`, (f) => f.at).slice(-MAX_FOCUS) } : {}),
     ...(a.interrupted?.length || b.interrupted?.length ? { interrupted: [...new Set([...(a.interrupted ?? []), ...(b.interrupted ?? [])])].sort((x, y) => x - y).slice(-MAX_FOCUS) } : {}),
+    ...(a.cycles?.length || b.cycles?.length ? { cycles: [...new Set([...(a.cycles ?? []), ...(b.cycles ?? [])])].sort((x, y) => x - y).slice(-MAX_FOCUS) } : {}),
     ...(a.reading || b.reading ? { reading: mergeReading(a.reading ?? {}, b.reading ?? {}) } : {}),
     ...(Object.keys(resets).length ? { resets } : {}),
     ...(resetAll ? { resetAll } : {}),

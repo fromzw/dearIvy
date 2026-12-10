@@ -4,6 +4,7 @@ import type { ClockStyle } from '../prefs'
 import { ReadingSheet } from '../components/ReadingSheet'
 import { Book, Chevron, Pause, Play, Shield } from '../components/Icons'
 import { NotePicker } from '../components/NotePicker'
+import { IvyGrowth } from '../components/IvyGrowth'
 import { uploadFiles, type Material } from '../data/library'
 import { ACCEPT } from '../lib/extract'
 import type { Note } from '../data/mock'
@@ -26,10 +27,11 @@ interface Props {
   clock?: ClockStyle
   files: Material[] // the student's uploaded and imported files
   onPickNote: (m: Material) => void
+  grow: number | null // when the last focus interval ended, while ivy is still growing over the timer
 }
 
 /** Focus mode (Figure 4.1 and 4.2): the Pomodoro ring, or the reading sheet with a small timer. */
-export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, readSecs, needSecs, clock, files, onPickNote }: Props) {
+export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, setReading, subIdx, setSubIdx, finished, onFinish, readSecs, needSecs, clock, files, onPickNote, grow }: Props) {
   const sub = note.subChapters[subIdx] ?? note.subChapters[0]
   // After a long break the dots start again; during the long break all four stay lit.
   const done = timer.phase === 'long' ? longEvery : timer.completed % longEvery
@@ -39,7 +41,6 @@ export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, set
   const closePicker = useCallback(() => setPicker(false), [])
   const pickUpload = () => { setPicker(false); fileRef.current?.click() }
   const fitRef = useFitToParent(reading, clock, warn)
-
   const fileInput = <input ref={fileRef} type="file" hidden multiple accept={ACCEPT}
     onChange={(e) => { if (e.target.files?.length) setWarn(uploadFiles(e.target.files)); e.target.value = '' }} />
   const warnEl = warn && <p className="form-error" role="alert">{warn}</p>
@@ -71,7 +72,10 @@ export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, set
 
   return (
     <div className="focus" ref={fitRef}>
-      <TimerRing remaining={timer.remaining} progress={timer.progress} phase={timer.phase} running={timer.running} done={done} cycle={longEvery} clock={clock} />
+      <div className="timer-wrap">
+        <TimerRing remaining={timer.remaining} progress={timer.progress} phase={timer.phase} running={timer.running} done={done} cycle={longEvery} clock={clock} />
+        {grow !== null && <IvyGrowth key={grow} round={!clock || ['Ring', 'Analog', 'Dots'].includes(clock)} />}
+      </div>
       {fileInput}
       {warnEl}
       {sub
