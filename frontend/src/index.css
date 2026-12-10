@@ -1455,3 +1455,8 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
   .td-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .td-row > :nth-child(n+4) { display: none; }
 }
+
+/* Colour temperature: a light tint over everything, above the panels but never catching clicks (Settings › Appearance) */
+.colour-temp { position: fixed; inset: 0; z-index: 9999; pointer-events: none; mix-blend-mode: multiply; transition: background 0.6s var(--ease); }
+.temp-warm { background: rgba(255, 175, 100, 0.38); }
+.temp-cool { background: rgba(145, 185, 255, 0.3); }
