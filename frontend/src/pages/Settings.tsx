@@ -6,9 +6,9 @@ import { isMac, type QuietState } from '../hooks/useQuietMode'
 import { phoneSite } from '../phone/pairing'
 import { spotifyEmbed } from '../lib/spotify'
 import { powerModes, type PowerMode } from '../lib/power'
-import { askToNotify, canNotify, notifyAllowed, unlockAudio } from '../lib/alerts'
+import { alarms, askToNotify, canNotify, notifyAllowed, previewRing, unlockAudio } from '../lib/alerts'
 import {
-  animatedBgs, backgrounds, clockStyles, focusLengths, glassStyles, glows, longBreaks, longEveryChoices, modeNames, motions, overlays, reminderTimes, ringStyles, shortBreaks, themes,
+  animatedBgs, backgrounds, clockStyles, focusLengths, glassStyles, glows, longBreaks, longEveryChoices, modeNames, motions, overlays, reminderTimes, shortBreaks, themes,
   type Background, type CardTiming, type Mode, type Prefs, type Theme,
 } from '../prefs'
 
@@ -152,7 +152,6 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         <Segmented label="Panels" value={prefs.glass} set={(v) => set({ glass: v })} options={opts(glassStyles)} />
         <Segmented label="Glow" value={prefs.glow} set={(v) => set({ glow: v })} options={opts(glows)} />
         <Segmented label="Floating light" value={prefs.overlay} set={(v) => set({ overlay: v })} options={opts(overlays)} />
-        <Segmented label="Ring and dial" value={prefs.ring} set={(v) => set({ ring: v })} options={opts(ringStyles)} />
         <Segmented label="Battery saver" value={prefs.power} set={(v) => set({ power: v })} options={opts(powerModes)} />
       </div>
       <p className="muted small power-note">{powerNote[prefs.power]}</p>
@@ -175,6 +174,7 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
           options={longBreaks.map((m) => [m, `${m} min`])} />
         <Segmented label="Long break after" value={prefs.longEvery} set={(v) => set({ longEvery: v })}
           options={longEveryChoices.map((n) => [n, `${n} intervals`])} />
+        <Segmented label="Alarm" value={prefs.alarm} set={(v) => { set({ alarm: v }); previewRing(v) }} options={opts(alarms)} />
         <Segmented<CardTiming> label="Show study cards" value={prefs.cardTiming} set={(v) => set({ cardTiming: v })}
           options={[['after', 'After focus'], ['now', 'Right away'], ['session', 'End of session']]} />
         <Segmented label="Daily review limit" value={prefs.dailyReviews} set={(v) => set({ dailyReviews: v })}
@@ -184,7 +184,7 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         <Toggle label="Focus guard" sub="Restart the interval if you leave the study page or open DearIvy on another device" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />
         <Toggle label="Break reminders" on={prefs.breakAlerts}
           set={(v) => { set({ breakAlerts: v }); if (v) { unlockAudio(); void askToNotify().then(() => setAsked((n) => n + 1)) } }}
-          sub={`A soft chime when a break starts, and again 30 seconds before focus comes back${notifyNote(prefs.breakAlerts)}`} />
+          sub={`A notification when a break starts, and a soft chime 30 seconds before focus comes back${notifyNote(prefs.breakAlerts)}`} />
         <Toggle label="Review reminders" on={prefs.reviewReminders}
           set={(v) => { set({ reviewReminders: v }); if (v) void askToNotify().then(() => setAsked((n) => n + 1)) }}
           sub={`Once a day, when you have cards due${notifyNote(prefs.reviewReminders)}`} />

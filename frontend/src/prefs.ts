@@ -1,5 +1,6 @@
 import { fontPairs, type FontPair } from './fonts'
 import { powerModes, type PowerMode } from './lib/power'
+import { alarms, type Alarm } from './lib/alerts'
 
 // The student's appearance and study settings (STUDY_SETTINGS in the ERD).
 export const themes = {
@@ -32,8 +33,6 @@ export const glows = ['Off', 'Soft', 'Vivid'] as const
 export type Glow = (typeof glows)[number]
 export const overlays = ['None', 'Pulse', 'Sparkle', 'Waves'] as const
 export type Overlay = (typeof overlays)[number]
-export const ringStyles = ['Gradient', 'Solid', 'Thin', 'Bold'] as const
-export type RingStyle = (typeof ringStyles)[number]
 export const clockStyles = ['Ring', 'Digital', 'Flip', 'Analog', 'Dots', 'Minimal'] as const
 export type ClockStyle = (typeof clockStyles)[number]
 export type Background = (typeof backgrounds)[number]
@@ -52,7 +51,8 @@ export interface Prefs {
   shortMin: number // short break (FR2)
   longMin: number // long break
   longEvery: number // focus intervals before a long break
-  breakAlerts: boolean // chime and notify when a break starts and 30 s before it ends (C6)
+  breakAlerts: boolean // notify when a break starts and chime 30 s before it ends (C6)
+  alarm: Alarm // the one ringtone for when focus starts, a break starts and the session ends, or Off
   reviewReminders: boolean // remind once a day when cards are due (E3)
   reminderAt: string // the time of day for the review reminder, HH:MM
   cardTiming: CardTiming
@@ -74,7 +74,6 @@ export interface Prefs {
   corners: Corners
   glow: Glow
   overlay: Overlay
-  ring: RingStyle
   clock: ClockStyle
   accentShift: boolean // let the accent colour slowly cycle through neighbouring hues
   power: PowerMode // Battery saver: Auto eases off on phones and tablets and on a low battery
@@ -90,10 +89,10 @@ export const reminderTimes = ['08:00', '13:00', '17:00', '19:00', '21:00']
 
 export const defaultPrefs: Prefs = {
   theme: 'Ivy', bg: 'Chrome', styleModes: ['focus', 'review', 'ivy'], focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4,
-  breakAlerts: true, reviewReminders: true, reminderAt: '19:00', cardTiming: 'after', dailyReviews: 50,
+  breakAlerts: true, alarm: 'Bell', reviewReminders: true, reminderAt: '19:00', cardTiming: 'after', dailyReviews: 50,
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
-  motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', ring: 'Gradient', clock: 'Ring', accentShift: false, power: 'Auto',
+  motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', clock: 'Ring', accentShift: false, power: 'Auto',
   showQuote: true,
 }
 
@@ -115,7 +114,8 @@ export function loadPrefs(): Prefs {
     if (!glows.includes(p.glow)) p.glow = defaultPrefs.glow
     if ((p.overlay as string) === 'Bokeh') p.overlay = 'Pulse'
     if (!overlays.includes(p.overlay)) p.overlay = defaultPrefs.overlay
-    if (!ringStyles.includes(p.ring)) p.ring = defaultPrefs.ring
+    delete (p as Partial<Prefs> & { ring?: string }).ring // the old ring and dial styles are gone
+    if (!alarms.includes(p.alarm)) p.alarm = defaultPrefs.alarm
     if (!clockStyles.includes(p.clock)) p.clock = defaultPrefs.clock
     if (!powerModes.includes(p.power)) p.power = defaultPrefs.power
     if (typeof p.showQuote !== 'boolean') p.showQuote = defaultPrefs.showQuote

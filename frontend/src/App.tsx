@@ -31,7 +31,7 @@ import type { ReviewCard, Topic } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
 import { usePresence } from './hooks/usePresence'
 import { useReviewReminder } from './hooks/useReviewReminder'
-import { askToNotify, chime, notify, unlockAudio } from './lib/alerts'
+import { askToNotify, chime, notify, ring, unlockAudio } from './lib/alerts'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
 import { FocusMode } from './modes/FocusMode'
@@ -191,11 +191,12 @@ export default function App() {
   const settings = useMemo(() => fast
     ? { ...defaultSettings, focusMin: 0.5, shortMin: 0.25, longMin: 0.5 }
     : { focusMin: prefs.focusMin, shortMin: prefs.shortMin, longMin: prefs.longMin, longEvery: prefs.longEvery }, [prefs.focusMin, prefs.shortMin, prefs.longMin, prefs.longEvery])
-  // Break reminders (C6): a chime when a break starts and ends, and a notification if DearIvy isn't on screen.
-  const alertsRef = useRef(prefs.breakAlerts)
-  alertsRef.current = prefs.breakAlerts
+  // Break reminders (C6): a notification when a break starts and ends if DearIvy isn't on screen.
+  // The alarm rings its ringtone when a break starts and when a break (or, after the long break, the session) ends.
+  const alertsRef = useRef({ breakAlerts: prefs.breakAlerts, alarm: prefs.alarm })
+  alertsRef.current = { breakAlerts: prefs.breakAlerts, alarm: prefs.alarm }
   useEffect(() => {
-    // Browsers only allow sound after a click, so the first click wakes it up for the chimes.
+    // Browsers only allow sound after a click, so the first click wakes it up for the alarm and chimes.
     window.addEventListener('pointerdown', unlockAudio, { once: true })
     return () => window.removeEventListener('pointerdown', unlockAudio)
   }, [])
@@ -219,11 +220,11 @@ export default function App() {
       intervalNote.current = null
     }
     setMood(p === 'focus' ? 'rest' : 'welcome')
-    if (alertsRef.current) {
-      chime(p === 'focus' ? 'break' : 'focus')
-      if (document.visibilityState !== 'visible') {
-        notify(p === 'focus' ? 'Focus done. Time for a break: stand up, stretch and look away from the screen.' : 'Break’s over. Back to DearIvy for your next focus interval.', 'dearivy-break')
-      }
+    ring(alertsRef.current.alarm)
+    if (alertsRef.current.breakAlerts && document.visibilityState !== 'visible') {
+      notify(p === 'focus' ? 'Focus done. Time for a break: stand up, stretch and look away from the screen.'
+        : p === 'long' ? 'Session complete. Well done: that was a full cycle of focus and breaks.'
+        : 'Break’s over. Back to DearIvy for your next focus interval.', 'dearivy-break')
     }
   }, [settings.focusMin, flushReading])
   const timer = usePomodoro(settings, onPhaseEnd)
@@ -276,6 +277,13 @@ export default function App() {
   // Opening DearIvy on another device (or in another tab) during focus resets the interval too (FR19).
   const [lostReason, setLostReason] = useState<string | null>(null)
   usePresence(user?.id ?? null, guardActive, useCallback(() => { setLostReason('DearIvy was opened on another device or tab'); onLeave() }, [onLeave]))
+  // The alarm also rings when a fresh focus interval starts (not when a paused one carries on).
+  const wasRunning = useRef(false)
+  useEffect(() => {
+    if (timer.running && !wasRunning.current && timer.phase === 'focus' && timer.remaining >= timer.total - 1) ring(prefs.alarm)
+    wasRunning.current = timer.running
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timer.running])
   // The first focus interval asks once whether DearIvy may show break and review notifications.
   useEffect(() => {
     if (timer.running && (prefs.breakAlerts || prefs.reviewReminders) && typeof Notification !== 'undefined' && Notification.permission === 'default') void askToNotify()
@@ -340,7 +348,7 @@ export default function App() {
     leftMs: timer.running && timer.endsAt ? Math.max(0, timer.endsAt - Date.now()) : timer.remaining * 1000,
     endsAt: timer.running ? timer.endsAt : null,
     reset: lostOnPhone ? lost : null,
-    mode,
+    mode, alarm: prefs.alarm,
   })
   const phonePair = () => pairPayload({ remaining: timer.remaining, running: timer.running, onBreak: timer.phase !== 'focus', label: phoneLabel }, phoneCode)
   const phoneRef = useRef({ timer, onLeave, lost, lostOnPhone, phoneState, phonePair })
@@ -501,7 +509,7 @@ export default function App() {
   const pausedLeft = timer.running ? null : timer.remaining
   useEffect(() => {
     if (phoneChannel && phonePaired) sendState(phoneChannel, phoneRef.current.phoneState())
-  }, [phoneChannel, phonePaired, timer.phase, timer.running, timer.endsAt, pausedLeft, lost, lostOnPhone, mode])
+  }, [phoneChannel, phonePaired, timer.phase, timer.running, timer.endsAt, pausedLeft, lost, lostOnPhone, mode, prefs.alarm])
   // Heartbeat: the same state every 20 s, so the phone can tell the laptop is still there.
   useEffect(() => {
     if (!phoneChannel || !phonePaired) return
@@ -648,7 +656,7 @@ export default function App() {
   useLoopPacing(appRef, look.motion === 'Still' || power === 'saver' ? 'hold' : power === 'light' ? 'step' : 'run')
 
   return (
-    <div ref={appRef} className={`app mode-${mode} ${bgClass} ${light ? 'light' : ''} ${look.glass === 'Solid' ? 'solid' : ''} glass-${look.glass.toLowerCase()} motion-${look.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${look.glow.toLowerCase()} ring-${prefs.ring.toLowerCase()} ${look.accentShift ? 'accent-shift' : ''} power-${power} ${entered ? 'entered' : ''}`}
+    <div ref={appRef} className={`app mode-${mode} ${bgClass} ${light ? 'light' : ''} ${look.glass === 'Solid' ? 'solid' : ''} glass-${look.glass.toLowerCase()} motion-${look.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${look.glow.toLowerCase()} ${look.accentShift ? 'accent-shift' : ''} power-${power} ${entered ? 'entered' : ''}`}
       style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--base-accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
       {styled && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
       {styled && <BackdropOverlay kind={prefs.overlay} power={power} />}

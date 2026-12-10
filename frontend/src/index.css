@@ -975,11 +975,6 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .glow-vivid .btn-accent { box-shadow: 0 0 26px color-mix(in srgb, var(--accent) 55%, transparent); }
 
 /* ---------- Timer ring styles ---------- */
-.ring-solid .timer-ring .ring-fill { stroke: var(--ring); }
-.ring-solid .timer-ring .ring-time { background: none; color: var(--ring); }
-.ring-thin .timer-ring .ring-fill { stroke-width: 2.5; } .ring-thin .timer-ring .ring-track { stroke-width: 1.2; } .ring-thin .tick { opacity: 0.5; }
-.ring-thin .ring-cap { r: 5; }
-.ring-bold .timer-ring .ring-fill { stroke-width: 11; stroke-linecap: round; } .ring-bold .timer-ring .ring-track { stroke-width: 9; } .ring-bold .tick { display: none; }
 
 /* ---------- Colour drift ---------- */
 @property --accent { syntax: '<color>'; inherits: true; initial-value: #8fc4a2; }
