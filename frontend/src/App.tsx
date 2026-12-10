@@ -42,7 +42,7 @@ import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
-import { AWAY_UNPAIR_MS, HEARTBEAT_MS, PHONE_SILENT_MS, listenLink, newChannel, sendGone, sendLeft, sendPong, sendRemember, sendState, sendUnpaired, type LinkState } from './phone/link'
+import { AWAY_UNPAIR_MS, HEARTBEAT_MS, PHONE_SILENT_MS, listenLink, newChannel, sendGone, sendLeft, sendPong, sendRemember, sendEnded, sendState, sendUnpaired, type LinkState } from './phone/link'
 import { CODE_LIFE_MS, encodePair, pairPayload } from './phone/pairing'
 import { addRemembered, forgetRemembered, listenHome, loadRemembered, newKey, post as postHome } from './phone/remember'
 import { Reports } from './pages/Reports'
@@ -51,6 +51,8 @@ import { animatedBgs, defaultPrefs, loadPrefs, savePrefs, themes, type Mode, typ
 
 /** The phone channel of this tab, kept so a reload can tell the phone (see the phone link below). */
 const PHONE_CHANNEL_KEY = 'dearivy.phoneChannel'
+// Longer than the relay's catch-up for a new listener (CATCH_UP_MS in functions/lib/relay.ts) plus its first poll.
+const KNOCK_REPLAY_MS = 6000
 
 // ?fast makes a focus interval 30 s, for demos and screenshots.
 const params = new URLSearchParams(location.search)
@@ -363,6 +365,18 @@ export default function App() {
     setPhoneCode((old) => { if (old) sendUnpaired(old.channel); return { channel: newChannel(), expires: Date.now() + CODE_LIFE_MS } })
     setPhonePaired(false); setPhoneAway(false); setPhoneKey(null)
   }, [])
+  // End session, from the reset notice on either device: the timer goes back to a fresh, stopped interval and the
+  // phone unpairs, so the timer stays behind the pairing screen until the phone is paired again. The phone doesn't
+  // reconnect by itself, even a remembered one: it shows Reconnect to my laptop instead.
+  const endSession = useCallback((fromPhone: boolean) => {
+    const t = phoneRef.current.timer
+    if (t.running) t.pause()
+    t.reset()
+    setLost(null); setLostOnPhone(false); setLostReason(null); setMood('welcome')
+    if (fromPhone) { phoneLeft(); return }
+    setPhoneCode((old) => { if (old) sendEnded(old.channel); return { channel: newChannel(), expires: Date.now() + CODE_LIFE_MS } })
+    setPhonePaired(false); setPhoneAway(false); setPhoneKey(null)
+  }, [phoneLeft])
   const rememberPhone = useCallback(() => {
     if (!phoneChannel) return
     const key = newKey()
@@ -408,14 +422,13 @@ export default function App() {
       else if (e === 'reset') resetForPhone()
       else {
         // Restart or End on the phone: answer the reset notice here the same way.
+        if (e === 'end') { endSession(true); return } // End on the phone takes it back to its scanner
         if (r.lost !== null && r.lostOnPhone) { setLost(null); setLostOnPhone(false); setMood('welcome') }
         if (e === 'restart' && !r.timer.running) r.timer.start()
-        if (e === 'end' && r.timer.running) r.timer.pause()
-        if (e === 'end') phoneLeft() // End on the phone takes it back to its scanner
       }
     } })
     return stop
-  }, [phoneChannel, resetForPhone, phoneLeft])
+  }, [phoneChannel, resetForPhone, phoneLeft, endSession])
   // While no phone is paired, wait on each remembered phone's home channel and hand a fresh code to the one that
   // knocks. "R" on opening wakes a phone that is already waiting on its scan screen.
   useEffect(() => {
@@ -433,9 +446,12 @@ export default function App() {
   }, [phonePaired, phoneChannel, rememberedPhones])
   // A knock from the remembered phone that is paired right now means its page was reloaded or reopened without
   // getting the chance to say so: let the old pairing go, and the "R" above brings it back in on a fresh code.
+  // The relay hands a new listener the last few seconds of its channel, which includes the knock that brought this
+  // phone in, so knocks heard in the first seconds after pairing are that one, not a reload.
   useEffect(() => {
     if (!phonePaired || !phoneKey) return
-    return listenHome([phoneKey], (_key, m) => { if (m.kind === 'K') phoneLeft() })
+    const since = Date.now()
+    return listenHome([phoneKey], (_key, m) => { if (m.kind === 'K' && Date.now() - since > KNOCK_REPLAY_MS) phoneLeft() })
   }, [phonePaired, phoneKey, phoneLeft])
   const focusRunning = timer.running && timer.phase === 'focus'
   // Lecture and Review have no timer, so leaving the phone's focus screen there covers the laptop until it's back.
@@ -790,7 +806,7 @@ export default function App() {
           blocked={phonePaired && phoneAway ? 'Open the DearIvy timer on your phone again to restart. Focus only counts while it’s on screen.' : undefined}
           onUnpair={() => { unpairPhone(); setLost(null); setLostOnPhone(false); setLostReason(null); setMood('welcome') }}
           onRestart={() => { setLost(null); setLostOnPhone(false); setLostReason(null); setMood('welcome'); timer.start() }}
-          onEnd={() => { setLost(null); setLostOnPhone(false); setLostReason(null); setMood('welcome') }} />
+          onEnd={() => endSession(false)} />
       )}
     </div>
   )
