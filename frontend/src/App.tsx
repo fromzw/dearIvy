@@ -448,11 +448,18 @@ export default function App() {
   // getting the chance to say so: let the old pairing go, and the "R" above brings it back in on a fresh code.
   // The relay hands a new listener the last few seconds of its channel, which includes the knock that brought this
   // phone in, so knocks heard in the first seconds after pairing are that one, not a reload.
+  // The phone is told too, so it never keeps showing a timer the laptop has let go of: if it is in fact still there,
+  // it goes back to its scan screen and knocks again for the new code.
   useEffect(() => {
     if (!phonePaired || !phoneKey) return
     const since = Date.now()
-    return listenHome([phoneKey], (_key, m) => { if (m.kind === 'K' && Date.now() - since > KNOCK_REPLAY_MS) phoneLeft() })
-  }, [phonePaired, phoneKey, phoneLeft])
+    const channel = phoneChannel
+    return listenHome([phoneKey], (_key, m) => {
+      if (m.kind !== 'K' || Date.now() - since <= KNOCK_REPLAY_MS) return
+      if (channel) sendGone(channel)
+      phoneLeft()
+    })
+  }, [phonePaired, phoneKey, phoneChannel, phoneLeft])
   const focusRunning = timer.running && timer.phase === 'focus'
   // Lecture and Review have no timer, so leaving the phone's focus screen there covers the laptop until it's back.
   const [phoneGone, setPhoneGone] = useState(false)

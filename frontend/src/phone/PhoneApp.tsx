@@ -49,7 +49,10 @@ export default function PhoneApp() {
   const [splash, setSplash] = useState(!noSplash && !pair) // a scanned link goes straight to the timer
   const endSplash = useCallback(() => setSplash(false), [])
 
-  const onCode = useCallback((text: string) => {
+  // Whether the current code came from a remembered laptop rather than a scan.
+  const viaHome = useRef(false)
+  const onCode = useCallback((text: string, fromHome = false) => {
+    viaHome.current = fromHome
     const p = decodePair(text)
     if (!p) return
     if (p.channel && usedChannel(p.channel)) { setNotice('That code was already used. Wait for the new code on your laptop and scan again.'); return }
@@ -81,7 +84,7 @@ export default function PhoneApp() {
     if (!laptops.length) return
     const wants = () => scanningRef.current && auto.current
     return listenHome(laptops.map((l) => l.key), (key, m) => {
-      if (m.kind === 'J') { if (wants()) onCode(m.code) }
+      if (m.kind === 'J') { if (wants()) onCode(m.code, true) }
       else if (m.kind === 'R') { if (wants()) postHome(key, 'K') }
       else if (m.kind === 'F') { forgetRemembered('laptops', key, false); setLaptops(loadRemembered('laptops')) }
     }, (key) => { if (wants()) postHome(key, 'K') })
@@ -116,6 +119,8 @@ export default function PhoneApp() {
     if (why === 'ended') pairAgain(sessionEndedNotice('laptop', laptops.length > 0))
     else if (why === 'unpaired') pairAgain('Your phone was unpaired on your laptop. Scan the new code to pair again.')
     else if (why === 'left') pairAgain('You were away from the DearIvy timer too long, so your phone was unpaired. Scan the new code to pair again.', true)
+    // A code from a remembered laptop that then went quiet: knock again for a fresh one rather than wait for a scan.
+    else if (why === 'silent' && viaHome.current) pairAgain('Your laptop didn’t answer that code. Looking for it again…', true)
     else if (why === 'silent') pairAgain('Your laptop didn’t answer, so this code may have been replaced. Scan the code on your laptop now.')
     else pairAgain('Your laptop page was refreshed or closed, so your phone was unpaired. Scan the new code to carry on.', true)
   }, [pairAgain, laptops.length])
@@ -371,6 +376,8 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
       },
     })
     sendLink(ch, 'hello')
+    // Said again until the laptop answers, in case the first one was lost on a slow connection.
+    const hellos = [3000, 7000].map((d) => window.setTimeout(() => { if (!answered) sendLink(ch, 'hello') }, d))
     const pings = [0, 1500, 4000, 9000].map((d) => window.setTimeout(() => sendPing(ch), d))
     // Heartbeat the other way: while the timer is on screen the phone pings every 20 s, so the laptop can tell a
     // phone that vanished without a word (browser closed, battery died, no signal) from one that is still here.
@@ -388,6 +395,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
     return () => {
       try { if (sessionStorage.getItem(ACTIVE_KEY) === ch) sessionStorage.removeItem(ACTIVE_KEY) } catch { /* storage blocked */ }
       pings.forEach(window.clearTimeout)
+      hellos.forEach(window.clearTimeout)
       window.clearInterval(beat)
       window.clearTimeout(silent)
       window.clearInterval(watchdog)
