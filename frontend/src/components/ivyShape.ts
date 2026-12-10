@@ -158,8 +158,8 @@ export function growIvy({ w, h, round, style = 'climb', seed = 7, duration = 3.2
    * A garland pinned at n + 1 points round the rim from angle start through sweep, looping in swags between them.
    * down: swags sag with gravity; otherwise they bulge outwards, as scallops. Returns the pins.
    */
-  const garland = (start: number, sweep: number, n: number, o: { sag?: number; down?: boolean; delay?: number; dur?: number; w0?: number; big?: number; k?: number } = {}) => {
-    const { sag = 30, down = true, delay = 0, dur = D * 0.8, w0 = 3, big = 1.3, k = 1 } = o
+  const garland = (start: number, sweep: number, n: number, o: { sag?: number; down?: boolean; delay?: number; dur?: number; w0?: number; big?: number; k?: number; every?: number } = {}) => {
+    const { sag = 30, down = true, delay = 0, dur = D * 0.8, w0 = 3, big = 1.3, k = 1, every = 2 } = o
     const pins = around(start, sweep, 0, n).map((p) => rim(Math.atan2((p.y - cy) / ry, (p.x - cx) / rx), k))
     const pts: Pt[] = []
     for (let i = 0; i < n; i++) {
@@ -177,7 +177,7 @@ export function growIvy({ w, h, round, style = 'climb', seed = 7, duration = 3.2
       }
     }
     pts.push(pins[n])
-    stem(pts, delay, dur, { w0, w1: w0 * 0.66, big, every: 2 })
+    stem(pts, delay, dur, { w0, w1: w0 * 0.66, big, every })
     return pins.map((p, i) => ({ ...p, at: delay + (i / n) * dur }))
   }
   const berry = (p: Pt, at: number) => {
@@ -248,9 +248,18 @@ export function growIvy({ w, h, round, style = 'climb', seed = 7, duration = 3.2
       for (let i = skipEnds ? 1 : 0; i < pins.length - (skipEnds ? 1 : 0); i++) hang(pins[i], (0.06 + rand() * 0.05) * h, pins[i].at, D * 0.3, i + 3, { w0: 1.2, big: 0.8 })
     }
     if (style === 'swag-round') {
-      // scallops all the way round, bulging out, with a berry cluster at every pin
-      const pins = garland(B, Math.PI * 2, 6, { sag: 42, down: false, dur: D * 1.05, w0: 2.6, big: 1.15 })
-      pins.slice(0, -1).forEach((p) => berry(p, p.at))
+      // scallops all the way round, bulging out: two stems twined together, thick with leaves, and a spray of
+      // leaves where each scallop meets the next
+      const n = round ? 6 : 8, sag = round ? 36 : 22 // smaller scallops round the box-shaped clocks, which have less room
+      const pins = garland(B, Math.PI * 2, n, { sag, down: false, dur: D * 1.05, w0: 2.8, big: round ? 1.3 : 1.1, every: 1 })
+      garland(B, Math.PI * 2, n, { sag: sag * 0.7, down: false, delay: 0.2, dur: D * 1.05, w0: 1.8, big: round ? 1.05 : 0.9, every: 1 })
+      for (const p of pins.slice(0, -1)) {
+        const out = Math.atan2(p.y - cy, p.x - cx)
+        for (const [da, sz] of (round ? [[-0.55, 1.05], [0, 1.3], [0.55, 1.05]] : [[-0.5, 0.85], [0, 1.05], [0.5, 0.85]]) as [number, number][]) {
+          const deg = ((out + da) * 180) / Math.PI + 90
+          leaves.push({ x: p.x, y: p.y, deg, size: sz * scale * (0.9 + rand() * 0.2), color: leafColor(0.5 + rand() * 0.4), at: p.at + 0.15, px: p.x, py: p.y })
+        }
+      }
     } else if (style === 'swag-double') {
       // two rows of swags, the lower one deeper and offset, with tails
       const back = garland(T + 0.1, S - 0.2, 4, { sag: 44, dur: D * 0.75, w0: 2.4, big: 1.1, k: 1.02 })

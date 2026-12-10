@@ -74,7 +74,7 @@ export function FocusMode({ note, timer, longEvery, guardOn, muted, reading, set
     <div className="focus" ref={fitRef}>
       <div className="timer-wrap">
         <TimerRing remaining={timer.remaining} progress={timer.progress} phase={timer.phase} running={timer.running} done={done} cycle={longEvery} clock={clock} />
-        {grow !== null && <IvyGrowth key={grow} round={!clock || ['Ring', 'Analog', 'Dots'].includes(clock)} />}
+        {grow !== null && <IvyGrowth key={grow} style="swag-round" round={!clock || ['Ring', 'Analog', 'Dots'].includes(clock)} />}
       </div>
       {fileInput}
       {warnEl}
