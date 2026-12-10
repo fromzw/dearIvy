@@ -1,7 +1,7 @@
 // The Focus guard setting (Section 4.8.7) covers every guard behaviour, on the laptop and on the paired phone.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { laptopGuardActive, phoneFree, phoneGuardOn } from '../src/hooks/guardRules.ts'
+import { laptopGuardActive, needsPhone, phoneFree, phoneGuardOn } from '../src/hooks/guardRules.ts'
 
 test('the laptop guard runs only during a running focus interval with the setting on', () => {
   assert.equal(laptopGuardActive(true, 'focus', true, 'focus'), true)
@@ -10,6 +10,13 @@ test('the laptop guard runs only during a running focus interval with the settin
   assert.equal(laptopGuardActive(true, 'ivy', true, 'focus'), false)
   assert.equal(laptopGuardActive(true, 'focus', false, 'focus'), false)
   assert.equal(laptopGuardActive(true, 'focus', true, 'short'), false)
+})
+
+test('with the guard off no mode needs a paired phone; with it on Focus, Lecture and Review do', () => {
+  for (const mode of ['focus', 'lecture', 'review', 'ivy'] as const) assert.equal(needsPhone(false, mode, false), false, mode)
+  for (const mode of ['focus', 'lecture', 'review'] as const) assert.equal(needsPhone(true, mode, false), true, mode)
+  assert.equal(needsPhone(true, 'ivy', false), false)
+  assert.equal(needsPhone(true, 'focus', true), false)
 })
 
 test('with the guard off the phone is free to leave its timer in every mode', () => {

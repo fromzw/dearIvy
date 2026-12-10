@@ -116,7 +116,10 @@ test('a laptop that lets a remembered phone go tells it, and the two pair up aga
 })
 
 test('with the Focus guard off, leaving the phone’s timer during focus resets nothing', async () => {
-  const { laptop, phone } = await pairUp({ prefs: { guardOn: false } })
+  // With the guard off nothing asks for a phone, so it is paired from the Phone page.
+  const { laptop, phone } = await pairUp({ phonePage: true, prefs: { guardOn: false } })
+  await laptop.getByText('Phone paired').waitFor({ timeout: 15_000 })
+  await laptop.getByRole('button', { name: 'Close' }).click()
   await laptop.getByRole('button', { name: 'Start focus' }).click()
   await phone.getByText(/Focus guard is off/).waitFor({ timeout: 10_000 })
   await hidePhone(phone, true)
@@ -129,4 +132,16 @@ test('with the Focus guard off, leaving the phone’s timer during focus resets 
   assert.equal(await phone.getByRole('button', { name: 'End session' }).count(), 0, 'the phone reset the interval')
   assert.equal(await laptop.getByText('Pair your phone to begin').count(), 0, 'the phone was unpaired')
   await laptop.getByRole('button', { name: /Pause/ }).first().waitFor()
+})
+
+test('with the Focus guard off, focus starts without pairing a phone', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  await ctx.addInitScript(() => localStorage.setItem('dearivy.prefs.v1', JSON.stringify({ guardOn: false })))
+  const laptop = await ctx.newPage()
+  await laptop.goto(BASE + '?nosplash')
+  await laptop.getByRole('button', { name: 'Start focus' }).click({ timeout: 15_000 })
+  await laptop.getByRole('button', { name: /Pause/ }).first().waitFor()
+  await laptop.waitForTimeout(3000)
+  assert.equal(await laptop.getByText('Pair your phone to begin').count(), 0, 'the laptop asked for a phone')
+  await laptop.getByRole('button', { name: /Pause/ }).first().waitFor({ timeout: 1000 })
 })
