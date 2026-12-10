@@ -45,8 +45,8 @@ export const LEAF = (() => {
 })()
 
 /** How the ivy grows round the clock. */
-export type IvyStyle = 'climb' | 'wreath' | 'drape' | 'corners'
-export const ivyStyles: IvyStyle[] = ['climb', 'wreath', 'drape', 'corners']
+export type IvyStyle = 'climb' | 'wreath' | 'drape' | 'corners' | 'curtain' | 'cascade' | 'shelf' | 'swag'
+export const ivyStyles: IvyStyle[] = ['climb', 'wreath', 'drape', 'corners', 'curtain', 'cascade', 'shelf', 'swag']
 
 interface Opts { w: number; h: number; round: boolean; style?: IvyStyle; seed?: number; duration?: number }
 type Pt = { x: number; y: number }
@@ -128,6 +128,27 @@ export function growIvy({ w, h, round, style = 'climb', seed = 7, duration = 3.2
       leaves.push({ x: lx, y: ly, deg, size: sz * scale, color: leafColor(u === 1 ? 0.05 : 0.35), at: at + u * 0.45, px: lx, py: ly })
     }
   }
+  /**
+   * A strand hanging from a, len long, that bows out round the clock so it stays off its face (hug), or falls
+   * straight (free), then sways from a once grown.
+   */
+  const hang = (a: Pt, len: number, at: number, dur: number, k: number, o: { hug?: boolean; w0?: number; big?: number } = {}) => {
+    const { hug = true, w0 = 1.8, big = 1.1 } = o
+    const outward = a.x < cx ? -1 : 1
+    const pts: Pt[] = Array.from({ length: 21 }, (_, j) => {
+      const t = j / 20
+      const y = a.y + t * len
+      let x = a.x + Math.sin(t * 6 + k) * 3 * scale
+      if (hug && Math.abs(y - cy) < ry + 6) {
+        const dy = (y - cy) / (ry + 6)
+        const edge = cx + outward * ((rx + 6 * scale) * Math.sqrt(Math.max(0, 1 - dy * dy)))
+        x = outward > 0 ? Math.max(x, edge + Math.sin(t * 6 + k) * 3 * scale) : Math.min(x, edge + Math.sin(t * 6 + k) * 3 * scale)
+      }
+      return { x, y }
+    })
+    strands.push({ x: a.x, y: a.y, at: at + dur })
+    stem(pts, at, dur, { w0, w1: 0.7, big, hang: true, strand: strands.length - 1 })
+  }
   const outFrom = (a: number, k = 1): Pt => ({ x: Math.cos(a) * k, y: Math.sin(a) * k })
   const D = duration * 0.78
   const B = Math.PI / 2 // the bottom of the clock
@@ -150,24 +171,60 @@ export function growIvy({ w, h, round, style = 'climb', seed = 7, duration = 3.2
     const top = around(-Math.PI - 0.15, Math.PI + 0.3, 0.9, 40)
     stem(top, 0, D * 0.55, { w0: 3.4, w1: 2.2, big: 1.35, every: 3 })
     // strands hang from the sides of the clock, outside its face, the outer ones longest
-    const drops = [0.03, 0.12, 0.22, 0.78, 0.88, 0.97]
-    drops.forEach((f, k) => {
-      const i = Math.round(f * 40), a = top[i]
+    for (const [k, f] of [0.03, 0.12, 0.22, 0.78, 0.88, 0.97].entries()) {
       const at = f * D * 0.55
-      const len = (0.2 + Math.abs(f - 0.5) * 0.55 + rand() * 0.08) * h
-      const outward = a.x < cx ? -1 : 1
-      const pts: Pt[] = Array.from({ length: 21 }, (_, j) => {
-        const t = j / 20
-        // fall down, bowing out round the clock so the strand stays off its face
-        const y = a.y + t * len
-        const dy = Math.max(-ry, Math.min(ry, y - cy)) / ry
-        const edge = cx + outward * (rx * Math.sqrt(Math.max(0, 1 - dy * dy)) + 6 * scale)
-        const x = outward > 0 ? Math.max(a.x, edge) : Math.min(a.x, edge)
-        return { x: x + Math.sin(t * 6 + k) * 3 * scale, y }
-      })
-      strands.push({ x: a.x, y: a.y, at: at + D * 0.6 })
-      stem(pts, at + 0.15, D * 0.6, { w0: 1.8, w1: 0.7, big: 1.1, hang: true, strand: strands.length - 1 })
+      hang(top[Math.round(f * 40)], (0.2 + Math.abs(f - 0.5) * 0.55 + rand() * 0.08) * h, at + 0.15, D * 0.6, k)
+    }
+  } else if (style === 'curtain') {
+    // a full fringe: strands all along the top, short over the clock's face and long at its sides
+    const top = around(-Math.PI - 0.2, Math.PI + 0.4, 0.4, 44)
+    stem(top, 0, D * 0.5, { w0: 3.2, w1: 2.4, big: 1.25, every: 3 })
+    for (let k = 0; k <= 10; k++) {
+      const f = k / 10, a = top[Math.round(0.02 * 44 + f * 0.96 * 44)]
+      const edge = Math.abs(f - 0.5) * 2 // 0 over the middle, 1 at the sides
+      const len = (edge > 0.6 ? 0.25 + edge * 0.5 : 0.07 + edge * 0.1 + rand() * 0.04) * h
+      hang(a, len, f * D * 0.5 + 0.1, D * (0.3 + edge * 0.4), k, { w0: 1.4 + edge * 0.6, big: 0.8 + edge * 0.4 })
+    }
+  } else if (style === 'cascade') {
+    // spilling over the top-right like a hanging basket: a heavy stem arches over the top and long strands pour down one side
+    const top = around(-Math.PI * 0.85, Math.PI * 0.95, 1.7, 36)
+    stem(top, 0, D * 0.5, { w0: 3.8, w1: 2.6, big: 1.55, every: 2 })
+    const lens = [0.62, 0.8, 0.52, 0.36, 0.22]
+    lens.forEach((l, k) => {
+      const a = top[36 - k * 3]
+      hang(a, l * h, D * 0.45 + k * 0.12, D * 0.75, k, { w0: 2 - k * 0.15, big: 1.25 })
     })
+    hang(top[4], 0.35 * h, D * 0.15, D * 0.5, 7, { w0: 1.4, big: 1 })
+  } else if (style === 'shelf') {
+    // falling from above, as from a shelf: strands come down from the top edge and part round the clock
+    const shelfY = -0.12 * h
+    const xs = [-0.42, -0.3, -0.18, 0.2, 0.32, 0.44]
+    xs.forEach((fx, k) => {
+      const a = { x: cx + fx * w * 1.15, y: shelfY }
+      const len = (0.45 + Math.abs(fx) * 0.9 + rand() * 0.1) * h
+      hang(a, len, Math.abs(fx) < 0.25 ? 0 : 0.2, D * 0.95, k, { w0: 2.2, big: 1.2 })
+    })
+  } else if (style === 'swag') {
+    // garlands looping in swags across the top of the clock, with tails falling at each end
+    const top = around(-Math.PI - 0.25, Math.PI + 0.5, 0, 5)
+    const pts: Pt[] = []
+    for (let k = 0; k < top.length - 1; k++) {
+      const p = top[k], q = top[k + 1]
+      const sag = 30 * scale
+      for (let j = 0; j < 8; j++) {
+        const t = j / 8
+        const mx = lerp(p.x, q.x, t), my = lerp(p.y, q.y, t)
+        // sag towards the clock's centre, deepest mid-swag
+        const ix = cx - mx, iy = cy - my, il = Math.hypot(ix, iy) || 1
+        const d = Math.sin(t * Math.PI) * sag
+        pts.push({ x: mx + (ix / il) * d * 0.15, y: my + d })
+      }
+    }
+    pts.push(top[top.length - 1])
+    stem(pts, 0, D * 0.8, { w0: 3, w1: 2, big: 1.3, every: 2 })
+    hang(top[0], 0.55 * h, D * 0.15, D * 0.6, 1, { w0: 1.8 })
+    hang(top[top.length - 1], 0.6 * h, D * 0.8, D * 0.6, 2, { w0: 1.8 })
+    for (let k = 1; k < top.length - 1; k++) hang(top[k], (0.06 + rand() * 0.05) * h, (k / (top.length - 1)) * D * 0.8, D * 0.3, k + 3, { w0: 1.2, big: 0.8 })
   } else {
     // creeping in from outside the bottom-left and top-right corners, along the rim, then curling off
     for (const [start, sweep, phase, delay] of [[Math.PI * 0.85, Math.PI * 0.55, 0.4, 0], [-Math.PI * 0.15, Math.PI * 0.55, 1.9, 0.3]] as const) {
