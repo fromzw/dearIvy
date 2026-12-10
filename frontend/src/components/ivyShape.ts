@@ -8,7 +8,10 @@ export interface IvySeg { d: string; width: number; at: number; dur: number; str
 export interface IvyRoot { d: string; at: number }
 /** A hanging strand's anchor, so the strand can sway from it once grown. */
 export interface IvyStrand { x: number; y: number; at: number }
-export interface IvyPlant { segs: IvySeg[]; leaves: IvyLeaf[]; roots: IvyRoot[]; strands: IvyStrand[]; duration: number }
+/** A cluster of ripe ivy berries, or a ribbon bow, pinned where garland swags meet. */
+export interface IvyBerry { x: number; y: number; r: number; at: number }
+export interface IvyBow { x: number; y: number; size: number; at: number }
+export interface IvyPlant { segs: IvySeg[]; leaves: IvyLeaf[]; roots: IvyRoot[]; strands: IvyStrand[]; berries: IvyBerry[]; bows: IvyBow[]; duration: number }
 
 // A small seeded random source, so the same clock always grows the same plant.
 function rng(seed: number) {
@@ -45,8 +48,10 @@ export const LEAF = (() => {
 })()
 
 /** How the ivy grows round the clock. */
-export type IvyStyle = 'climb' | 'wreath' | 'drape' | 'corners' | 'curtain' | 'cascade' | 'shelf' | 'swag'
-export const ivyStyles: IvyStyle[] = ['climb', 'wreath', 'drape', 'corners', 'curtain', 'cascade', 'shelf', 'swag']
+export type IvyStyle = 'climb' | 'wreath' | 'drape' | 'corners' | 'curtain' | 'cascade' | 'shelf'
+  | 'swag' | 'swag-double' | 'swag-berry' | 'swag-round' | 'swag-bow' | 'swag-drift'
+export const ivyStyles: IvyStyle[] = ['climb', 'wreath', 'drape', 'corners', 'curtain', 'cascade', 'shelf',
+  'swag', 'swag-double', 'swag-berry', 'swag-round', 'swag-bow', 'swag-drift']
 
 interface Opts { w: number; h: number; round: boolean; style?: IvyStyle; seed?: number; duration?: number }
 type Pt = { x: number; y: number }
@@ -62,7 +67,7 @@ export function growIvy({ w, h, round, style = 'climb', seed = 7, duration = 3.2
   const cx = w / 2, cy = h / 2
   const rx = round ? cx - 5 : cx + 8, ry = round ? cy - 5 : cy + 8
   const scale = Math.max(0.75, Math.min(1.25, Math.min(w, h) / 300))
-  const segs: IvySeg[] = [], leaves: IvyLeaf[] = [], roots: IvyRoot[] = [], strands: IvyStrand[] = []
+  const segs: IvySeg[] = [], leaves: IvyLeaf[] = [], roots: IvyRoot[] = [], strands: IvyStrand[] = [], berries: IvyBerry[] = [], bows: IvyBow[] = []
 
   // A point on the clock's outline at angle a (a circle, or a squarer curve round the box-shaped clocks), pushed out by k.
   const rim = (a: number, k = 1): Pt => {
@@ -149,6 +154,39 @@ export function growIvy({ w, h, round, style = 'climb', seed = 7, duration = 3.2
     strands.push({ x: a.x, y: a.y, at: at + dur })
     stem(pts, at, dur, { w0, w1: 0.7, big, hang: true, strand: strands.length - 1 })
   }
+  /**
+   * A garland pinned at n + 1 points round the rim from angle start through sweep, looping in swags between them.
+   * down: swags sag with gravity; otherwise they bulge outwards, as scallops. Returns the pins.
+   */
+  const garland = (start: number, sweep: number, n: number, o: { sag?: number; down?: boolean; delay?: number; dur?: number; w0?: number; big?: number; k?: number } = {}) => {
+    const { sag = 30, down = true, delay = 0, dur = D * 0.8, w0 = 3, big = 1.3, k = 1 } = o
+    const pins = around(start, sweep, 0, n).map((p) => rim(Math.atan2((p.y - cy) / ry, (p.x - cx) / rx), k))
+    const pts: Pt[] = []
+    for (let i = 0; i < n; i++) {
+      const p = pins[i], q = pins[i + 1]
+      for (let j = 0; j < 8; j++) {
+        const t = j / 8, d = Math.sin(t * Math.PI) * sag * scale
+        const mx = lerp(p.x, q.x, t), my = lerp(p.y, q.y, t)
+        if (down) {
+          const ix = cx - mx, il = Math.hypot(ix, cy - my) || 1
+          pts.push({ x: mx + (ix / il) * d * 0.15, y: my + d })
+        } else {
+          const ox = mx - cx, oy = my - cy, ol = Math.hypot(ox, oy) || 1
+          pts.push({ x: mx + (ox / ol) * d, y: my + (oy / ol) * d })
+        }
+      }
+    }
+    pts.push(pins[n])
+    stem(pts, delay, dur, { w0, w1: w0 * 0.66, big, every: 2 })
+    return pins.map((p, i) => ({ ...p, at: delay + (i / n) * dur }))
+  }
+  const berry = (p: Pt, at: number) => {
+    const m = 7 + Math.floor(rand() * 4)
+    for (let i = 0; i < m; i++) {
+      const a = rand() * Math.PI * 2, d = (2 + rand() * 5) * scale
+      berries.push({ x: p.x + Math.cos(a) * d, y: p.y + 4 * scale + Math.abs(Math.sin(a)) * d, r: (3 + rand() * 1.2) * scale, at: at + 0.2 + i * 0.05 })
+    }
+  }
   const outFrom = (a: number, k = 1): Pt => ({ x: Math.cos(a) * k, y: Math.sin(a) * k })
   const D = duration * 0.78
   const B = Math.PI / 2 // the bottom of the clock
@@ -204,27 +242,37 @@ export function growIvy({ w, h, round, style = 'climb', seed = 7, duration = 3.2
       const len = (0.45 + Math.abs(fx) * 0.9 + rand() * 0.1) * h
       hang(a, len, Math.abs(fx) < 0.25 ? 0 : 0.2, D * 0.95, k, { w0: 2.2, big: 1.2 })
     })
-  } else if (style === 'swag') {
-    // garlands looping in swags across the top of the clock, with tails falling at each end
-    const top = around(-Math.PI - 0.25, Math.PI + 0.5, 0, 5)
-    const pts: Pt[] = []
-    for (let k = 0; k < top.length - 1; k++) {
-      const p = top[k], q = top[k + 1]
-      const sag = 30 * scale
-      for (let j = 0; j < 8; j++) {
-        const t = j / 8
-        const mx = lerp(p.x, q.x, t), my = lerp(p.y, q.y, t)
-        // sag towards the clock's centre, deepest mid-swag
-        const ix = cx - mx, iy = cy - my, il = Math.hypot(ix, iy) || 1
-        const d = Math.sin(t * Math.PI) * sag
-        pts.push({ x: mx + (ix / il) * d * 0.15, y: my + d })
-      }
+  } else if (style.startsWith('swag')) {
+    const T = -Math.PI - 0.25, S = Math.PI + 0.5 // across the top, from just below the left side to just below the right
+    const drips = (pins: (Pt & { at: number })[], skipEnds = true) => {
+      for (let i = skipEnds ? 1 : 0; i < pins.length - (skipEnds ? 1 : 0); i++) hang(pins[i], (0.06 + rand() * 0.05) * h, pins[i].at, D * 0.3, i + 3, { w0: 1.2, big: 0.8 })
     }
-    pts.push(top[top.length - 1])
-    stem(pts, 0, D * 0.8, { w0: 3, w1: 2, big: 1.3, every: 2 })
-    hang(top[0], 0.55 * h, D * 0.15, D * 0.6, 1, { w0: 1.8 })
-    hang(top[top.length - 1], 0.6 * h, D * 0.8, D * 0.6, 2, { w0: 1.8 })
-    for (let k = 1; k < top.length - 1; k++) hang(top[k], (0.06 + rand() * 0.05) * h, (k / (top.length - 1)) * D * 0.8, D * 0.3, k + 3, { w0: 1.2, big: 0.8 })
+    if (style === 'swag-round') {
+      // scallops all the way round, bulging out, with a berry cluster at every pin
+      const pins = garland(B, Math.PI * 2, 6, { sag: 42, down: false, dur: D * 1.05, w0: 2.6, big: 1.15 })
+      pins.slice(0, -1).forEach((p) => berry(p, p.at))
+    } else if (style === 'swag-double') {
+      // two rows of swags, the lower one deeper and offset, with tails
+      const back = garland(T + 0.1, S - 0.2, 4, { sag: 44, dur: D * 0.75, w0: 2.4, big: 1.1, k: 1.02 })
+      const front = garland(T, S, 5, { sag: 24, delay: 0.35, dur: D * 0.75 })
+      drips(back)
+      hang(front[0], 0.5 * h, D * 0.2, D * 0.6, 1, { w0: 1.8 })
+      hang(front[5], 0.55 * h, 0.35 + D * 0.75, D * 0.6, 2, { w0: 1.8 })
+    } else if (style === 'swag-drift') {
+      // off-centre: swags drift from the upper left down the right side, ending in one long tail
+      const pins = garland(-Math.PI * 0.82, Math.PI * 1.05, 4, { sag: 34 })
+      hang(pins[0], 0.18 * h, 0.1, D * 0.4, 1, { w0: 1.5, big: 0.95 })
+      hang(pins[4], 0.7 * h, D * 0.8, D * 0.8, 2, { w0: 2, big: 1.2 })
+      hang(pins[3], 0.4 * h, D * 0.6, D * 0.6, 4, { w0: 1.5 })
+      drips(pins.slice(0, 3))
+    } else {
+      const pins = garland(T, S, 5)
+      hang(pins[0], 0.55 * h, D * 0.15, D * 0.6, 1, { w0: 1.8 })
+      hang(pins[5], 0.6 * h, D * 0.8, D * 0.6, 2, { w0: 1.8 })
+      drips(pins)
+      if (style === 'swag-berry') pins.slice(1, -1).forEach((p) => berry(p, p.at))
+      if (style === 'swag-bow') pins.slice(1, -1).forEach((p, i) => bows.push({ x: p.x, y: p.y, size: (i === 1 || i === 2 ? 1 : 0.85) * scale, at: p.at + 0.3 }))
+    }
   } else {
     // creeping in from outside the bottom-left and top-right corners, along the rim, then curling off
     for (const [start, sweep, phase, delay] of [[Math.PI * 0.85, Math.PI * 0.55, 0.4, 0], [-Math.PI * 0.15, Math.PI * 0.55, 1.9, 0.3]] as const) {
@@ -246,5 +294,5 @@ export function growIvy({ w, h, round, style = 'climb', seed = 7, duration = 3.2
       shoot(pts[14], outFrom(start + sweep * 0.2, 1), delay + D * 0.33 + 0.3, 26)
     }
   }
-  return { segs, leaves, roots, strands, duration }
+  return { segs, leaves, roots, strands, berries, bows, duration }
 }

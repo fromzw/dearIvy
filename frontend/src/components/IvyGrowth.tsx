@@ -56,6 +56,11 @@ export function IvyGrowth({ round, style = 'climb', fade = true }: { round: bool
               <stop offset="0.7" stopColor="#fff" stopOpacity="0.16" />
               <stop offset="1" stopColor="#fff" stopOpacity="0.28" />
             </linearGradient>
+            <radialGradient id="ivy-berry" cx="0.35" cy="0.3" r="0.75">
+              <stop offset="0" stopColor="#c9cdf5" />
+              <stop offset="0.25" stopColor="#5b5f9e" />
+              <stop offset="1" stopColor="#1c1d35" />
+            </radialGradient>
           </defs>
           <g className="ivy-roots">{plant.roots.map((r, i) => <path key={i} d={r.d} style={delay(r.at)} />)}</g>
           <Stems segs={plant.segs.filter((g) => g.strand === undefined)} />
@@ -67,6 +72,19 @@ export function IvyGrowth({ round, style = 'climb', fade = true }: { round: bool
             </g>
           ))}
           <Leaves leaves={plant.leaves.filter((l) => l.strand === undefined)} />
+          <g className="ivy-berries">
+            {plant.berries.map((b, i) => <circle key={i} cx={b.x.toFixed(1)} cy={b.y.toFixed(1)} r={b.r.toFixed(2)} fill="url(#ivy-berry)" style={delay(b.at)} />)}
+          </g>
+          {plant.bows.map((b, i) => (
+            // a ribbon bow tied where two swags meet
+            <g key={i} transform={`translate(${b.x.toFixed(1)} ${b.y.toFixed(1)}) scale(${b.size.toFixed(2)})`}>
+              <g className="ivy-bow" style={delay(b.at)}>
+                <path d="M-1 1C-4 6-6 11-8 15L-4 13-2 16C-1 11 0 6 0 2ZM1 1C4 6 6 11 8 15L4 13 2 16C1 11 0 6 0 2Z" />
+                <path d="M0 0C-4-6-13-9-13-2-13 4-5 3 0 0ZM0 0C4-6 13-9 13-2 13 4 5 3 0 0Z" />
+                <circle r="2.6" />
+              </g>
+            </g>
+          ))}
         </>
       )}
     </svg>

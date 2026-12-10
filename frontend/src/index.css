@@ -1487,10 +1487,15 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
 @keyframes leafUnfold { 0% { transform: scale(0) rotate(-35deg); } 60% { transform: scale(0.9) rotate(4deg); } 100% { transform: none; } }
 @keyframes growFade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 .ivy-growth.stay { animation: none; }
+.ivy-berries circle { stroke: rgba(10, 10, 25, 0.5); stroke-width: 0.5; transform-box: fill-box; transform-origin: 50% 50%; transform: scale(0); animation: berryPop 0.5s cubic-bezier(.3, 1.6, .5, 1) forwards; }
+.ivy-bow { transform-origin: 0 0; transform-box: view-box; transform: scale(0); animation: leafUnfold 0.8s cubic-bezier(.3, 1.4, .5, 1) forwards; }
+.ivy-bow path, .ivy-bow circle { fill: #f2e3c6; stroke: rgba(120, 85, 45, 0.55); stroke-width: 0.8; stroke-linejoin: round; }
+@keyframes berryPop { to { transform: scale(1); } }
 .ivy-strand { transform-box: view-box; animation: strandSway 4.8s ease-in-out infinite; }
 @keyframes strandSway { 25% { transform: rotate(-2.5deg); } 75% { transform: rotate(2.5deg); } }
 @media (prefers-reduced-motion: reduce) {
   .streak-wreath.jiggle, .streak-wreath .wreath-leaf, .streak-num.pop { animation: none; }
   .ivy-strand { animation: none; }
+  .ivy-berries circle, .ivy-bow { animation: none; transform: none; }
   .ivy-stems path, .ivy-roots path, .ivy-stalk, .ivy-leaf { animation: none; stroke-dashoffset: 0; opacity: 1; transform: none; }
 }
