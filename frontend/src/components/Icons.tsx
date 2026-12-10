@@ -39,3 +39,20 @@ export const Image = (p: P) => <Icon {...p}><rect x="3.5" y="4.5" width="17" hei
 export const Download = (p: P) => <Icon {...p}><path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" /></Icon>
 export const Lock = (p: P) => <Icon {...p}><rect x="5.5" y="10.5" width="13" height="10" rx="2" /><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" /></Icon>
 export const Check = (p: P) => <Icon {...p}><path d="M5 12.5l4.5 4.5L19 7.5" /></Icon>
+
+// Ringtone icons for the alarm picker in Settings
+const bell = 'M6.5 16V11a5.5 5.5 0 0 1 11 0v5l1.5 2h-14z'
+export const ringtoneIcons: Record<string, (p: P) => ReactNode> = {
+  Off: (p) => <Icon {...p}><path d={bell} /><path d="M10 20.5h4M4 4l16 16" /></Icon>,
+  Bell: (p) => <Icon {...p}><path d={bell} /><path d="M10 20.5h4M12 3.5v2" /></Icon>,
+  Chimes: (p) => <Icon {...p}><path d="M4.5 4h15M8 4v8M12 4v12M16 4v6" /><circle cx="8" cy="13.5" r="1.5" /><circle cx="12" cy="17.5" r="1.5" /><circle cx="16" cy="11.5" r="1.5" /></Icon>,
+  Marimba: (p) => <Icon {...p}><rect x="3.5" y="5" width="3.2" height="14" rx="1" /><rect x="8.3" y="6.5" width="3.2" height="11" rx="1" /><rect x="13.1" y="8" width="3.2" height="8" rx="1" /><path d="M21 4l-2.5 5" /><circle cx="18" cy="10.3" r="1.2" /></Icon>,
+  Digital: (p) => <Icon {...p}><circle cx="12" cy="13" r="7" /><path d="M12 9.5V13l2.5 1.5M4.5 6l3-2.5M19.5 6l-3-2.5M8 20l-1.5 1.5M16 20l1.5 1.5" /></Icon>,
+  Harp: (p) => <Icon {...p}><path d="M6 20.5V4c5.5.5 9.5 5 13 12.5v4z" /><path d="M9.5 6.5v14M13 9.5v11M16 13.5v7" /></Icon>,
+  Piano: (p) => <Icon {...p}><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M7.75 5v14M12 5v14M16.25 5v14" /><path d="M6.6 5v7.5M9 5v7.5M15.1 5v7.5M17.4 5v7.5" strokeWidth="2.4" /></Icon>,
+  'Music box': (p) => <Icon {...p}><path d="M3.5 11h17v8.5h-17zM3.5 11l2-4.5h13l2 4.5M20.5 15h2" /><path d="M10 14.5v3M10 14.5l3-.8" /><circle cx="9" cy="17.5" r="1" /></Icon>,
+  Birds: (p) => <Icon {...p}><path d="M3 12.5c3-1 5.5 0 7.5 2 .8-4.5 4-7.5 9.5-7.5-.8 5.5-3.5 9.5-8.5 10.5-4 .8-7-1.8-8.5-5z" /><path d="M10.5 14.5c-1 2-1 4 0 5.5" /><circle cx="17" cy="9.5" r=".6" fill="currentColor" /></Icon>,
+  Gong: (p) => <Icon {...p}><circle cx="12" cy="10.5" r="6.5" /><circle cx="12" cy="10.5" r="2.2" /><path d="M4 21h16M6.5 21l2-5M17.5 21l-2-5" /></Icon>,
+  Pulse: (p) => <Icon {...p}><path d="M2.5 12h4l2-5.5 3.5 11 3-8.5 2 3h4.5" /></Icon>,
+  Sunrise: (p) => <Icon {...p}><path d="M3.5 18.5h17M7 18.5a5 5 0 0 1 10 0M12 7V4.5M6 10.5L4.3 8.8M18 10.5l1.7-1.7" /></Icon>,
+}
