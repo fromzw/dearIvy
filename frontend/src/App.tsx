@@ -30,6 +30,7 @@ import { applyFont } from './fonts'
 import { useQuietMode } from './hooks/useQuietMode'
 import type { ReviewCard, Topic } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
+import { laptopGuardActive, phoneFree as isPhoneFree } from './hooks/guardRules'
 import { usePresence } from './hooks/usePresence'
 import { useReviewReminder } from './hooks/useReviewReminder'
 import { askToNotify, chime, notify, ring, unlockAudio } from './lib/alerts'
@@ -272,7 +273,7 @@ export default function App() {
   }, [showCards, activeNote])
 
   // The guard is off in Ivy mode, the relaxed one (Section 4.2.3).
-  const guardActive = prefs.guardOn && mode !== 'ivy' && timer.running && timer.phase === 'focus'
+  const guardActive = laptopGuardActive(prefs.guardOn, mode, timer.running, timer.phase)
   const onLeave = useCallback(() => {
     logInterrupted()
     // Reading done during the reset interval isn't counted (Section 4.8.7).
@@ -359,14 +360,14 @@ export default function App() {
     leftMs: timer.running && timer.endsAt ? Math.max(0, timer.endsAt - Date.now()) : timer.remaining * 1000,
     endsAt: timer.running ? timer.endsAt : null,
     reset: lostOnPhone ? lost : null,
-    mode, alarm: prefs.alarm,
+    mode, alarm: prefs.alarm, guard: prefs.guardOn,
   })
   const phonePair = () => pairPayload({ remaining: timer.remaining, running: timer.running, onBreak: timer.phase !== 'focus', label: phoneLabel }, phoneCode)
-  const phoneRef = useRef({ timer, onLeave, lost, lostOnPhone, phoneState, phonePair })
-  phoneRef.current = { timer, onLeave, lost, lostOnPhone, phoneState, phonePair }
+  const phoneRef = useRef({ timer, onLeave, lost, lostOnPhone, phoneState, phonePair, guardOn: prefs.guardOn })
+  phoneRef.current = { timer, onLeave, lost, lostOnPhone, phoneState, phonePair, guardOn: prefs.guardOn }
   const resetForPhone = useCallback(() => {
-    const { timer: t, onLeave: leave } = phoneRef.current
-    if (t.running && t.phase === 'focus') { setLostOnPhone(true); leave() }
+    const { timer: t, onLeave: leave, guardOn } = phoneRef.current
+    if (guardOn && t.running && t.phase === 'focus') { setLostOnPhone(true); leave() }
   }, [])
   // Remembered phones (remember.ts): the key of the current pairing, if it is a remembered phone, and the code
   // last handed to a remembered phone, so its hello can be matched to it.
@@ -484,13 +485,13 @@ export default function App() {
   const [phoneGone, setPhoneGone] = useState(false)
   const studyNoTimer = (mode === 'lecture' || mode === 'review') && !timer.running
   useEffect(() => {
-    if (!phonePaired || !phoneAway || !studyNoTimer) { setPhoneGone(false); return }
+    if (!prefs.guardOn || !phonePaired || !phoneAway || !studyNoTimer) { setPhoneGone(false); return }
     const t = window.setTimeout(() => { setPhoneGone(true); setMood('playful') }, 4000)
     return () => window.clearTimeout(t)
-  }, [phonePaired, phoneAway, studyNoTimer])
-  // During a break and in Ivy mode the phone tells the student it is theirs to use, so going to another app then
-  // doesn't unpair it. Once focus (or Lecture or Review) needs it again, the checks below start over.
-  const phoneFree = mode === 'ivy' || (timer.phase !== 'focus' && (timer.running || mode === 'focus'))
+  }, [prefs.guardOn, phonePaired, phoneAway, studyNoTimer])
+  // During a break, in Ivy mode and with the Focus guard off the phone tells the student it is theirs to use, so
+  // going to another app then doesn't unpair it. Once focus (or Lecture or Review) needs it again, the checks below start over.
+  const phoneFree = isPhoneFree(prefs.guardOn, mode, timer.running, timer.phase)
   // A phone that left its timer (page closed, or another app) and doesn't come back is no longer paired: the laptop
   // shows a new code, so focus can't run again until the phone is back on the timer.
   useEffect(() => {
@@ -512,15 +513,15 @@ export default function App() {
   // No phone, no focus: if the phone unpairs while focus runs, the timer stops.
   useEffect(() => { if (needPhone && focusRunning) timer.pause() }, [needPhone, focusRunning, timer])
   useEffect(() => {
-    if (!phonePaired || !phoneAway || !focusRunning) return
+    if (!prefs.guardOn || !phonePaired || !phoneAway || !focusRunning) return
     const t = window.setTimeout(resetForPhone, 4000) // long enough for a 'locked' to follow 'away'
     return () => window.clearTimeout(t)
-  }, [phonePaired, phoneAway, focusRunning, resetForPhone])
+  }, [prefs.guardOn, phonePaired, phoneAway, focusRunning, resetForPhone])
   // Send the phone every start, pause, reset and change of phase.
   const pausedLeft = timer.running ? null : timer.remaining
   useEffect(() => {
     if (phoneChannel && phonePaired) sendState(phoneChannel, phoneRef.current.phoneState())
-  }, [phoneChannel, phonePaired, timer.phase, timer.running, timer.endsAt, pausedLeft, lost, lostOnPhone, mode, prefs.alarm])
+  }, [phoneChannel, phonePaired, timer.phase, timer.running, timer.endsAt, pausedLeft, lost, lostOnPhone, mode, prefs.alarm, prefs.guardOn])
   // Heartbeat: the same state every 20 s, so the phone can tell the laptop is still there.
   useEffect(() => {
     if (!phoneChannel || !phonePaired) return
@@ -827,7 +828,7 @@ export default function App() {
       )}
       {lost !== null && (
         <ResetNotice lostSeconds={lost} where={lostOnPhone ? 'the focus screen on your phone' : 'DearIvy'} reason={lostOnPhone ? undefined : lostReason ?? undefined}
-          blocked={phonePaired && phoneAway ? 'Open the DearIvy timer on your phone again to restart. Focus only counts while it’s on screen.' : undefined}
+          blocked={prefs.guardOn && phonePaired && phoneAway ? 'Open the DearIvy timer on your phone again to restart. Focus only counts while it’s on screen.' : undefined}
           onUnpair={() => { unpairPhone(); setLost(null); setLostOnPhone(false); setLostReason(null); setMood('welcome') }}
           onRestart={() => { setLost(null); setLostOnPhone(false); setLostReason(null); setMood('welcome'); timer.start() }}
           onEnd={() => endSession(false)} />

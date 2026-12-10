@@ -15,8 +15,10 @@ before(async () => { browser = await chromium.launch() })
 after(async () => { await browser?.close() })
 
 /** A laptop page and a phone paired to it by the laptop's current code. */
-async function pairUp({ phonePage = false } = {}) {
-  const laptop = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage()
+async function pairUp({ phonePage = false, prefs = null } = {}) {
+  const laptopCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  if (prefs) await laptopCtx.addInitScript((p) => localStorage.setItem('dearivy.prefs.v1', JSON.stringify(p)), prefs)
+  const laptop = await laptopCtx.newPage()
   const channels = []
   laptop.on('request', (r) => { const m = /relay\/(dearivy-[0-9a-f]{24})\/sse/.exec(r.url()); if (m) channels.push(m[1]) })
   await laptop.goto(BASE + (phonePage ? '?nosplash&page=phone' : '?nosplash'))
@@ -29,14 +31,17 @@ async function pairUp({ phonePage = false } = {}) {
   return { laptop, phone, phoneCtx }
 }
 
+/** Hides or shows the phone's page, as switching to another app and back does. */
+const hidePhone = (phone, h) => phone.evaluate((h) => {
+  Object.defineProperty(document, 'visibilityState', { value: h ? 'hidden' : 'visible', configurable: true })
+  Object.defineProperty(document, 'hidden', { value: h, configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
+}, h)
+
 /** The phone leaves its timer during focus, so both devices show the reset notice. */
 async function resetFromPhone(laptop, phone) {
   await laptop.getByRole('button', { name: 'Start focus' }).click()
-  const hide = (h) => phone.evaluate((h) => {
-    Object.defineProperty(document, 'visibilityState', { value: h ? 'hidden' : 'visible', configurable: true })
-    Object.defineProperty(document, 'hidden', { value: h, configurable: true })
-    document.dispatchEvent(new Event('visibilitychange'))
-  }, h)
+  const hide = (h) => hidePhone(phone, h)
   await laptop.waitForTimeout(1500)
   await hide(true)
   await laptop.getByText('Focus interval reset').waitFor({ timeout: 15_000 })
@@ -108,4 +113,20 @@ test('a laptop that lets a remembered phone go tells it, and the two pair up aga
   await laptop.waitForTimeout(3000)
   assert.equal(await laptop.getByText(/paired now/).count(), 1)
   assert.equal(await phone.getByText('Scan to focus').count(), 0, 'the phone is not on its timer')
+})
+
+test('with the Focus guard off, leaving the phone’s timer during focus resets nothing', async () => {
+  const { laptop, phone } = await pairUp({ prefs: { guardOn: false } })
+  await laptop.getByRole('button', { name: 'Start focus' }).click()
+  await phone.getByText(/Focus guard is off/).waitFor({ timeout: 10_000 })
+  await hidePhone(phone, true)
+  phone.evaluate(() => window.dispatchEvent(new Event('blur')))
+  // Well past the phone's 2 s grace period and the laptop's 4 s wait.
+  await laptop.waitForTimeout(8000)
+  await hidePhone(phone, false)
+  await laptop.waitForTimeout(1500)
+  assert.equal(await laptop.getByText('Focus interval reset').count(), 0, 'the laptop reset the interval')
+  assert.equal(await phone.getByRole('button', { name: 'End session' }).count(), 0, 'the phone reset the interval')
+  assert.equal(await laptop.getByText('Pair your phone to begin').count(), 0, 'the phone was unpaired')
+  await laptop.getByRole('button', { name: /Pause/ }).first().waitFor()
 })

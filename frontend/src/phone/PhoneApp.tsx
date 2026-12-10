@@ -13,6 +13,7 @@ import { useKeepAwake } from './keepAwake'
 import { allowLockDetection, canTellLock, lockedSince, onLock, startIfAllowed } from './screenLock'
 import { applyFont } from '../fonts'
 import { loadPrefs } from '../prefs'
+import { phoneGuardOn } from '../hooks/guardRules'
 import { useLoopPacing, usePowerLevel } from '../lib/power'
 
 const phonePrefs = loadPrefs()
@@ -261,7 +262,7 @@ function usePhoneGuard(active: boolean, h: { leave: () => void; away: (closing: 
   }, [active, graceMs])
 }
 
-type View = { phase: LinkPhase; running: boolean; end: number; left: number; total: number; label: string; mode?: LinkState['mode'] }
+type View = { phase: LinkPhase; running: boolean; end: number; left: number; total: number; label: string; mode?: LinkState['mode']; guard?: boolean }
 
 /** A soft two-note chime made on the spot, so there is no sound file to load. */
 let audio: AudioContext | null = null
@@ -362,7 +363,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
       answered = true
       heardAt = Date.now()
       const end = s.running && s.endsAt ? s.endsAt - offset : Date.now() + s.leftMs
-      setView({ phase: s.phase, running: s.running && s.leftMs > 0, end, left: s.leftMs / 1000, total: s.total, label: s.label, mode: s.mode })
+      setView({ phase: s.phase, running: s.running && s.leftMs > 0, end, left: s.leftMs / 1000, total: s.total, label: s.label, mode: s.mode, guard: phoneGuardOn(s) })
       if (s.running) { setLost(null); saveLeft(null) }
       else if (s.reset != null) setLost(s.reset) // the laptop reset focus because this phone was away
       else { setLost(null); saveLeft(null) } // the notice was answered on the laptop
@@ -450,10 +451,12 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
     return () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}) }
   }, [])
 
-  // Focus guard: leaving during a running focus interval throws away the unfinished part and stops the timer.
+  // Focus guard: leaving during a running focus interval throws away the unfinished part and stops the timer,
+  // unless the Focus guard is turned off in the laptop's settings.
+  const guardOff = view.guard === false
   const focusRunning = !onBreak && view.running && remaining > 0
   const spent = () => (view.running ? view.total - Math.max(0, Math.ceil((view.end - Date.now()) / 1000)) : 0)
-  usePhoneGuard(focusRunning, {
+  usePhoneGuard(focusRunning && !guardOff, {
     leave: () => {
       const gone = spent()
       setLost(gone)
@@ -561,6 +564,7 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
         </span>
       )}
       {!onBreak && !view.running && lost === null && ch && <span className="pt-break">Start the timer on your laptop. This screen follows it.</span>}
+      {!onBreak && view.running && guardOff && <span className="pt-break">Focus guard is off, so leaving this screen won’t reset the timer.</span>}
       <div className="rotate-hint" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M20 15a8 8 0 0 1-5 5.5M19 19l1-4 -4 .5" /></svg>
         <span>Turn your phone sideways</span>
