@@ -1075,6 +1075,13 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .cp-minimal i { display: none; }
 .cp-minimal b { font-size: 1.25rem; }
 @media (max-width: 860px) { .clock-picks { grid-template-columns: repeat(3, 1fr); } }
+.alarm-picks { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.alarm-pick { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px 10px; border-radius: 16px; background: var(--tile); border: 2px solid transparent;
+  font-size: 0.8rem; color: var(--ink-soft); white-space: nowrap; transition: transform 0.3s var(--ease); }
+.alarm-pick:hover { transform: translateY(-2px); }
+.alarm-pick svg { color: color-mix(in srgb, var(--accent) 80%, var(--ink)); }
+.alarm-pick.on { border-color: var(--accent); color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+@media (max-width: 860px) { .alarm-picks { grid-template-columns: repeat(4, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .flip-face, .flip-colon { animation: none; } .analog-hand { transition: none; } }
 /* Lecture fits between the top bar and the dock; long slides scroll inside the card */
 .centre { grid-template-rows: minmax(0, 100%); grid-template-columns: minmax(0, 100%); }
