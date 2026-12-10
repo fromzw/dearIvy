@@ -115,6 +115,7 @@ export function loadPrefs(): Prefs {
     if ((p.overlay as string) === 'Bokeh') p.overlay = 'Pulse'
     if (!overlays.includes(p.overlay)) p.overlay = defaultPrefs.overlay
     delete (p as Partial<Prefs> & { ring?: string }).ring // the old ring and dial styles are gone
+    if ((p.alarm as string) === 'Pulse') p.alarm = 'Ivy' // the Pulse ringtone was replaced by Ivy
     if (!alarms.includes(p.alarm)) p.alarm = defaultPrefs.alarm
     if (!clockStyles.includes(p.clock)) p.clock = defaultPrefs.clock
     if (!powerModes.includes(p.power)) p.power = defaultPrefs.power
