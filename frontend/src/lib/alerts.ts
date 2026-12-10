@@ -29,7 +29,7 @@ export function chime(kind: 'break' | 'focus' | 'soon' = 'break') {
 
 // The alarm (one ringtone for every timer alert): it rings when a focus interval starts, when a break starts and
 // when the break or the whole session ends. The tones are made on the spot, so there is no sound file to load.
-export const ringtones = ['Bell', 'Chimes', 'Marimba', 'Digital', 'Harp', 'Piano', 'Music box', 'Birds', 'Gong', 'Pulse', 'Sunrise'] as const
+export const ringtones = ['Bell', 'Chimes', 'Marimba', 'Digital', 'Harp', 'Piano', 'Music box', 'Birds', 'Gong', 'Ivy', 'Sunrise'] as const
 export type Ringtone = (typeof ringtones)[number]
 export type Alarm = Ringtone | 'Off'
 export const alarms: readonly Alarm[] = ['Off', ...ringtones]
@@ -58,8 +58,13 @@ const tones: Record<Ringtone, Note[]> = {
   Birds: [0, 0.75].flatMap((r) => notes([2600, 3000, 2700, 3200], 0.1, { len: 0.07, type: 'sine', vol: 0.14, to: 3800 }, r)),
   // One deep gong, with its humming overtones.
   Gong: [{ at: 0, f: 196, len: 3, type: 'sine', vol: 0.4, partials: [[1.48, 0.5], [2.03, 0.45], [2.97, 0.25], [4.2, 0.15]] }],
-  // A bright synth pulse in two short figures.
-  Pulse: [0, 0.6].flatMap((r) => notes([784, 988, 784], 0.14, { len: 0.12, type: 'triangle', vol: 0.22 }, r)),
+  // Ivy growing: soft shoots popping up a rising scale, each note sliding up as it sprouts, with a leafy
+  // rustle of tiny high taps, then opening into a warm chord.
+  Ivy: [
+    ...[392, 440, 523, 587, 659, 784].map((f, i) => ({ at: i * 0.13, f, len: 0.32, type: 'sine' as const, vol: 0.24, to: f * 1.5, partials: [[2, 0.2]] as [number, number][] })),
+    ...[2637, 3136, 2794, 3520, 2960].map((f, i) => ({ at: 0.06 + i * 0.16, f, len: 0.05, type: 'sine' as const, vol: 0.05 })),
+    ...[523, 659, 784, 1047].map((f, i) => ({ at: 0.85 + i * 0.03, f, len: 1.6, type: 'triangle' as const, vol: 0.13, partials: [[2, 0.25]] as [number, number][] })),
+  ],
   // A slow rising tone that ends on a soft ping.
   Sunrise: [{ at: 0, f: 392, len: 1.2, type: 'triangle', vol: 0.16, to: 1175 }, { at: 1.1, f: 1568, len: 1.1, type: 'sine', vol: 0.2, partials: [[2.76, 0.2]] }],
 }

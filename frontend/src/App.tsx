@@ -7,6 +7,7 @@ import { useLoopPacing, usePowerLevel } from './lib/power'
 import { BackdropOverlay, ChromeBackdrop, CustomBackdrop } from './components/ChromeBackdrop'
 import { Splash } from './components/Splash'
 import { CornerStat } from './components/CornerStat'
+import { StreakStat } from './components/StreakStat'
 import { Dock } from './components/Dock'
 import { IvyMark, type IvyMood } from './components/IvyMark'
 import { Menu } from './components/Menu'
@@ -21,7 +22,7 @@ import { setNotePassages, setQuizCards } from './data/chatApi'
 import { clearReads, markRead, setLibraryOwner, toNote, toReview, topicName, useLibrary, type Material } from './data/library'
 import { selectCards, type SupportLevel } from './learning/engines'
 import {
-  activity, addReading, intervalLabels, learnerNow, logFocus, readingOf, logInterrupted, markShown, noteSupport, rate, resetTopics, reviewQueue as dueQueue, setLearnerOwner, topicOf, useLearner, wasShown,
+  activity, addReading, intervalLabels, learnerNow, logCycle, logFocus, readingOf, logInterrupted, markShown, noteSupport, rate, resetTopics, reviewQueue as dueQueue, setLearnerOwner, studyStreak, topicOf, useLearner, wasShown,
 } from './learning/learner'
 import { syncLearner } from './learning/learnerSync'
 import { QuoteCard } from './components/QuoteCard'
@@ -83,7 +84,6 @@ const pageTitles: Record<Page, string> = {
 /** Words in a part, a picture counting as a short paragraph, for its estimated reading time. */
 const partWords = (s: Note['subChapters'][number]) => (s.blocks ?? s.paragraphs.map((text) => ({ text, image: undefined })))
   .reduce((n, b) => n + (b.image ? 40 : b.text.split(/\s+/).filter(Boolean).length), 0)
-const levelText = (l: SupportLevel | null) => (l ? l[0].toUpperCase() + l.slice(1) : 'Not started')
 
 export default function App() {
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs)
@@ -211,8 +211,19 @@ export default function App() {
     addReading(p)
   }, [])
   // A finished focus interval counts for the part read most during it (Section 4.6.2: POMODORO_LOG linked to the sub-chapter).
-  const onPhaseEnd = useCallback((p: Phase) => {
+  // Study streak: a focus interval that leads to the long break finishes a full focus cycle, which is logged and makes the
+  // streak's ivy jiggle. The streak counts days in a row with at least one full cycle.
+  // Every finished focus interval also has ivy grow over the timer for a few seconds.
+  const [streakBump, setStreakBump] = useState(0)
+  const [grow, setGrow] = useState<number | null>(null)
+  const growTimer = useRef(0)
+  const onPhaseEnd = useCallback((p: Phase, next: Phase) => {
     if (p === 'focus') {
+      if (next === 'long') { logCycle(); setStreakBump((n) => n + 1) }
+      const at = Date.now()
+      setGrow(at)
+      window.clearTimeout(growTimer.current)
+      growTimer.current = window.setTimeout(() => setGrow(null), 7500)
       const top = Object.entries(intervalRead.current).sort((a, b) => b[1] - a[1])[0]
       flushReading()
       logFocus(settings.focusMin, Date.now(), top && intervalNote.current !== null ? { note: intervalNote.current, part: Number(top[0]) } : undefined)
@@ -602,7 +613,6 @@ export default function App() {
     })
   }, [catalog, learner])
   const questionById = useMemo(() => new Map(catalog.map((c) => [c.id, c.question])), [catalog])
-  const noteTopic = topicOf(learner, activeNote.topic)
   // Spoiler lock: the review card left on screen with its answer still hidden.
   const reviewCard = mode !== 'review' && !revealed ? queue[reviewed] : undefined
   const hiddenCard = reviewCard ? { question: reviewCard.question, answer: reviewCard.answer, topic: reviewCard.topic, hint: reviewCard.hint } : null
@@ -631,18 +641,14 @@ export default function App() {
   else if (mode === 'lecture') hint = 'highlight anything that looks unfamiliar.'
   else if (mode === 'review') hint = reviewed >= queue.length ? 'that’s everything for today. Well done.' : revealed ? 'missed it? Again just means you’ll see it sooner.' : 'answer in your own words, then press Enter.'
 
-  // Zone 6 follows the mode.
+  // Zone 6 follows the mode (Focus mode shows the study streak instead).
   const weekMin = Math.round(week.focusWeek.reduce((a, b) => a + b, 0))
   const stat = mode === 'lecture'
     ? deck ? { value: (deck.start + slide) / deck.total, title: deck.title, sub: `Slides covered · ${deck.start + slide} of ${deck.total}` }
       : { value: 0, title: 'No slides yet', sub: 'Upload a PowerPoint or slide PDF' }
     : mode === 'review'
       ? { value: queue.length ? Math.min(1, reviewed / queue.length) : 1, title: 'Today’s reviews', sub: `${Math.min(reviewed, queue.length)} of ${queue.length} done` }
-      : mode === 'ivy'
-        ? { value: Math.min(1, weekMin / 600), title: 'This week', sub: `${Math.floor(weekMin / 60)} h ${weekMin % 60} m focused`, hint: 'Weekly goal: 10 hours' }
-        : activeMat
-          ? { value: finished.size / Math.max(1, activeNote.subChapters.length), title: activeNote.title, sub: `Parts read · ${finished.size} of ${activeNote.subChapters.length} · ${levelText(noteTopic.level)}` }
-          : { value: 0, title: 'No notes yet', sub: 'Upload notes to start' }
+      : { value: Math.min(1, weekMin / 600), title: 'This week', sub: `${Math.floor(weekMin / 60)} h ${weekMin % 60} m focused`, hint: 'Weekly goal: 10 hours' }
 
   const theme = themes[prefs.theme]
   // The student picks which modes get their background and appearance; the rest stay plain and calm.
@@ -728,7 +734,7 @@ export default function App() {
         ) : mode === 'focus' ? (
           <FocusMode note={activeNote} clock={prefs.clock} timer={timer} longEvery={settings.longEvery} guardOn={prefs.guardOn} muted={quiet === 'on'} reading={reading} setReading={setReading}
             subIdx={subIdx} setSubIdx={setSubIdx} finished={finished} onFinish={finish} readSecs={readSecs} needSecs={needSecs}
-            files={library} onPickNote={pickNote} />
+            files={library} onPickNote={pickNote} grow={grow} />
         ) : mode === 'lecture' ? (
           deck ? <LectureMode slide={slide} setSlide={setSlide} deck={deck} decks={decks} onDeck={(id) => { setDeckId(id); setSlide(0) }} />
             : <Panel title="No slides yet" onClose={() => goMode('focus')}>
@@ -776,8 +782,10 @@ export default function App() {
       {/* Zone 5: dock */}
       <Dock mode={page ? ('' as Mode) : mode} onChange={goMode} />
 
-      {/* Zone 6: progress ring */}
-      <CornerStat {...stat} />
+      {/* Zone 6: the study streak in Focus mode, a progress ring in the others */}
+      {mode === 'focus'
+        ? <StreakStat streak={studyStreak(learner)} done={timer.phase === 'long' ? settings.longEvery : timer.completed % settings.longEvery} cycle={settings.longEvery} bump={streakBump} />
+        : <CornerStat {...stat} />}
 
       {popup && (
         <StudyCardModal key={popup.sub} title={popup.title} topic={popup.topic} cards={popup.cards}
