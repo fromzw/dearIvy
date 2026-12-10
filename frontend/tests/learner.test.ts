@@ -182,3 +182,21 @@ test('study on each note: reading time per part, focus sessions per note, and th
   assert.equal(L.readingOf(m, 800), 12)
   assert.equal(L.readingOf(m, 900), 5)
 })
+
+test('the study streak counts days in a row with a full focus cycle, keeps them through a reset and joins them across devices', () => {
+  L.setLearnerOwner('streak-a')
+  const now = new Date(2026, 11, 10, 15).getTime()
+  assert.equal(L.studyStreak(L.learnerNow(), now), 0)
+  L.logCycle(now - 2 * DAY)
+  L.logCycle(now - DAY)
+  assert.equal(L.studyStreak(L.learnerNow(), now), 2, 'today has no cycle yet, so the streak runs to yesterday')
+  L.logCycle(now - 3600_000)
+  L.logCycle(now - 60_000)
+  assert.equal(L.studyStreak(L.learnerNow(), now), 3, 'two cycles on one day count once')
+  assert.equal(L.studyStreak(L.learnerNow(), now + 2 * DAY), 0, 'a day without a full cycle breaks it')
+  L.resetTopics()
+  assert.equal(L.studyStreak(L.learnerNow(), now), 3, 'a topic reset keeps the streak')
+  const a = L.learnerNow()
+  const b = { ...a, cycles: [now - 3 * DAY] }
+  assert.equal(L.studyStreak(L.mergeLearner(a, b), now), 4)
+})

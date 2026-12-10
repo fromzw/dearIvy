@@ -15,7 +15,7 @@ export const defaultSettings: PomodoroSettings = { focusMin: 25, shortMin: 5, lo
  * The visible timer only (the report keeps the authoritative session log on the server).
  * Remaining time is computed from a deadline, so a throttled background tab does not drift.
  */
-export function usePomodoro(settings: PomodoroSettings = defaultSettings, onPhaseEnd?: (p: Phase) => void) {
+export function usePomodoro(settings: PomodoroSettings = defaultSettings, onPhaseEnd?: (p: Phase, next: Phase) => void) {
   const [phase, setPhase] = useState<Phase>('focus')
   const [running, setRunning] = useState(false)
   const [completed, setCompleted] = useState(0)
@@ -25,13 +25,13 @@ export function usePomodoro(settings: PomodoroSettings = defaultSettings, onPhas
   const [endsAt, setEndsAt] = useState<number | null>(null) // when the running interval ends, for the paired phone
   const finishRef = useRef(() => {})
   finishRef.current = () => {
-    onPhaseEnd?.(phase)
     let next: Phase = 'focus'
     if (phase === 'focus') {
       const done = completed + 1
       setCompleted(done)
       next = done % settings.longEvery === 0 ? 'long' : 'short'
     }
+    onPhaseEnd?.(phase, next)
     setPhase(next)
     setRemaining(length(next))
   }

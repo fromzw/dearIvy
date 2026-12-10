@@ -53,6 +53,6 @@ export const ringtoneIcons: Record<string, (p: P) => ReactNode> = {
   'Music box': (p) => <Icon {...p}><path d="M3.5 11h17v8.5h-17zM3.5 11l2-4.5h13l2 4.5M20.5 15h2" /><path d="M10 14.5v3M10 14.5l3-.8" /><circle cx="9" cy="17.5" r="1" /></Icon>,
   Birds: (p) => <Icon {...p}><path d="M3 12.5c3-1 5.5 0 7.5 2 .8-4.5 4-7.5 9.5-7.5-.8 5.5-3.5 9.5-8.5 10.5-4 .8-7-1.8-8.5-5z" /><path d="M10.5 14.5c-1 2-1 4 0 5.5" /><circle cx="17" cy="9.5" r=".6" fill="currentColor" /></Icon>,
   Gong: (p) => <Icon {...p}><circle cx="12" cy="10.5" r="6.5" /><circle cx="12" cy="10.5" r="2.2" /><path d="M4 21h16M6.5 21l2-5M17.5 21l-2-5" /></Icon>,
-  Pulse: (p) => <Icon {...p}><path d="M2.5 12h4l2-5.5 3.5 11 3-8.5 2 3h4.5" /></Icon>,
+  Ivy: (p) => <Icon {...p}><path d="M7 21c1-4 .8-7 2.7-10.5S14.5 5 17 2" /><path d="M8.3 15.6c-2 .5-4-.3-5-2.2 1.9-1.1 4.2-.7 5 2.2z" /><path d="M10 10.6c.9-2.3 3.4-3.6 5.9-3-.8 2.4-3.2 3.7-5.9 3z" /><path d="M15.3 4.9c-1.9-1-2.6-3.1-1.7-4.8 1.9.7 2.6 2.8 1.7 4.8z" /></Icon>,
   Sunrise: (p) => <Icon {...p}><path d="M3.5 18.5h17M7 18.5a5 5 0 0 1 10 0M12 7V4.5M6 10.5L4.3 8.8M18 10.5l1.7-1.7" /></Icon>,
 }
