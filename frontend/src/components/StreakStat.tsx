@@ -1,7 +1,7 @@
 import { IvyMark } from './IvyMark'
 
 interface Props {
-  streak: number // days in a row with some study, as on the dashboard
+  streak: number // days in a row with at least one full focus cycle
   done: number // focus intervals finished in the current cycle
   cycle: number // focus intervals per cycle
   bump: number // goes up each time a full focus cycle is finished here, so the ivy jiggles
@@ -11,7 +11,7 @@ interface Props {
 export function StreakStat({ streak, done, cycle, bump }: Props) {
   const left = cycle - done
   return (
-    <div className="zone z-br glass mastery streak-stat" title="Days in a row with some study. A full focus cycle is every focus interval up to the long break."
+    <div className="zone z-br glass mastery streak-stat" title="Days in a row with at least one full focus cycle: every focus interval up to the long break."
       aria-label={`Study streak: ${streak} day${streak === 1 ? '' : 's'} in a row`}>
       <span key={bump} className={`streak-ivy ${bump ? 'jiggle' : ''}`}>
         <IvyMark mood="welcome" size={34} />
