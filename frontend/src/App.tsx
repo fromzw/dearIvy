@@ -656,10 +656,11 @@ export default function App() {
   useLoopPacing(appRef, look.motion === 'Still' || power === 'saver' ? 'hold' : power === 'light' ? 'step' : 'run')
 
   return (
-    <div ref={appRef} className={`app mode-${mode} ${bgClass} ${light ? 'light' : ''} ${look.glass === 'Solid' ? 'solid' : ''} glass-${look.glass.toLowerCase()} motion-${look.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${look.glow.toLowerCase()} contrast-${prefs.contrast.toLowerCase()} ${look.accentShift ? 'accent-shift' : ''} power-${power} ${entered ? 'entered' : ''}`}
+    <div ref={appRef} className={`app mode-${mode} ${bgClass} ${light ? 'light' : ''} ${look.glass === 'Solid' ? 'solid' : ''} glass-${look.glass.toLowerCase()} motion-${look.motion.toLowerCase()} corners-${prefs.corners.toLowerCase()} glow-${look.glow.toLowerCase()} ${look.accentShift ? 'accent-shift' : ''} power-${power} ${entered ? 'entered' : ''}`}
       style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--base-accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
       {styled && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
       {styled && <BackdropOverlay kind={prefs.overlay} power={power} />}
+      {prefs.colourTemp !== 'Neutral' && <div className={`colour-temp temp-${prefs.colourTemp.toLowerCase()}`} aria-hidden="true" />}
       {styled && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
 
       {/* Zone 1: menu and brand */}

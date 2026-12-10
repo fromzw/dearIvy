@@ -1456,8 +1456,7 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
   .td-row > :nth-child(n+4) { display: none; }
 }
 
-/* Contrast: how strongly text and panel edges stand out from the background (Settings › Appearance) */
-.app.contrast-soft { --ink-soft: rgba(238, 242, 238, 0.6); --glass-border: rgba(255, 255, 255, 0.1); }
-.app.contrast-high { --ink: #ffffff; --ink-soft: rgba(246, 248, 246, 0.92); --glass-border: rgba(255, 255, 255, 0.32); --tile: rgba(255, 255, 255, 0.11); }
-.app.light.contrast-soft { --ink-soft: #6a766f; --glass-border: rgba(40, 60, 50, 0.07); }
-.app.light.contrast-high { --ink: #0f1a14; --ink-soft: #2e3a33; --glass-border: rgba(40, 60, 50, 0.28); --tile: rgba(40, 60, 50, 0.09); }
+/* Colour temperature: a light tint over everything, above the panels but never catching clicks (Settings › Appearance) */
+.colour-temp { position: fixed; inset: 0; z-index: 9999; pointer-events: none; mix-blend-mode: multiply; transition: background 0.6s var(--ease); }
+.temp-warm { background: rgba(255, 190, 130, 0.3); }
+.temp-cool { background: rgba(165, 200, 255, 0.2); }

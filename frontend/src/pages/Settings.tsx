@@ -8,7 +8,7 @@ import { spotifyEmbed } from '../lib/spotify'
 import { powerModes, type PowerMode } from '../lib/power'
 import { alarms, askToNotify, canNotify, notifyAllowed, previewRing, unlockAudio } from '../lib/alerts'
 import {
-  animatedBgs, backgrounds, clockStyles, contrasts, focusLengths, glassStyles, glows, longBreaks, longEveryChoices, modeNames, motions, overlays, reminderTimes, shortBreaks, themes,
+  animatedBgs, backgrounds, clockStyles, colourTemps, focusLengths, glassStyles, glows, longBreaks, longEveryChoices, modeNames, motions, overlays, reminderTimes, shortBreaks, themes,
   type Background, type CardTiming, type Mode, type Prefs, type Theme,
 } from '../prefs'
 
@@ -152,7 +152,7 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         <Segmented label="Panels" value={prefs.glass} set={(v) => set({ glass: v })} options={opts(glassStyles)} />
         <Segmented label="Glow" value={prefs.glow} set={(v) => set({ glow: v })} options={opts(glows)} />
         <Segmented label="Floating light" value={prefs.overlay} set={(v) => set({ overlay: v })} options={opts(overlays)} />
-        <Segmented label="Contrast" value={prefs.contrast} set={(v) => set({ contrast: v })} options={opts(contrasts)} />
+        <Segmented label="Colour temperature" value={prefs.colourTemp} set={(v) => set({ colourTemp: v })} options={opts(colourTemps)} />
         <Segmented label="Battery saver" value={prefs.power} set={(v) => set({ power: v })} options={opts(powerModes)} />
       </div>
       <p className="muted small power-note">{powerNote[prefs.power]}</p>
