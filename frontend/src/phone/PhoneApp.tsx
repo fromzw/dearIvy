@@ -14,6 +14,7 @@ import { allowLockDetection, canTellLock, lockedSince, onLock, startIfAllowed } 
 import { applyFont } from '../fonts'
 import { loadPrefs } from '../prefs'
 import { useLoopPacing, usePowerLevel } from '../lib/power'
+import { ring, type Alarm } from '../lib/alerts'
 
 const phonePrefs = loadPrefs()
 applyFont(phonePrefs.font)
@@ -351,7 +352,17 @@ function PhoneTimer({ pair, onExit, onPairAgain, onLaptopGone, onRemember }: {
     let answered = false
     let heardAt = Date.now()
     const apply = (s: LinkState) => {
+      const prev = last
       last = s
+      // The alarm, with the laptop's ringtone: when a break starts or ends, and when a fresh focus interval starts.
+      if (prev && prev !== s && s.alarm && s.alarm !== 'Off') {
+        const fresh = s.phase === 'focus' && s.running && !prev.running && s.leftMs >= s.total * 1000 - 3000
+        if (prev.phase !== s.phase || fresh) {
+          unlockAudio()
+          ring(s.alarm as Alarm, audio)
+          navigator.vibrate?.([300, 150, 300])
+        }
+      }
       answered = true
       heardAt = Date.now()
       const end = s.running && s.endsAt ? s.endsAt - offset : Date.now() + s.leftMs

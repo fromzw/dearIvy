@@ -27,6 +27,53 @@ export function chime(kind: 'break' | 'focus' | 'soon' = 'break') {
   }
 }
 
+// The alarm (one ringtone for every timer alert): it rings when a focus interval starts, when a break starts and
+// when the break or the whole session ends. The tones are made on the spot, so there is no sound file to load.
+export const ringtones = ['Bell', 'Marimba', 'Digital', 'Harp'] as const
+export type Ringtone = (typeof ringtones)[number]
+export type Alarm = Ringtone | 'Off'
+export const alarms: readonly Alarm[] = ['Off', ...ringtones]
+
+type Note = { at: number; f: number; len: number; type: OscillatorType; vol: number; partials?: [number, number][] }
+const tones: Record<Ringtone, Note[]> = {
+  // Three strikes of a small bell, with the bell's uneven overtones.
+  Bell: [0, 0.55, 1.1].map((at) => ({ at, f: 988, len: 1.3, type: 'sine', vol: 0.3, partials: [[2.76, 0.35], [5.4, 0.15]] })),
+  // A rising arpeggio, played twice.
+  Marimba: [0, 1].flatMap((r) => [523, 659, 784, 1047, 784].map((f, i) => ({ at: r * 0.9 + i * 0.12, f, len: 0.45, type: 'sine' as const, vol: 0.32, partials: [[4, 0.25]] as [number, number][] }))),
+  // A classic clock-radio beep: four quick beeps, twice.
+  Digital: [0, 0.8].flatMap((r) => [0, 1, 2, 3].map((i) => ({ at: r + i * 0.13, f: 1046, len: 0.08, type: 'square' as const, vol: 0.09 }))),
+  // A soft upward sweep over a pentatonic scale.
+  Harp: [523, 587, 659, 784, 880, 1047, 1175, 1319].map((f, i) => ({ at: i * 0.09, f, len: 1.2, type: 'triangle', vol: 0.22 })),
+}
+
+let lastRing = 0
+/** Plays the ringtone once. Calls within a few seconds of the last one are dropped, so a break ending and the
+ * next focus starting straight after it ring only once. `c` is another page's own sound (the phone has its own). */
+export function ring(tone: Alarm, c: AudioContext | null = audio, force = false) {
+  if (tone === 'Off' || !c || c.state !== 'running' || !(tone in tones)) return
+  if (!force && Date.now() - lastRing < 4000) return
+  lastRing = Date.now()
+  const t = c.currentTime + 0.02
+  for (const n of tones[tone]) {
+    for (const [mul, v] of [[1, 1] as [number, number], ...(n.partials ?? [])]) {
+      const o = c.createOscillator(), g = c.createGain()
+      o.type = mul === 1 ? n.type : 'sine'; o.frequency.value = n.f * mul
+      const len = mul === 1 ? n.len : n.len * 0.5
+      g.gain.setValueAtTime(0.0001, t + n.at)
+      g.gain.exponentialRampToValueAtTime(n.vol * v, t + n.at + 0.008)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + n.at + len)
+      o.connect(g).connect(c.destination)
+      o.start(t + n.at); o.stop(t + n.at + len + 0.05)
+    }
+  }
+}
+
+/** Plays a ringtone straight away, from a click in Settings, so the student can hear it before choosing. */
+export function previewRing(tone: Alarm) {
+  unlockAudio()
+  if (audio) void audio.resume().then(() => ring(tone, audio, true)).catch(() => {})
+}
+
 export const canNotify = () => typeof Notification !== 'undefined'
 export const notifyAllowed = () => canNotify() && Notification.permission === 'granted'
 
