@@ -193,7 +193,7 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         })}
       </div>
       <div className="toggles">
-        <Toggle label="Focus guard" sub="Restart the interval if you leave the study page or open DearIvy on another device" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />
+        <Toggle label="Focus guard" sub="Pair your phone to study, and restart the interval if you leave the study page, leave the phone's timer or open DearIvy on another device" on={prefs.guardOn} set={(v) => set({ guardOn: v })} />
         <Toggle label="Break reminders" on={prefs.breakAlerts}
           set={(v) => { set({ breakAlerts: v }); if (v) { unlockAudio(); void askToNotify().then(() => setAsked((n) => n + 1)) } }}
           sub={`A notification when a break starts, and a soft chime 30 seconds before focus comes back${notifyNote(prefs.breakAlerts)}`} />

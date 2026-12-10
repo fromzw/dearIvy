@@ -30,7 +30,7 @@ import { applyFont } from './fonts'
 import { useQuietMode } from './hooks/useQuietMode'
 import type { ReviewCard, Topic } from './data/sample'
 import { useFocusGuard } from './hooks/useFocusGuard'
-import { laptopGuardActive, phoneFree as isPhoneFree } from './hooks/guardRules'
+import { laptopGuardActive, needsPhone, phoneFree as isPhoneFree } from './hooks/guardRules'
 import { usePresence } from './hooks/usePresence'
 import { useReviewReminder } from './hooks/useReviewReminder'
 import { askToNotify, chime, notify, ring, unlockAudio } from './lib/alerts'
@@ -326,7 +326,8 @@ export default function App() {
   const phoneChannel = phoneCode?.channel ?? null
   const [phonePaired, setPhonePaired] = useState(false)
   const [phoneAway, setPhoneAway] = useState(false)
-  const needPhone = mode !== 'ivy' && !phonePaired
+  // With the Focus guard off every mode works without a phone; one can still be paired from the Phone page.
+  const needPhone = needsPhone(prefs.guardOn, mode, phonePaired)
   const renewPhoneCode = useCallback(() => setPhoneCode((old) => {
     if (old) sendGone(old.channel) // a phone still holding the old code goes back to its scanner
     return { channel: newChannel(), expires: Date.now() + CODE_LIFE_MS }
@@ -702,7 +703,7 @@ export default function App() {
               learner={learner} questionOf={(id) => questionById.get(id)} />}
             {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')} />}
             {page === 'reports' && <Reports week={week} />}
-            {page === 'phone' && phoneCode && <PhoneFocus code={phoneCode} paired={phonePaired} remembered={rememberedPhones} currentKey={phoneKey}
+            {page === 'phone' && phoneCode && <PhoneFocus code={phoneCode} paired={phonePaired} guardOn={prefs.guardOn} remembered={rememberedPhones} currentKey={phoneKey}
               onRemember={rememberPhone} onForget={forgetPhone} onUnpair={unpairPhone} site={prefs.phoneSite} remaining={timer.remaining} running={timer.running} onBreak={timer.phase !== 'focus'} label={phoneLabel} />}
             {page === 'settings' && <Settings prefs={prefs} set={setPrefs} saveError={saveError} quiet={quiet} />}
             {page === 'account' && <Account user={user} setUser={setUser} onAlert={setAlert} spotifyNotice={spotifyNotice}

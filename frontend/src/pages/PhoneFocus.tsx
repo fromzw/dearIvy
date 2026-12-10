@@ -20,10 +20,11 @@ function PairQr({ text }: { text: string }) {
  * Phone focus mode (Figure 4.9a and b): pair by one-time QR code; the phone then shows a full-screen focus timer.
  * The laptop makes each code (its own channel and expiry) and replaces it when it runs out or the phone leaves.
  */
-export function PhoneFocus({ remaining, label, running, onBreak, site, code, paired, onUnpair, remembered, currentKey, onRemember, onForget }: {
+export function PhoneFocus({ remaining, label, running, onBreak, site, code, paired, onUnpair, remembered, currentKey, onRemember, onForget, guardOn = true }: {
   remaining: number; label: string; running: boolean; onBreak: boolean; site?: string | null
   code: { channel: string; expires: number }; paired: boolean; onUnpair: () => void
   remembered: Remembered[]; currentKey: string | null; onRemember: () => void; onForget: (key: string) => void
+  guardOn?: boolean
 }) {
   // Re-made when the code is replaced or the timer starts or stops; a running timer is sent as its end time.
   const payload = useMemo(() => pairLink(pairPayload({ remaining, running, onBreak, label }, code), phoneSite(site)),
@@ -64,7 +65,9 @@ export function PhoneFocus({ remaining, label, running, onBreak, site, code, pai
         {paired ? (
           <>
             <p className="pair-ok display">Phone paired</p>
-            <p className="muted">Leaving the focus screen on your phone now resets the interval here and on the phone, just like leaving this page.</p>
+            <p className="muted">{guardOn
+              ? 'Leaving the focus screen on your phone now resets the interval here and on the phone, just like leaving this page.'
+              : 'Your phone shows the same timer. The Focus guard is off, so leaving either screen doesn’t reset it.'}</p>
             <div className="pair-actions">
               {!currentKey && <button className="btn btn-ghost" disabled={asked} onClick={() => { setAsked(true); onRemember() }}>{asked ? 'Remembering…' : 'Remember this phone'}</button>}
               <button className="btn btn-ghost" onClick={onUnpair}>Unpair phone</button>
