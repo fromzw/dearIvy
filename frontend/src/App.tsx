@@ -660,6 +660,7 @@ export default function App() {
       style={{ ['--accent' as string]: light ? theme.deep : theme.light, ['--base-accent' as string]: light ? theme.deep : theme.light, ['--accent-deep' as string]: theme.deep }}>
       {styled && animatedBgs.includes(prefs.bg) && <ChromeBackdrop variant={prefs.bg.toLowerCase() as Variant} />}
       {styled && <BackdropOverlay kind={prefs.overlay} power={power} />}
+      {prefs.colourTemp !== 'Neutral' && <div className={`colour-temp temp-${prefs.colourTemp.toLowerCase()}`} aria-hidden="true" />}
       {styled && prefs.bg === 'Custom' && prefs.customBg && <CustomBackdrop src={prefs.customBg} dim={prefs.bgDim} blur={prefs.bgBlur} />}
 
       {/* Zone 1: menu and brand */}

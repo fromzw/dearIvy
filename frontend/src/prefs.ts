@@ -33,6 +33,8 @@ export const glows = ['Off', 'Soft', 'Vivid'] as const
 export type Glow = (typeof glows)[number]
 export const overlays = ['None', 'Pulse', 'Sparkle', 'Waves'] as const
 export type Overlay = (typeof overlays)[number]
+export const colourTemps = ['Cool', 'Neutral', 'Warm'] as const
+export type ColourTemp = (typeof colourTemps)[number]
 export const clockStyles = ['Ring', 'Digital', 'Flip', 'Analog', 'Dots', 'Minimal'] as const
 export type ClockStyle = (typeof clockStyles)[number]
 export type Background = (typeof backgrounds)[number]
@@ -77,6 +79,7 @@ export interface Prefs {
   clock: ClockStyle
   accentShift: boolean // let the accent colour slowly cycle through neighbouring hues
   power: PowerMode // Battery saver: Auto eases off on phones and tablets and on a low battery
+  colourTemp: ColourTemp // a light cool or warm tint over the whole screen; Warm is easier on the eyes at night
   showQuote: boolean // false folds Ivy's motivation card down to a small button
 }
 
@@ -93,7 +96,7 @@ export const defaultPrefs: Prefs = {
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
   motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', clock: 'Ring', accentShift: false, power: 'Auto',
-  showQuote: true,
+  showQuote: true, colourTemp: 'Neutral',
 }
 
 const KEY = 'dearivy.prefs.v1'
@@ -118,6 +121,7 @@ export function loadPrefs(): Prefs {
     if (!alarms.includes(p.alarm)) p.alarm = defaultPrefs.alarm
     if (!clockStyles.includes(p.clock)) p.clock = defaultPrefs.clock
     if (!powerModes.includes(p.power)) p.power = defaultPrefs.power
+    if (!colourTemps.includes(p.colourTemp)) p.colourTemp = defaultPrefs.colourTemp
     if (typeof p.showQuote !== 'boolean') p.showQuote = defaultPrefs.showQuote
     if (!focusLengths.includes(p.focusMin)) p.focusMin = defaultPrefs.focusMin
     if (!shortBreaks.includes(p.shortMin)) p.shortMin = defaultPrefs.shortMin
