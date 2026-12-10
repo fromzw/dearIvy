@@ -1456,7 +1456,7 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
   .td-row > :nth-child(n+4) { display: none; }
 }
 
-/* Focus mode's study streak (zone 6): Ivy's sprig with the number of full focus cycles. */
+/* Focus mode's study streak (zone 6): Ivy's sprig with the days in a row. */
 .streak-ivy { position: relative; display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 4px; color: var(--accent); }
 .streak-ivy .ivy-mark { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 45%, transparent)); }
 .streak-num { font-size: 1.9rem; font-weight: 700; line-height: 1; color: var(--ink); min-width: 1ch; font-variant-numeric: lining-nums tabular-nums; }

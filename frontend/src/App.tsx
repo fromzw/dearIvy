@@ -22,7 +22,7 @@ import { setNotePassages, setQuizCards } from './data/chatApi'
 import { clearReads, markRead, setLibraryOwner, toNote, toReview, topicName, useLibrary, type Material } from './data/library'
 import { selectCards, type SupportLevel } from './learning/engines'
 import {
-  activity, addReading, intervalLabels, learnerNow, logCycle, logFocus, readingOf, logInterrupted, markShown, noteSupport, rate, resetTopics, reviewQueue as dueQueue, setLearnerOwner, studyStreak, topicOf, useLearner, wasShown,
+  activity, addReading, intervalLabels, learnerNow, logFocus, readingOf, logInterrupted, markShown, noteSupport, rate, resetTopics, reviewQueue as dueQueue, setLearnerOwner, topicOf, useLearner, wasShown,
 } from './learning/learner'
 import { syncLearner } from './learning/learnerSync'
 import { QuoteCard } from './components/QuoteCard'
@@ -211,14 +211,15 @@ export default function App() {
     addReading(p)
   }, [])
   // A finished focus interval counts for the part read most during it (Section 4.6.2: POMODORO_LOG linked to the sub-chapter).
-  // Study streak: a focus interval that leads to the long break finishes a full focus cycle, so it counts and the ivy jiggles.
+  // Study streak (days in a row, as on the dashboard): a focus interval that leads to the long break finishes a full
+  // focus cycle, and the streak's ivy jiggles.
   // Every finished focus interval also has ivy grow over the timer for a few seconds.
   const [streakBump, setStreakBump] = useState(0)
   const [grow, setGrow] = useState<number | null>(null)
   const growTimer = useRef(0)
   const onPhaseEnd = useCallback((p: Phase, next: Phase) => {
     if (p === 'focus') {
-      if (next === 'long') { logCycle(); setStreakBump((n) => n + 1) }
+      if (next === 'long') setStreakBump((n) => n + 1)
       const at = Date.now()
       setGrow(at)
       window.clearTimeout(growTimer.current)
@@ -782,7 +783,7 @@ export default function App() {
 
       {/* Zone 6: the study streak in Focus mode, a progress ring in the others */}
       {mode === 'focus'
-        ? <StreakStat streak={studyStreak(learner)} done={timer.phase === 'long' ? settings.longEvery : timer.completed % settings.longEvery} cycle={settings.longEvery} bump={streakBump} />
+        ? <StreakStat streak={week.streak} done={timer.phase === 'long' ? settings.longEvery : timer.completed % settings.longEvery} cycle={settings.longEvery} bump={streakBump} />
         : <CornerStat {...stat} />}
 
       {popup && (
