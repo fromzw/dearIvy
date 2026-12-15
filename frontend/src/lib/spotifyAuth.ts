@@ -16,12 +16,15 @@ export const SCOPES = 'playlist-read-private playlist-read-collaborative user-re
 const PENDING = 'dearivy.spotify.pending'
 
 // Spotify no longer accepts "localhost" as a redirect address, only the loopback IP, and the desktop
-// app's own address can't be registered at all.
-export type SpotifyAvailability = 'ready' | 'no-client-id' | 'desktop' | 'localhost'
+// app's own address can't be registered at all. Any other address must be HTTPS, so a dev server
+// opened from another computer on the network (http://192.168.x.x:5173) can't be used either.
+export type SpotifyAvailability = 'ready' | 'no-client-id' | 'desktop' | 'localhost' | 'insecure'
 export function spotifyAvailability(): SpotifyAvailability {
   if (!/^https?:$/.test(location.protocol) || location.hostname === 'tauri.localhost') return 'desktop'
   if (!SPOTIFY_CLIENT_ID) return 'no-client-id'
-  return location.hostname === 'localhost' ? 'localhost' : 'ready'
+  if (location.hostname === 'localhost') return 'localhost'
+  const loopback = location.hostname === '127.0.0.1' || location.hostname === '[::1]'
+  return location.protocol === 'http:' && !loopback ? 'insecure' : 'ready'
 }
 
 export const redirectUri = () => `${location.origin}${location.pathname.replace(/index\.html$/, '')}`

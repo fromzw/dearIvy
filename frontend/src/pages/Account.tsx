@@ -129,6 +129,7 @@ const availabilityText = {
   'no-client-id': 'Spotify linking isn’t switched on for this copy of DearIvy yet. You can still paste a playlist link in Settings.',
   desktop: 'Spotify can only be linked in the browser version at dearivy.site. A playlist link pasted in Settings works here too.',
   localhost: 'Open DearIvy at 127.0.0.1 instead of localhost to link Spotify, because Spotify only accepts that address.',
+  insecure: 'Spotify can only be linked from dearivy.site, or from 127.0.0.1 on the computer running DearIvy, because Spotify needs a secure address.',
 } as const
 
 type Sort = 'spotify' | 'name' | 'songs'
