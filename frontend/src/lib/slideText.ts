@@ -225,3 +225,39 @@ export function tidySlides<T extends SlideText>(slides: T[]): T[] {
     return out
   })
 }
+
+// ---------- the cover: title pages, author details and reading instructions ----------
+
+/** A page about the notes rather than the subject: who wrote them, how to read them, licences, contents. */
+const ABOUT_TITLE = /^(how to (read|use)\b.*|reading guide|using (this|these) .*|before you (begin|start)|about (this|these|the) (document|notes|slides|module|course|guide|lecture)s?|instructions( for .*)?|reading instructions|acknowledg.*|credits|copyright( notice)?|licen[cs]e|disclaimer|preface|foreword|(table of )?contents|authors?|about the authors?|contact( details| information| us)?|(course|module|subject) (info|information|details|outline)|housekeeping|admin.*)$/
+const ABOUT_LINE = /\b(author|prepared by|written by|compiled by|created by|edited by|lecturer|instructor|tutor|coordinator|e-?mail|contact|office( hours)?|room\s*\d|phone|tel\.?|version\s*\d|last (updated|revised|modified)|copyright|©|all rights reserved|licen[cs]ed?|creative commons|how to (read|use)|read (this|these|each)|you should|before (each|the) (lecture|class)|faculty of|school of|department of|university|college|semester|trimester|academic year|session 20\d\d)\b|@[\w-]+\.\w|^(dr|prof|professor|mr|ms|mrs|assoc\.? prof)\.?\s+[A-Z]/i
+const TITLE_BITS = /\b([A-Z]{2,5}\s?\d{3,5}[A-Z]?|lecture\s*\d+|week\s*\d+|chapter\s*\d+|topic\s*\d+|unit\s*\d+|(19|20)\d{2})\b/i
+
+export interface CoverPart { title: string; lines: string[] }
+
+const words = (t: string) => t.split(/\s+/).filter(Boolean).length
+
+/**
+ * Splits off the pages at the start of a deck that are about the notes rather than the subject: the title
+ * page, author and contact details, how-to-read instructions, licences and contents. They go on the cover,
+ * so the first slide a student reads is the first one that teaches something. Only the first few pages are
+ * looked at, and it stops at the first page that teaches.
+ */
+export function splitCover<T extends SlideText>(slides: T[], deckTitle: string): { about: CoverPart[]; slides: T[] } {
+  const about: CoverPart[] = []
+  const deckKey = key(deckTitle)
+  let i = 0
+  for (; i < Math.min(5, slides.length - 1); i++) {
+    const s = slides[i]
+    const lines = [...s.bullets, ...(s.notes ? s.notes.split('\n') : [])].filter(Boolean)
+    const admin = lines.filter((l) => ABOUT_LINE.test(l)).length
+    const short = s.bullets.length <= 5 && words(s.bullets.join(' ')) <= 40 && !s.tables?.length
+    const titlePage = i === 0 && short && (
+      (deckKey.length >= 6 && key(s.title).length >= 6 && (key(s.title).includes(deckKey) || deckKey.includes(key(s.title)))) ||
+      TITLE_BITS.test(s.title) || admin > 0 || s.bullets.some((b) => TITLE_BITS.test(b)))
+    const aboutPage = ABOUT_TITLE.test(key(s.title)) || (lines.length > 0 && admin / lines.length >= 0.5)
+    if (!titlePage && !aboutPage) break
+    about.push({ title: s.title, lines: lines.map((l) => l.trim()) })
+  }
+  return { about, slides: slides.slice(i) }
+}

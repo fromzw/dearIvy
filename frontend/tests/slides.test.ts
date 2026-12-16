@@ -136,3 +136,21 @@ test('ivy describes a diagram and the mermaid is written for her', async () => {
   assert.match(buildMermaid({ kind: 'states', nodes: [{ id: 'r', label: 'Ready' }, { id: 'run', label: 'Running' }], links: [{ from: 'r', to: 'run', label: 'dispatch' }] }) ?? '', /s0 --> s1 : dispatch/)
   assert.equal(buildMermaid({ kind: 'flow', nodes: [{ id: 'a', label: 'Only one' }] }), null)
 })
+
+test('the title page, authors and reading instructions go on the cover', async () => {
+  const { splitCover } = await import('../src/lib/slideText.ts')
+  const deck = [
+    { title: 'CS2002 Operating Systems', bullets: ['Lecture 7: Virtual memory', 'Dr Tan Wei Ming', 'Semester 1, 2026'] },
+    { title: 'How to read these notes', bullets: ['Read each section before the lecture', 'Boxes marked * are not examined'] },
+    { title: 'Authors', bullets: ['Prepared by Dr Tan', 'Email: tan@uni.edu.my'] },
+    { title: 'Virtual memory', bullets: ['Each process sees its own address space'] },
+    { title: 'Copyright law basics', bullets: ['Who owns a work'] },
+  ]
+  const { about, slides } = splitCover(deck, 'Week 7 Virtual Memory')
+  assert.deepEqual(about.map((a) => a.title), ['CS2002 Operating Systems', 'How to read these notes', 'Authors'])
+  assert.deepEqual(slides.map((s) => s.title), ['Virtual memory', 'Copyright law basics'])
+  // A deck that starts teaching on its first slide keeps it.
+  const plain = splitCover([{ title: 'Instruction set architecture', bullets: ['Registers', 'Opcodes'] }, { title: 'Pipelining', bullets: ['Stages'] }, { title: 'Hazards', bullets: ['Data hazards'] }], 'ISA')
+  assert.equal(plain.about.length, 0)
+  assert.equal(plain.slides.length, 3)
+})

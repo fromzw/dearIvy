@@ -5,7 +5,7 @@ import { MermaidView } from '../components/MermaidView'
 import { meRequest } from '../data/authApi'
 import { libraryNow, type Material } from '../data/library'
 import type { SlideText } from '../lib/extract'
-import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, summarizeSlide, tidySlides, type SlideSummary } from '../lib/slideText'
+import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, splitCover, summarizeSlide, tidySlides, type CoverPart, type SlideSummary } from '../lib/slideText'
 
 interface Explanation { text: string; source: string; quote?: string; at?: number }
 interface Popup { term: string; x: number; y: number; info: Explanation | null }
@@ -23,30 +23,36 @@ function saveTerm(deck: string, term: string, e: Explanation) {
   write(TERMS, all)
 }
 // Slide explanations, per deck and slide, and the slide each deck was left on.
-const SUMMARIES = 'dearivy.slideExplain.v1'
+// v2 and v3: slides are counted after the cover now.
+const SUMMARIES = 'dearivy.slideExplain.v2'
 type Summaries = Record<string, Record<number, SlideSummary>>
-const PLACE = 'dearivy.lecture.place.v1'
+const PLACE = 'dearivy.lecture.place.v2'
 const PANEL = 'dearivy.lecture.panel'
 // v2: diagrams are now built from Ivy's description of them, so older ones (which could fail to draw) are asked for again.
-const DIAGRAMS = 'dearivy.slideDrawing.v2'
+const DIAGRAMS = 'dearivy.slideDrawing.v3'
 interface Drawing { title: string; caption: string; mermaid: string }
 type Diagrams = Record<string, Record<number, Drawing>>
 
 const NOT_FOUND = 'No matching source'
 
-export interface Deck { parts?: boolean; id: string; course: string; title: string; total: number; start: number; slides: (SlideText & { kicker: string })[] }
+export interface Deck { parts?: boolean; id: string; course: string; title: string; total: number; start: number; slides: (SlideText & { kicker: string; cover?: CoverPart[] })[] }
 /**
  * A note's slides, or, for notes without any (Word files, notes-style PDFs, text, files read before their
  * slides were kept), one page per part of the note, so every upload can be opened in Lecture mode.
+ * Decks of three or more open on a cover, which also holds the title page, author details and reading
+ * instructions, so the slides start with the first one that teaches.
  */
 export const deckFrom = (m: Material): Deck => {
-  const slides: Deck['slides'] = tidySlides(m.slides.length
+  const all: Deck['slides'] = tidySlides(m.slides.length
     ? m.slides.map((s) => ({ ...s, kicker: m.title }))
     : m.sections.map((s) => ({
       kicker: m.title, title: s.title, bullets: s.paragraphs.filter(Boolean),
       image: s.blocks?.find((b) => b.image)?.image,
     })).filter((s) => s.bullets.length || s.image))
-  return { id: m.id, course: m.topic, title: m.title, total: slides.length, start: 1, slides, ...(m.slides.length ? {} : { parts: true }) }
+  const parts = m.slides.length ? {} : { parts: true }
+  if (all.length < 3) return { id: m.id, course: m.topic, title: m.title, total: all.length, start: 1, slides: all, ...parts }
+  const { about, slides } = splitCover(all, m.title)
+  return { id: m.id, course: m.topic, title: m.title, total: slides.length, start: 0, slides: [{ kicker: m.topic, title: m.title, bullets: [], cover: about }, ...slides], ...parts }
 }
 
 /** This slide, then the slides around it, as text, up to `max` characters. */
@@ -141,6 +147,109 @@ async function drawingFromServer(deck: Deck, here: number, again = false): Promi
     const out = (await r.json().catch(() => null)) as ({ found?: boolean } & Partial<Drawing>) | null
     return out?.found && out.mermaid ? { title: out.title ?? 'Ivy’s diagram', caption: out.caption ?? '', mermaid: out.mermaid } : null
   } catch { return null }
+}
+
+// Ivy's cover for each deck, kept on this device.
+const COVERS = 'dearivy.cover.v1'
+interface CoverInfo { subtitle: string; overview: string; topics: string[]; image?: string }
+
+/** Makes the cover picture small enough to keep on the device (about 30 KB). */
+function shrink(src: string): Promise<string> {
+  return new Promise((done) => {
+    const img = new Image()
+    img.onload = () => {
+      const w = Math.min(960, img.width), h = Math.round(img.height * (w / img.width))
+      const c = document.createElement('canvas')
+      c.width = w; c.height = h
+      c.getContext('2d')?.drawImage(img, 0, 0, w, h)
+      try { done(c.toDataURL('image/jpeg', 0.72)) } catch { done(src) }
+    }
+    img.onerror = () => done('')
+    img.src = src
+  })
+}
+
+/** Ivy's cover for a deck: a subtitle, an overview, the main topics and a picture. Null when Ivy can't be asked. */
+async function coverFromServer(deck: Deck): Promise<CoverInfo | null> {
+  let material = ''
+  for (const s of deck.slides) {
+    if (s.cover) continue
+    const line = `- ${s.title}${s.bullets[0] ? `: ${s.bullets[0]}` : ''}\n`
+    if (material.length + line.length > 6_000) break
+    material += line
+  }
+  try {
+    const r = await meRequest('/explain', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cover: true, title: deck.title, material }),
+    })
+    if (!r || !r.ok) return null
+    const out = (await r.json().catch(() => null)) as ({ found?: boolean } & Partial<CoverInfo>) | null
+    if (!out?.found || !out.overview) return null
+    const image = out.image ? await shrink(out.image) : ''
+    return { subtitle: out.subtitle ?? '', overview: out.overview, topics: out.topics ?? [], ...(image ? { image } : {}) }
+  } catch { return null }
+}
+
+/**
+ * The first page of a deck: what the notes are about and what's in them, with Ivy's picture for the subject,
+ * and, folded away, the title page, author details and reading instructions taken off the slides.
+ */
+function Cover({ deck, about, onStart, onGo }: { deck: Deck; about: CoverPart[]; onStart: () => void; onGo: (i: number) => void }) {
+  const [info, setInfo] = useState<CoverInfo | null>(() => read<Record<string, CoverInfo>>(COVERS, {})[deck.id] ?? null)
+  const [busy, setBusy] = useState(false)
+  const asked = useRef('')
+  useEffect(() => {
+    const saved = read<Record<string, CoverInfo>>(COVERS, {})[deck.id] ?? null
+    setInfo(saved)
+    if (saved || asked.current === deck.id) return
+    asked.current = deck.id
+    const id = deck.id
+    setBusy(true)
+    void coverFromServer(deck).then((c) => {
+      setBusy(false)
+      if (!c) return
+      const all = read<Record<string, CoverInfo>>(COVERS, {})
+      all[id] = c
+      write(COVERS, all)
+      if (asked.current === id) setInfo(c)
+    })
+  }, [deck])
+  // Without Ivy, the slide titles are the contents.
+  const contents = deck.slides.map((x, i) => ({ t: x.title, i })).filter((x, k, a) => !deck.slides[x.i].cover && a.findIndex((y) => y.t === x.t) === k)
+  return (
+    <div className="cover">
+      <div className={`cover-art${info?.image ? ' has-image' : ''}`} style={info?.image ? { backgroundImage: `url(${info.image})` } : undefined}>
+        {busy && !info && <span className="cover-wait"><span className="typing" aria-hidden="true"><i /><i /><i /></span> Ivy is making a cover…</span>}
+      </div>
+      <p className="slide-kicker">{deck.course || 'Your notes'} · {deck.total} {deck.parts ? 'parts' : 'slides'}</p>
+      <h2 className="display cover-title">{deck.title}</h2>
+      {info?.subtitle && <p className="cover-sub">{info.subtitle}</p>}
+      {info?.overview && <p className="cover-overview">{info.overview}</p>}
+      <h5 className="cover-h">What’s inside</h5>
+      {info?.topics.length ? (
+        <ol className="cover-topics">{info.topics.map((t, i) => <li key={i}>{t}</li>)}</ol>
+      ) : (
+        <ol className="cover-topics contents">
+          {contents.slice(0, 8).map((x) => <li key={x.i}><button className="link-btn" onClick={() => onGo(x.i)}>{x.t}</button></li>)}
+          {contents.length > 8 && <li className="more">and {contents.length - 8} more</li>}
+        </ol>
+      )}
+      <button className="chip-btn accent cover-start" onClick={onStart}>Start reading ›</button>
+      {about.length > 0 && (
+        <details className="cover-about">
+          <summary>About these notes · title page, authors and how to read them</summary>
+          {about.map((a, i) => (
+            <section key={i}>
+              <h6>{a.title}</h6>
+              {a.lines.map((l, k) => <p key={k}>{l}</p>)}
+            </section>
+          ))}
+        </details>
+      )}
+      {info && <small className="study-src">Cover by Ivy, from your slides. The picture is made up to fit the subject.</small>}
+    </div>
+  )
 }
 
 /** Wrap each saved term in a dotted underline that reopens its explanation (FR27). */
@@ -304,7 +413,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
   // slides doesn't ask about every one). The explainer's answers are saved per slide; the ones worked out
   // on the device aren't, so the explainer can be asked again next time.
   useEffect(() => {
-    if (tab !== 'explain' || summary) return
+    if (tab !== 'explain' || summary || deck.slides[at]?.cover) return
     let gone = false
     const deckId = deck.id, here = at, slideNow = deck.slides[at]
     setLoading('explain')
@@ -334,7 +443,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
     if (!retried.current.has(k)) { retried.current.add(k); draw(true) }
   }
   useEffect(() => {
-    if (tab !== 'diagram' || drawn || asked.current.has(`${deck.id}:${at}`)) return
+    if (tab !== 'diagram' || drawn || deck.slides[at]?.cover || asked.current.has(`${deck.id}:${at}`)) return
     const wait = window.setTimeout(() => draw(false), 900)
     return () => clearTimeout(wait)
   }, [tab, drawn, deck, at]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -367,7 +476,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
         <div className="lecture-head-l">
           {decks.length > 1 ? <DeckPicker deck={deck} decks={decks} onDeck={onDeck} />
             : <span className="deck-name">{deck.title}</span>}
-          <span className="lecture-count">{unit} {deck.start + at} of {deck.total}</span>
+          <span className="lecture-count">{s.cover ? 'Cover' : `${unit} ${deck.start + at} of ${deck.total}`}</span>
         </div>
         <div className="lecture-head-r">
           <span className="lecture-tip"><Pen size={14} /> Highlight any word to explain it</span>
@@ -376,6 +485,11 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
       </div>
 
       <div className="lecture-body">
+        {s.cover ? (
+          <div className="slide is-cover" ref={card}>
+            <Cover deck={deck} about={s.cover} onStart={() => setSlide(1)} onGo={setSlide} />
+          </div>
+        ) : (
         <div className={`slide${s.page ? ' is-page' : ''}`} ref={card} onMouseUp={onSelect}>
           <p className="slide-kicker">{s.kicker} · {unit} {deck.start + at}</p>
           {s.page ? (
@@ -429,6 +543,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
             </div>
           )}
         </div>
+        )}
 
         {tab && (
           <aside className="study" aria-label="Study panel">
@@ -441,7 +556,8 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
               <button className="icon-btn sm study-close" aria-label="Hide the study panel" onClick={() => setTab(null)}><Close size={14} /></button>
             </div>
             <div className="study-body" aria-live="polite">
-              {tab === 'explain' && (summary ? (
+              {s.cover && tab !== 'terms' && <p className="study-empty">This is the cover. From the first slide on, Ivy explains each slide here and draws a diagram for it.</p>}
+              {!s.cover && tab === 'explain' && (summary ? (
                 <>
                   <p className="study-lead">{summary.summary}</p>
                   {summary.points.length > 0 && (
@@ -453,7 +569,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
                   <small className="study-src">{summary.source === 'server' ? 'Ivy, from this slide and the ones around it' : 'From the slide’s own text, on this device. Log in and go online for Ivy’s fuller explanation.'}</small>
                 </>
               ) : loading === 'explain' ? <p className="typing" aria-label="Ivy is explaining"><i /><i /><i /></p> : null)}
-              {tab === 'diagram' && (drawing ? (
+              {!s.cover && tab === 'diagram' && (drawing ? (
                 <>
                   <h5 className="study-dtitle">{drawing.title}</h5>
                   <button className="mermaid-zoom" onClick={() => setZoom(true)} aria-label="Show the diagram bigger">
@@ -514,7 +630,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
           {found.map(({ x, i }) => (
             <li key={i}>
               <button className={`${i === at ? 'on' : ''}${x.section ? ' section' : ''}`} onClick={() => setSlide(i)} aria-current={i === at ? 'true' : undefined} title={x.title}>
-                <span className="n">{deck.start + i}</span><span className="t">{x.title}</span>
+                {x.cover ? <span className="t">Cover</span> : <><span className="n">{deck.start + i}</span><span className="t">{x.title}</span></>}
               </button>
             </li>
           ))}
