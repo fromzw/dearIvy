@@ -1085,8 +1085,72 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 @media (prefers-reduced-motion: reduce) { .flip-face, .flip-colon { animation: none; } .analog-hand { transition: none; } }
 /* Lecture fits between the top bar and the dock; long slides scroll inside the card */
 .centre { grid-template-rows: minmax(0, 100%); grid-template-columns: minmax(0, 100%); }
-.centre > .lecture { height: min(640px, 100%); min-height: 0; justify-self: center; }
-.lecture .slide { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.centre > .lecture { height: min(680px, 100%); min-height: 0; justify-self: center; }
+.lecture .slide { flex: 1 1 auto; min-height: 0; min-width: 0; overflow-y: auto; }
+.lecture.with-side { width: min(1180px, 100%); }
+.lecture-body { flex: 1 1 auto; min-height: 0; display: flex; gap: 14px; }
+.lecture-head { align-items: center; gap: 12px; flex-wrap: wrap; }
+.lecture-head-l, .lecture-head-r { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.chip-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 0.85rem; cursor: pointer;
+  color: inherit; background: color-mix(in srgb, currentColor 6%, transparent); border: 1px solid color-mix(in srgb, currentColor 18%, transparent); transition: background 0.2s, color 0.2s; }
+.chip-btn:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.chip-btn.on { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.chip-btn.accent:not(.on) { background: var(--accent-deep, #2f6b4a); color: #fff; border-color: transparent; }
+/* Slide list and saved terms */
+.lecture-side { flex: 0 0 250px; display: flex; flex-direction: column; min-height: 0; padding: 12px; border-radius: 18px; background: #fbfcfa; color: #22302a;
+  --ink: #22302a; --ink-soft: #5a6760; box-shadow: 0 16px 50px rgba(40, 60, 50, 0.08); border: 1px solid rgba(40, 60, 50, 0.06); }
+.side-tabs { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
+.side-tabs > button[role=tab] { padding: 5px 10px; border-radius: 999px; font: inherit; font-size: 0.8rem; color: var(--ink-soft); background: none; border: 0; cursor: pointer; }
+.side-tabs > button.on { background: color-mix(in srgb, var(--accent-deep, #2f6b4a) 12%, transparent); color: var(--ink); font-weight: 600; }
+.side-close { margin-left: auto; background: #f0f2ef; }
+.side-search { width: 100%; padding: 7px 10px; border-radius: 10px; border: 1px solid rgba(40, 60, 50, 0.14); background: #fff; font: inherit; font-size: 0.85rem; color: var(--ink); margin-bottom: 8px; }
+.side-list, .side-terms { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.side-list button { width: 100%; display: flex; gap: 8px; align-items: flex-start; text-align: left; padding: 7px 8px; border-radius: 10px; background: none; border: 0; font: inherit; color: var(--ink); cursor: pointer; }
+.side-list button:hover { background: rgba(40, 60, 50, 0.05); }
+.side-list button.on { background: color-mix(in srgb, var(--accent-deep, #2f6b4a) 12%, transparent); }
+.side-list .n { flex: 0 0 22px; font-size: 0.75rem; color: var(--ink-soft); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.side-list .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.side-list b { font-weight: 500; font-size: 0.86rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.side-list b.section { font-weight: 700; }
+.side-list small { font-size: 0.74rem; color: var(--ink-soft); line-height: 1.35; }
+.side-list .tag { font-size: 0.66rem; padding: 1px 6px; border-radius: 999px; background: rgba(40, 60, 50, 0.07); color: var(--ink-soft); margin-top: 2px; }
+.side-terms button { width: 100%; display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 9px 8px; border-radius: 10px; background: none; border: 0; font: inherit; color: var(--ink); cursor: pointer; }
+.side-terms button:hover:not(:disabled) { background: rgba(40, 60, 50, 0.05); }
+.side-terms button:disabled { cursor: default; }
+.side-terms b { font-size: 0.88rem; }
+.side-terms span { font-size: 0.8rem; line-height: 1.45; color: #3c4943; }
+.side-terms small, .side-empty { font-size: 0.74rem; color: var(--ink-soft); }
+.side-empty { padding: 8px; line-height: 1.5; }
+/* What's on a slide: sub-points, tables, the lecturer's notes and the slide explanation */
+.slide li.d1 { margin-left: 26px; font-size: 0.9em; list-style-type: circle; }
+.slide li.d2, .slide li.d3 { margin-left: 52px; font-size: 0.85em; list-style-type: square; }
+.slide ul.compact { font-size: 1.02rem; gap: 8px; }
+.slide-image.whole { max-height: 56vh; width: auto; max-width: 100%; box-shadow: 0 2px 14px rgba(40, 60, 50, 0.12); }
+.slide-subtitle { margin: 0 0 12px; font-size: 1.25rem; line-height: 1.3; }
+.slide-textlabel { margin: 22px 0 10px; font-size: 0.74rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-soft); }
+.slide-table { margin: 22px 0 4px; overflow-x: auto; border-radius: 12px; border: 1px solid rgba(40, 60, 50, 0.12); }
+.slide-table table { width: 100%; border-collapse: collapse; font-size: 1rem; line-height: 1.45; }
+.slide-table th, .slide-table td { text-align: left; padding: 10px 14px; vertical-align: top; border-bottom: 1px solid rgba(40, 60, 50, 0.08); }
+.slide-table th { background: rgba(40, 60, 50, 0.05); font-weight: 600; }
+.slide-table tr:last-child td { border-bottom: 0; }
+.slide-table td:first-child { font-weight: 600; }
+.slide-notes { margin-top: 26px; padding: 14px 18px; border-radius: 14px; background: #f3f1e8; border-left: 3px solid #c9b46a; }
+.slide-notes h4, .slide-explain h4 { margin: 0 0 6px; font-size: 0.74rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-soft); }
+.slide-notes p { margin: 4px 0; font-size: 0.98rem; line-height: 1.55; }
+.slide-explain { margin-top: 22px; padding: 16px 20px; border-radius: 14px; background: color-mix(in srgb, var(--accent-deep, #2f6b4a) 7%, #fff); border: 1px solid color-mix(in srgb, var(--accent-deep, #2f6b4a) 18%, transparent);
+  animation: pop 0.3s var(--ease) both; }
+.slide-explain > p { margin: 0 0 8px; font-size: 1rem; line-height: 1.6; }
+.slide-explain h5 { margin: 12px 0 6px; font-size: 0.85rem; }
+.slide-explain ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 0.95rem; line-height: 1.5; }
+.slide-explain ol small { display: block; color: var(--ink-soft); font-size: 0.78rem; margin-top: 2px; }
+.slide-explain-src { display: block; margin-top: 12px; color: var(--ink-soft); font-size: 0.76rem; }
+.explain { max-width: calc(100% - 32px); }
+.explain .link-btn { font-size: inherit; }
+@media (max-width: 900px) {
+  .lecture-side { position: absolute; z-index: 6; inset: 44px auto 44px 0; width: min(300px, 86%); box-shadow: 0 24px 70px rgba(30, 45, 38, 0.25); }
+  .lecture { position: relative; }
+  .lecture-tip { display: none !important; }
+}
 @media (max-height: 760px) { .slide { padding: 34px 40px; } .slide-title { font-size: 2.1rem; margin-bottom: 18px; } .slide ul { font-size: 1.12rem; gap: 10px; } }
 .analog-center { z-index: 3; }
 .analog-center .ring-time { text-shadow: none; }
@@ -1272,7 +1336,7 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .reset .btn-ghost { color: var(--ink); background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.18); }
 
 /* Slides and their explanations are paper-white, so they keep dark ink when Lecture uses the student's look */
-.app:not(.light) .slide, .app:not(.light) .explain { --ink: #22302a; --ink-soft: #4f5c55; --accent: var(--accent-deep); color: var(--ink); }
+.app:not(.light) .slide, .app:not(.light) .explain, .app:not(.light) .lecture-side { --ink: #22302a; --ink-soft: #4f5c55; --accent: var(--accent-deep); color: var(--ink); }
 
 /* Your files: uploads and Google Classroom imports */
 .notes-drop { position: relative; border-radius: 18px; transition: box-shadow 0.2s, background 0.2s; }
