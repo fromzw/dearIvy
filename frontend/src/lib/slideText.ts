@@ -201,6 +201,9 @@ export function tidySlides<T extends SlideText>(slides: T[]): T[] {
   slides.forEach((s) => { count(seen, s.bullets); count(seenNotes, (s.notes ?? '').split('\n')) })
   // A line on at least a third of the slides (and three of them) is a header or footer, not a point.
   const often = (m: Map<string, number>, t: string) => n >= 4 && (m.get(key(t)) ?? 0) >= Math.max(3, n * 0.34)
+  // Titles numbered by the file ("07 Software quality", "14 Quality factors") lose the number when most of them have one.
+  const numbered = slides.filter((s) => /^\d{1,3}\s+[A-Za-z]/.test(s.title)).length >= Math.max(2, n * 0.5)
+  if (numbered) slides = slides.map((s) => ({ ...s, title: s.title.replace(/^\d{1,3}\s+(?=[A-Za-z])/, '') }))
   const titles = new Map<string, number>()
   slides.forEach((s) => titles.set(key(s.title), (titles.get(key(s.title)) ?? 0) + 1))
 

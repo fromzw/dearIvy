@@ -154,3 +154,31 @@ test('the title page, authors and reading instructions go on the cover', async (
   assert.equal(plain.about.length, 0)
   assert.equal(plain.slides.length, 3)
 })
+
+test('ivy tidies a jumbled page and keeps only lines that come from it', async () => {
+  const db = { prepare: () => ({ bind() { return this }, first: async () => null, run: async () => ({}) }) }
+  const page = 'BMSE2103 / Chapter 9 WORKED EXAMPLE / 202609\nSQA is the planned work that gives confidence in quality across development and maintenance.\nOperation Can I use it?\nStep or input Interpretation Result\nCorrectness Does it do what the user needs Meets requirements\nExplain why reliability matters.'
+  let calls = 0
+  const ai: Ai = { run: async (_m, input) => {
+    calls++
+    // The schema-guided call fails once; the plain call answers.
+    if ((input as { response_format?: unknown }).response_format) throw new Error('schema rejected')
+    return { response: JSON.stringify({ found: true, title: 'Software Quality Assurance', points: [
+      { text: 'SQA is the planned work that gives confidence in quality across development and maintenance.', depth: 0 },
+      { text: 'SQA guarantees zero defects through formal proofs.', depth: 0 },
+    ], table: { header: ['Step or input', 'Interpretation', 'Result'], rows: [['Correctness', 'Does it do what the user needs', 'Meets requirements']] },
+    questions: ['Explain why reliability matters.'] }) }
+  } }
+  const r = await explainTerm({ AI: ai }, db as never, 'u1', { tidy: true, material: page }) as { found: boolean; bullets: string[]; tables?: string[][][]; questions?: string[] }
+  assert.equal(calls, 2)
+  assert.equal(r.found, true)
+  assert.deepEqual(r.bullets, ['SQA is the planned work that gives confidence in quality across development and maintenance.'])
+  assert.equal(r.tables?.[0].length, 2)
+  assert.deepEqual(r.questions, ['Explain why reliability matters.'])
+})
+
+test('numbered file titles lose their numbers', async () => {
+  const { tidySlides } = await import('../src/lib/slideText.ts')
+  const out = tidySlides([{ title: '07 Software quality', bullets: ['a b c'] }, { title: '14 Quality factors', bullets: ['d e f'] }, { title: 'Summary', bullets: ['g'] }])
+  assert.deepEqual(out.map((s) => s.title), ['Software quality', 'Quality factors', 'Summary'])
+})
