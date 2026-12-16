@@ -166,7 +166,7 @@ function MaterialDetail({ m, onBack, onStudy, onLecture }: { m: Material; onBack
       )}
       <div className="panel-actions">
         {!failed && <button className="btn btn-accent" onClick={onStudy}>Study this note</button>}
-        {!failed && m.slides.length > 0 && <button className="btn btn-ghost" onClick={onLecture}>Open in Lecture mode</button>}
+        {!failed && m.sections.length > 0 && <button className="btn btn-ghost" onClick={onLecture}>Open in Lecture mode</button>}
         {confirm
           ? <><button className="btn btn-danger" onClick={() => { void removeMaterial(m.id); onBack() }}>Remove for good</button><button className="btn btn-ghost" onClick={() => setConfirm(false)}>Keep it</button></>
           : <button className="btn btn-ghost" onClick={() => setConfirm(true)}>Remove note</button>}

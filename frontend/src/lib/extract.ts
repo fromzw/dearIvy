@@ -117,12 +117,14 @@ async function readPdf(data: ArrayBuffer, onStep?: (s: string) => void): Promise
   const imageOps = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageXObjectRepeat])
   const pages: Line[][] = []
   const images: PdfImage[] = []
+  let wide = 0 // pages wider than they are tall, as slides are
   try {
     // Pass 1: every page's text as lines, with their position and size, and where its pictures sit.
     for (let n = 1; n <= doc.numPages; n++) {
       onStep?.(`Reading page ${n} of ${doc.numPages}`)
       const page = await doc.getPage(n)
       const [, , pw, ph] = page.view
+      if (pw > ph * 1.15) wide++
       const content = await page.getTextContent()
       const lines: Line[] = []
       let text = '', y = 0, x = 0, size = 0
@@ -200,8 +202,9 @@ async function readPdf(data: ArrayBuffer, onStep?: (s: string) => void): Promise
     images.forEach((im) => imgCount.set(im.key, (imgCount.get(im.key) ?? 0) + 1))
     const kept = images.filter((im) => !(pages.length >= 3 && (imgCount.get(im.key) ?? 0) >= Math.max(3, pages.length * 0.4)))
 
-    // Lecture slides saved as PDF have few words on each page: each page becomes a slide, shown as a picture of itself.
-    const slideLike = pages.length > 1 && words / pages.length < 110
+    // Lecture slides saved as PDF have landscape pages or few words on each page: each page becomes a slide,
+    // shown as a picture of itself. Dense slides (over 110 words a page) are still slides when the pages are wide.
+    const slideLike = (pages.length > 1 && words / pages.length < 110) || (wide >= pages.length * 0.6 && words / pages.length < 400)
     const body = typicalSize(allLines)
     const levels = headingLevels(allLines, body)
     const blocks: Block[] = []

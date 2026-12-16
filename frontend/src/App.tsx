@@ -165,7 +165,7 @@ export default function App() {
   const activeMat = readyNotes.find((m) => m.num === activeNum) ?? readyNotes[readyNotes.length - 1]
   const activeNote = useMemo(() => (activeMat ? toNote(activeMat) : noNote), [activeMat])
   const finished = useMemo(() => new Set((activeMat?.read ?? []).map((i) => activeNote.id * 100 + i)), [activeMat, activeNote.id])
-  const decks = useMemo(() => library.filter((m) => m.status === 'ready' && m.slides.length).map(deckFrom), [library])
+  const decks = useMemo(() => library.filter((m) => m.status === 'ready').map(deckFrom).filter((d) => d.slides.length), [library])
   const [deckId, setDeckId] = useState('')
   const deck = decks.find((d) => d.id === deckId) ?? decks[decks.length - 1]
   // Every card the student can meet: the ones drafted from their own files.
