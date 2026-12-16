@@ -98,3 +98,76 @@ export function summarizeSlide(s: SlideText): SlideSummary {
   if (s.notes && key?.where !== 'notes') parts.push(`Your lecturer adds: ${sentencesOf(s.notes)[0]}`)
   return { summary: parts.join(' '), points: points.slice(0, 6), source: 'device' }
 }
+
+// ---------- diagrams ----------
+
+export interface Step { label: string; detail?: string }
+export type Diagram = { title: string; source: 'device' | 'server' } & (
+  | { type: 'flow' | 'cycle'; steps: Step[] }
+  | { type: 'mindmap'; branches: (Step & { children?: string[] })[] }
+  | { type: 'compare'; columns: string[]; rows: { label: string; cells: string[] }[] }
+  | { type: 'chart'; unit?: string; bars: { label: string; value: number }[] })
+
+/** A short label for a point: the part before a colon or dash, the subject before "is", or its first few words. */
+export function shortLabel(t: string, max = 9): string {
+  const s = t.replace(/^\d+[.)]\s*/, '').replace(/[.]$/, '').trim()
+  // "LRU: evict …" or "Thrashing is when …" (but not "Addresses are translated …", which is a whole statement).
+  const head = s.match(/^([^:–—]{2,48})\s*[:–—]\s+\S/)?.[1]
+    ?? s.match(/^(?:an? |the )?((?:\S+\s+){0,3}?\S+)\s+(?:(?:is|are)\s+(?=when\b|an?\b|the\b|called\b|defined\b)|means\b|refers to\b)/i)?.[1]
+  if (head) return head
+  const words = s.split(/\s+/)
+  return words.length > max ? `${words.slice(0, max - 2).join(' ')}…` : s
+}
+/** What is left of a point once its label is taken off. */
+const rest = (t: string, label: string) => {
+  if (label.endsWith('…')) return t // the label is cut short, so the whole point is the detail
+  const i = t.toLowerCase().indexOf(label.toLowerCase())
+  return i < 0 ? '' : t.slice(i + label.length).replace(/^\s*[:–—-]?\s*((is|are|means|refers to)\s+)?/i, '').replace(/[.]$/, '').trim()
+}
+
+const NUM = /^[-+]?[£$€]?\s*\d[\d,]*(\.\d+)?\s*(%|ms|s|kb|mb|gb|x)?$/i
+const toNum = (c: string) => Number(c.replace(/[^\d.+-]/g, ''))
+const STEPS = /^(\d+[.)]\s*|(step \d+|first|firstly|then|next|after that|afterwards|finally|lastly|second|third)\b)/i
+
+/**
+ * A diagram of a slide worked out from its structure: a bar chart for a table with numbers, a comparison for
+ * other tables, a flow (or cycle) for ordered steps, and a mind map of points and sub-points otherwise.
+ * Null when the slide has too little to draw.
+ */
+export function diagramFromSlide(s: SlideText): Diagram | null {
+  const title = s.title.replace(/[.:]$/, '')
+  const tb = s.tables?.find((t) => t.length >= 3 && t[0].length >= 2)
+  if (tb) {
+    const [head, ...rows] = tb
+    const col = head.findIndex((_, i) => i > 0 && rows.filter((r) => NUM.test((r[i] ?? '').trim())).length >= Math.max(2, rows.length * 0.7))
+    if (col > 0) {
+      const unit = rows.map((r) => (r[col] ?? '').match(/(%|ms|s|kb|mb|gb)\s*$/i)?.[1]).find(Boolean)
+      return { type: 'chart', title: `${head[col]} by ${head[0].toLowerCase()}`, unit, source: 'device',
+        bars: rows.filter((r) => NUM.test((r[col] ?? '').trim())).map((r) => ({ label: r[0], value: toNum(r[col]) })) }
+    }
+    return { type: 'compare', title, columns: head.slice(1), rows: rows.map((r) => ({ label: r[0], cells: head.slice(1).map((_, i) => r[i + 1] ?? '') })), source: 'device' }
+  }
+  const top = s.bullets.map((b, i) => ({ b, i })).filter(({ i }) => !(s.depth?.[i]))
+  const ordered = top.length >= 3 && (top.filter(({ b }) => STEPS.test(b)).length >= Math.ceil(top.length * 0.6)
+    || /\b(steps?|process|stages?|phases?|cycle|lifecycle|algorithm|procedure|handshake|pipeline|how .+ works)\b/i.test(s.title))
+  if (ordered) {
+    const steps = top.map(({ b }) => {
+      const t = b.replace(STEPS, '').replace(/^[,:\s]+/, '').replace(/^\w/, (c) => c.toUpperCase())
+      const label = shortLabel(t, 14)
+      return { label, detail: rest(t, label) || undefined }
+    })
+    const loops = /\b(cycle|loop|repeat|again|back to)\b/i.test(`${s.title} ${s.bullets[s.bullets.length - 1]}`)
+    return { type: loops ? 'cycle' : 'flow', title, steps, source: 'device' }
+  }
+  // A line like "A → B → C" is a flow in itself.
+  const arrow = s.bullets.find((b) => (b.match(/→|->/g) ?? []).length >= 2)
+  if (arrow) return { type: 'flow', title, steps: arrow.split(/\s*(?:→|->)\s*/).filter(Boolean).map((x) => ({ label: shortLabel(x) })), source: 'device' }
+  if (top.length < 2) return null
+  const branches = top.slice(0, 6).map(({ b, i }) => {
+    const children: string[] = []
+    for (let k = i + 1; k < s.bullets.length && (s.depth?.[k] ?? 0) > 0; k++) children.push(shortLabel(s.bullets[k], 14))
+    const label = shortLabel(b)
+    return { label, detail: rest(b, label) || undefined, ...(children.length ? { children } : {}) }
+  })
+  return { type: 'mindmap', title, branches, source: 'device' }
+}

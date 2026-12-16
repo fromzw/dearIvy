@@ -72,3 +72,32 @@ test('the slide explainer keeps only key points tied to a line on the slide', as
   assert.equal(r.found, true)
   assert.equal(r.points.length, 1)
 })
+
+test('a slide becomes the diagram its structure suggests', async () => {
+  const { diagramFromSlide, shortLabel } = await import('../src/lib/slideText.ts')
+  assert.equal(shortLabel('Thrashing is when the system spends more time swapping'), 'Thrashing')
+  assert.equal(shortLabel('LRU: evict the least recently used page'), 'LRU')
+  const mind = diagramFromSlide(nested)
+  assert.equal(mind?.type, 'mindmap')
+  if (mind?.type === 'mindmap') { assert.equal(mind.branches.length, 2); assert.equal(mind.branches[0].children?.length, 2) }
+  assert.equal(diagramFromSlide(table)?.type, 'compare')
+  const chart = diagramFromSlide({ title: 'Cache speed', bullets: [], tables: [[['Level', 'Latency'], ['L1', '1 ns'.replace(' ns', '')], ['L2', '4'], ['RAM', '100']]] })
+  assert.equal(chart?.type, 'chart')
+  if (chart?.type === 'chart') assert.deepEqual(chart.bars.map((b) => b.value), [1, 4, 100])
+  const flow = diagramFromSlide({ title: 'Three-way handshake', bullets: ['A client sends SYN to open a connection', 'The server replies with SYN-ACK', 'The client answers ACK and data can flow'] })
+  assert.equal(flow?.type, 'flow')
+  const cyc = diagramFromSlide({ title: 'The water cycle', bullets: ['First water evaporates', 'Then it condenses into clouds', 'Finally rain falls and the cycle repeats'] })
+  assert.equal(cyc?.type, 'cycle')
+  if (cyc?.type === 'cycle') assert.equal(cyc.steps[0].label, 'Water evaporates')
+})
+
+test('a drawn diagram keeps only parts tied to the slide', async () => {
+  const { checkDiagram } = await import('../functions/lib/cards.ts')
+  const m = 'Cache speed\n- L1: 1 ns\n- L2: 4 ns\n- RAM: 100 ns'
+  const ok = checkDiagram({ found: true, type: 'chart', title: 'Latency (ns)', items: [
+    { label: 'L1', quote: 'L1: 1 ns', value: 1 }, { label: 'L2', quote: 'L2: 4 ns', value: 4 }, { label: 'Disk', quote: 'Disk: 9000 ns', value: 9000 }] }, m) as { found: boolean; diagram?: { bars: unknown[] } }
+  assert.equal(ok.found, true)
+  assert.equal(ok.diagram?.bars.length, 2)
+  assert.equal(checkDiagram({ found: true, type: 'flow', title: 'x', items: [{ label: 'Made up', quote: 'not on the slide' }, { label: 'L1', quote: 'L1: 1 ns' }] }, m).found, false)
+  assert.equal(checkDiagram({ found: true, type: 'pie', title: 'x', items: [] }, m).found, false)
+})
