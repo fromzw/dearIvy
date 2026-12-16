@@ -302,3 +302,71 @@ export function splitCover<T extends SlideText>(slides: T[], deckTitle: string):
   }
   return { about, slides: slides.slice(i) }
 }
+
+// ---------- points as notes ----------
+
+export type NoteBlock = { kind: 'p'; text: string } | { kind: 'formula'; text: string }
+
+const isFormula = (t: string) => (/[=≈≤≥]|->|→/.test(t) && t.split(/\s+/).length <= 14 && !/[.!?]$/.test(t)) || /^(SELECT|INSERT|UPDATE|DELETE|CREATE)\b/.test(t)
+const VERB = /\b(is|are|was|were|be|been|has|have|had|do|does|did|can|could|will|would|should|may|must|gives?|makes?|uses?|means?|shows?|helps?|leads?|takes?|holds?|keeps?|finds?|moves?|runs?|sets?|stops?|lets?|needs?|happens?|occurs?|causes?|produces?|converts?|records?|measures?|describes?|checks?|removes?|adds?|splits?|evicts?|maps?|lowers?|raises?|increases?|decreases?|reduces?|changes?|controls?|defines?|refers?|contains?|includes?|requires?|allows?|prevents?|stores?|sends?|receives?)\b/i
+/** A short label rather than a sentence: "Mutual exclusion", "Correctness". */
+const isLabel = (t: string) => t.split(/\s+/).length <= 4 && !/[.!?:;]/.test(t) && !isFormula(t) && !VERB.test(t.split(/\s+/).slice(1).join(' '))
+const sentence = (t: string) => { const x = t.trim().replace(/\s+/g, ' '); return /[.!?]$/.test(x) ? x : `${x}.` }
+const lowerFirst = (t: string) => (/^[A-Z][a-z]/.test(t) && !/^[A-Z][a-z]*[A-Z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t)
+const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+
+/** One point as a sentence: "Reliability: works every time" reads "Reliability means it works every time." */
+function asSentence(t: string): string {
+  const m = t.match(/^([^:]{2,40}):\s+(.+)$/)
+  if (m && !isFormula(t)) {
+    const [, term, rest] = m
+    const parts = rest.split(/,\s*/)
+    if (parts.length >= 3 && parts.every((p) => p.split(/\s+/).length <= 4)) return `${term} covers ${listOf(parts.map((p) => p.replace(/\.$/, '')))}.`
+    // "LRU: evicts the oldest page" reads "LRU evicts the oldest page"; "Reliability: the software works" reads "Reliability means the software works".
+    if (VERB.test(rest.split(/\s+/)[0])) return `${term} ${sentence(lowerFirst(rest))}`
+    return `${term} means ${sentence(lowerFirst(rest))}`
+  }
+  return sentence(t)
+}
+
+/**
+ * The slide's points written out as notes: a point and the points under it become one or two sentences,
+ * runs of short labels become one sentence listing them, and formulas stay on their own line. Nothing is
+ * added that isn't on the slide; this is only how it reads.
+ */
+export function asNotes(s: Pick<SlideText, 'bullets' | 'depth'>): NoteBlock[] {
+  const items = s.bullets.map((b, i) => ({ t: b.trim(), d: s.depth?.[i] ?? 0 })).filter((x) => x.t)
+  const top = items.length ? Math.min(...items.map((x) => x.d)) : 0
+  const groups: { head: string; kids: string[] }[] = []
+  for (const it of items) {
+    if (it.d <= top || !groups.length) groups.push({ head: it.t, kids: [] })
+    else groups[groups.length - 1].kids.push(it.t)
+  }
+  const blocks: NoteBlock[] = []
+  let para: string[] = []
+  const flush = () => { if (para.length) blocks.push({ kind: 'p', text: para.join(' ') }); para = [] }
+  const say = (x: string) => { para.push(x); if (para.length >= 4) flush() }
+  let labels: string[] = []
+  const flushLabels = () => {
+    if (labels.length === 1) say(`Another key idea is ${labels[0]}.`)
+    else if (labels.length > 1) say(`The key ideas here are ${listOf(labels.map((l, i) => (i ? lowerFirst(l) : l)))}.`)
+    labels = []
+  }
+  for (const g of groups) {
+    if (isFormula(g.head)) { flushLabels(); flush(); blocks.push({ kind: 'formula', text: g.head }); continue }
+    if (isLabel(g.head) && !g.kids.length) { labels.push(g.head); continue }
+    flushLabels()
+    const kidLabels = g.kids.length > 0 && g.kids.every(isLabel)
+    if (kidLabels) {
+      const head = g.head.replace(/[:.]$/, '')
+      const kids = listOf(g.kids.map(lowerFirst))
+      say(isLabel(head) ? `${head} ${/s$/.test(head) ? 'include' : 'includes'} ${kids}.` : `${sentence(head)} This covers ${kids}.`)
+    } else {
+      say(asSentence(g.head))
+      g.kids.forEach((k) => (isFormula(k) ? (flush(), blocks.push({ kind: 'formula', text: k })) : say(asSentence(k))))
+    }
+  }
+  flushLabels()
+  flush()
+  return blocks
+}

@@ -1688,3 +1688,11 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
 @media (max-width: 1000px) { .cover > :not(.cover-art) { margin-left: 24px; margin-right: 24px; } .cover-art { height: 150px; } .cover-art.has-image { height: 190px; } }
 .tidy-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 14px; font-size: 0.8rem; color: var(--ink-soft); }
 .tidy-bar .link-btn { font-size: 0.8rem; padding: 0 2px; }
+/* Points or notes on a slide. */
+.view-switch { display: inline-flex; gap: 2px; padding: 3px; margin: 2px 0 14px; border-radius: 10px; background: rgba(40, 60, 50, 0.06); }
+.view-switch button { border: 0; background: transparent; padding: 4px 12px; border-radius: 8px; font: inherit; font-size: 0.8rem; color: var(--ink-soft); cursor: pointer; }
+.view-switch button.on { background: #fff; color: #2f6b4a; box-shadow: 0 1px 3px rgba(20, 40, 30, 0.12); }
+.slide-prose p { margin: 0 0 14px; font-size: 1.12rem; line-height: 1.75; max-width: 68ch; }
+.slide-prose p.formula { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1rem; padding: 8px 14px; border-radius: 10px; background: rgba(40, 60, 50, 0.05); display: inline-block; }
+.prose-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.prose-foot small { color: var(--ink-soft); font-size: 0.78rem; display: inline-flex; align-items: center; gap: 6px; }

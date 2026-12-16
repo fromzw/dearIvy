@@ -5,7 +5,7 @@ import { MermaidView } from '../components/MermaidView'
 import { meRequest } from '../data/authApi'
 import { libraryNow, type Material } from '../data/library'
 import type { SlideText } from '../lib/extract'
-import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, splitCover, summarizeSlide, tableRows, tidySlides, type CoverPart, type SlideSummary } from '../lib/slideText'
+import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, splitCover, summarizeSlide, tableRows, tidySlides, asNotes, type CoverPart, type SlideSummary } from '../lib/slideText'
 
 interface Explanation { text: string; source: string; quote?: string; at?: number }
 interface Popup { term: string; x: number; y: number; info: Explanation | null }
@@ -271,6 +271,22 @@ function Cover({ deck, about, onStart, onGo }: { deck: Deck; about: CoverPart[];
   )
 }
 
+// Ivy's study notes for each slide, written out from its points, per deck and slide.
+const NOTES = 'dearivy.slideNotes.v1'
+const VIEW = 'dearivy.lecture.view'
+type SlideNotes = Record<string, Record<number, string[]>>
+
+/** A slide's points written out by Ivy as study notes, filling in what they leave out. Null when she can't be asked. */
+async function notesFromServer(deck: Deck, here: number): Promise<string[] | null | { error: string }> {
+  try {
+    const r = await askIvy({ notes: true, material: slideMaterial(deck.slides[here]), context: around(deck, here, 2_800, true) })
+    if (!r) return null
+    const out = (await r.json().catch(() => null)) as { found?: boolean; paragraphs?: string[]; error?: string } | null
+    if (!r.ok) return { error: out?.error ?? 'Ivy couldn’t write notes just now.' }
+    return out?.found && out.paragraphs?.length ? out.paragraphs : { error: 'Ivy didn’t find enough on this slide to write notes from.' }
+  } catch { return null }
+}
+
 /** Wrap each saved term in a dotted underline that reopens its explanation (FR27). */
 function withTerms(text: string, saved: string[], open: (term: string, el: HTMLElement) => void): ReactNode {
   if (!saved.length) return text
@@ -376,6 +392,12 @@ export function LectureMode({ slide, setSlide, deck: base, decks, onDeck }: { sl
     return () => clearTimeout(wait)
   }, [base, at, reads]) // eslint-disable-line react-hooks/exhaustive-deps
   const waitingForTidy = tidying === `${base.id}:${at}`
+  // Points as on the slide, or written out as notes (on the device, or by Ivy when asked).
+  const [view, setView] = useState<'points' | 'notes'>(() => (localStorage.getItem(VIEW) === 'points' ? 'points' : 'notes'))
+  useEffect(() => { localStorage.setItem(VIEW, view) }, [view])
+  const [ivyNotes, setIvyNotes] = useState<SlideNotes>(() => read<SlideNotes>(NOTES, {}))
+  const [notesBusy, setNotesBusy] = useState('')
+  const [notesError, setNotesError] = useState<Record<string, string>>({})
   const [savedAll, setSavedAll] = useState<Saved>(loadSaved)
   const known = savedAll[deck.id] ?? {}
   const saved = Object.keys(known)
@@ -396,6 +418,21 @@ export function LectureMode({ slide, setSlide, deck: base, decks, onDeck }: { sl
   const drawing = drawn && drawn.mermaid !== broken ? drawn : null
 
   useEffect(() => { if (tab) localStorage.setItem(PANEL, tab); else localStorage.setItem(PANEL, '') }, [tab])
+  const writeNotes = () => {
+    const k = `${deck.id}:${at}`, id = deck.id, here = at
+    setNotesBusy(k)
+    void notesFromServer(deck, here).then((n) => {
+      setNotesBusy((x) => (x === k ? '' : x))
+      if (!n) { setNotesError((e) => ({ ...e, [k]: 'Log in and go online so Ivy can write notes.' })); return }
+      if ('error' in n) { setNotesError((e) => ({ ...e, [k]: n.error })); return }
+      const all = read<SlideNotes>(NOTES, {})
+      all[id] = { ...all[id], [here]: n }
+      write(NOTES, all)
+      setIvyNotes(all)
+    })
+  }
+  const written = ivyNotes[deck.id]?.[at]
+  const noteBlocks = useMemo(() => asNotes(s), [s])
 
   // Each deck opens on the slide it was left on.
   const restored = useRef('')
@@ -571,6 +608,26 @@ export function LectureMode({ slide, setSlide, deck: base, decks, onDeck }: { sl
             </p>
           )}
           {s.bullets.length > 0 && (
+            <div className="view-switch" role="tablist" aria-label="Show as">
+              <button role="tab" aria-selected={view === 'points'} className={view === 'points' ? 'on' : ''} onClick={() => setView('points')}>Points</button>
+              <button role="tab" aria-selected={view === 'notes'} className={view === 'notes' ? 'on' : ''} onClick={() => setView('notes')}>Notes</button>
+            </div>
+          )}
+          {s.bullets.length > 0 && view === 'notes' && (
+            <div className="slide-prose">
+              {written ? written.map((p, i) => <p key={i}>{hl(p)}</p>)
+                : noteBlocks.map((b, i) => (b.kind === 'formula' ? <p key={i} className="formula">{hl(b.text)}</p> : <p key={i}>{hl(b.text)}</p>))}
+              <div className="prose-foot">
+                {written ? <small>Written by Ivy from this slide. She filled in what the points leave out, so check it against your lecture.</small>
+                  : notesBusy === `${deck.id}:${at}` ? <small><span className="typing" aria-hidden="true"><i /><i /><i /></span> Ivy is writing notes for this slide…</small>
+                  : <>
+                    <small>{notesError[`${deck.id}:${at}`] ?? 'The slide’s points, written out as sentences.'}</small>
+                    <button className="chip-btn" onClick={writeNotes}>Ivy, fill in the details</button>
+                  </>}
+              </div>
+            </div>
+          )}
+          {s.bullets.length > 0 && view === 'points' && (
             <ul className={`${s.page ? 'compact' : ''}${s.bullets.every((b) => /^\d+[.)]\s/.test(b)) ? ' numbered' : ''}`}>
               {s.bullets.map((b, i) => <li key={i} className={s.depth?.[i] ? `d${s.depth[i]}` : undefined}>{hl(b)}</li>)}
             </ul>

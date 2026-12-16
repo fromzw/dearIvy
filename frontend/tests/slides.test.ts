@@ -202,3 +202,12 @@ test('a spent daily AI allowance gets its own message', async () => {
   assert.equal(q.status, 429)
   assert.match(aiFailed(new Error('AiError: 3040: Capacity temporarily exceeded'), 'Ivy didn’t answer.').message, /Workers AI error 3040/)
 })
+
+test('points read as notes', async () => {
+  const { asNotes } = await import('../src/lib/slideText.ts')
+  const blocks = asNotes({ bullets: ['Reliability: the software does what it should, every time', 'Coffman conditions', 'Mutual exclusion', 'Hold and wait', 'Defect density = defects / KLOC'], depth: [0, 0, 1, 1, 0] })
+  assert.deepEqual(blocks, [
+    { kind: 'p', text: 'Reliability means the software does what it should, every time. Coffman conditions include mutual exclusion and hold and wait.' },
+    { kind: 'formula', text: 'Defect density = defects / KLOC' },
+  ])
+})
