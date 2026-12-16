@@ -98,3 +98,59 @@ test('diagrams from Ivy are cleaned before they are drawn', async () => {
   assert.equal(cleanMermaid('Here is a diagram: A -> B'), null)
   assert.equal(cleanMermaid(`flowchart TD\n${'  A --> B\n'.repeat(80)}`), null)
 })
+
+test('footers, page numbers and repeated notes are taken off the slides', async () => {
+  const { tidySlides } = await import('../src/lib/slideText.ts')
+  const deck = [1, 2, 3, 4, 5].map((i) => ({
+    title: i === 1 ? 'CS2002 Operating Systems' : `Topic ${i}`,
+    bullets: [`Point about topic ${i}`, 'CS2002 Operating Systems', `${i}`, '© 2024 Pearson Education'],
+    notes: `Copyright Pearson 2024\nThe lecturer adds detail ${i}\nPoint about topic ${i}`,
+  }))
+  const out = tidySlides(deck)
+  assert.deepEqual(out[1].bullets, ['Point about topic 2'])
+  assert.equal(out[1].notes, 'The lecturer adds detail 2')
+  assert.equal(out[2].title, 'Topic 3')
+  // A short deck keeps lines that only repeat because it is short.
+  assert.deepEqual(tidySlides([{ title: 'A', bullets: ['same', 'x'] }, { title: 'B', bullets: ['same'] }])[1].bullets, ['same'])
+})
+
+test('a title that is only a page number gives way to the first point', async () => {
+  const { tidySlides } = await import('../src/lib/slideText.ts')
+  const [s] = tidySlides([{ title: '12', bullets: ['Deadlock conditions', 'Mutual exclusion', 'Hold and wait'], depth: [0, 1, 1] }])
+  assert.equal(s.title, 'Deadlock conditions')
+  assert.deepEqual(s.bullets, ['Mutual exclusion', 'Hold and wait'])
+  assert.deepEqual(s.depth, [1, 1])
+})
+
+test('ivy describes a diagram and the mermaid is written for her', async () => {
+  const { buildMermaid } = await import('../functions/lib/cards.ts')
+  const flow = buildMermaid({
+    kind: 'flow',
+    nodes: [{ id: 'cpu', label: 'CPU asks for "page 2"; now', shape: 'round' }, { id: 'tlb', label: 'TLB hit?', shape: 'decision' }],
+    links: [{ from: 'cpu', to: 'tlb', label: 'virtual [address]' }, { from: 'tlb', to: 'ram', label: 'yes', dashed: true }],
+  })
+  assert.equal(flow, 'flowchart TD\n  n0(["CPU asks for \'page 2\', now"])\n  n1{"TLB hit?"}\n  n2["ram"]\n  n0 -->|"virtual address"| n1\n  n1 -.->|"yes"| n2')
+  const seq = buildMermaid({ kind: 'sequence', nodes: [{ id: 'c', label: 'Client' }, { id: 's', label: 'Server' }], links: [{ from: 'c', to: 's', label: 'SYN; seq=1' }] })
+  assert.equal(seq, 'sequenceDiagram\n  participant p0 as Client\n  participant p1 as Server\n  p0->>p1: SYN, seq=1')
+  assert.match(buildMermaid({ kind: 'chart', bars: [{ label: 'FIFO', value: 9 }, { label: 'LRU', value: 7.5 }] }) ?? '', /x-axis \["FIFO", "LRU"\]\n {2}bar \[9, 7.5\]/)
+  assert.match(buildMermaid({ kind: 'states', nodes: [{ id: 'r', label: 'Ready' }, { id: 'run', label: 'Running' }], links: [{ from: 'r', to: 'run', label: 'dispatch' }] }) ?? '', /s0 --> s1 : dispatch/)
+  assert.equal(buildMermaid({ kind: 'flow', nodes: [{ id: 'a', label: 'Only one' }] }), null)
+})
+
+test('the title page, authors and reading instructions go on the cover', async () => {
+  const { splitCover } = await import('../src/lib/slideText.ts')
+  const deck = [
+    { title: 'CS2002 Operating Systems', bullets: ['Lecture 7: Virtual memory', 'Dr Tan Wei Ming', 'Semester 1, 2026'] },
+    { title: 'How to read these notes', bullets: ['Read each section before the lecture', 'Boxes marked * are not examined'] },
+    { title: 'Authors', bullets: ['Prepared by Dr Tan', 'Email: tan@uni.edu.my'] },
+    { title: 'Virtual memory', bullets: ['Each process sees its own address space'] },
+    { title: 'Copyright law basics', bullets: ['Who owns a work'] },
+  ]
+  const { about, slides } = splitCover(deck, 'Week 7 Virtual Memory')
+  assert.deepEqual(about.map((a) => a.title), ['CS2002 Operating Systems', 'How to read these notes', 'Authors'])
+  assert.deepEqual(slides.map((s) => s.title), ['Virtual memory', 'Copyright law basics'])
+  // A deck that starts teaching on its first slide keeps it.
+  const plain = splitCover([{ title: 'Instruction set architecture', bullets: ['Registers', 'Opcodes'] }, { title: 'Pipelining', bullets: ['Stages'] }, { title: 'Hazards', bullets: ['Data hazards'] }], 'ISA')
+  assert.equal(plain.about.length, 0)
+  assert.equal(plain.slides.length, 3)
+})

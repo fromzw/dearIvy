@@ -171,3 +171,93 @@ export function diagramFromSlide(s: SlideText): Diagram | null {
   })
   return { type: 'mindmap', title, branches, source: 'device' }
 }
+
+// ---------- tidying a deck ----------
+
+/** Lines that are never part of what a slide teaches: page numbers, dates, copyright, empty-placeholder text. */
+const JUNK = [
+  /^(slide|page|p\.?)?\s*#?\d+(\s*(of|\/)\s*\d+)?$/i,
+  /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/,
+  /^(\d{1,2}\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(\s+\d{1,2})?,?\s+\d{4}$/i,
+  /(©|\(c\)\s*\d{4}|copyright|all rights reserved)/i,
+  /^click to (add|edit)\b/i,
+  /^(insert|add) (your )?(text|title|notes?) here$/i,
+  /^[\W_]+$/,
+]
+export const isJunkLine = (t: string) => { const x = t.trim(); return !x || JUNK.some((re) => re.test(x)) }
+
+const key = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/**
+ * Takes out what isn't the lesson: page numbers, dates, copyright lines, and running headers and footers
+ * (a course code, the lecturer's name, the university) that repeat on most slides. Speaker notes lose the
+ * same, plus notes that only repeat the slide. Works on notes that were read before this existed too.
+ */
+export function tidySlides<T extends SlideText>(slides: T[]): T[] {
+  const n = slides.length
+  const seen = new Map<string, number>()
+  const seenNotes = new Map<string, number>()
+  const count = (m: Map<string, number>, lines: string[]) => new Set(lines.map(key).filter((k) => k.length > 2)).forEach((k) => m.set(k, (m.get(k) ?? 0) + 1))
+  slides.forEach((s) => { count(seen, s.bullets); count(seenNotes, (s.notes ?? '').split('\n')) })
+  // A line on at least a third of the slides (and three of them) is a header or footer, not a point.
+  const often = (m: Map<string, number>, t: string) => n >= 4 && (m.get(key(t)) ?? 0) >= Math.max(3, n * 0.34)
+  const titles = new Map<string, number>()
+  slides.forEach((s) => titles.set(key(s.title), (titles.get(key(s.title)) ?? 0) + 1))
+
+  return slides.map((s) => {
+    const keep = s.bullets.map((b, i) => ({ b, d: s.depth?.[i] ?? 0 }))
+      .filter(({ b }) => !isJunkLine(b) && !often(seen, b) && key(b) !== key(s.title))
+    let title = s.title
+    let bullets = keep
+    // A course name or deck name used as the title on most pages: the first real point is the title instead.
+    if ((isJunkLine(title) || (n >= 4 && (titles.get(key(title)) ?? 0) >= n * 0.5)) && keep.length > 1 && keep[0].b.length < 90) {
+      title = keep[0].b
+      bullets = keep.slice(1)
+    }
+    const slideText = new Set([s.title, ...s.bullets].map(key))
+    const notes = (s.notes ?? '').split('\n').map((x) => x.trim())
+      .filter((x) => !isJunkLine(x) && !often(seenNotes, x) && !slideText.has(key(x)))
+      .join('\n')
+    const depth = bullets.map((x) => x.d)
+    const out: T = { ...s, title, bullets: bullets.map((x) => x.b) }
+    if (depth.some(Boolean)) out.depth = depth; else delete out.depth
+    if (notes.replace(/\W/g, '').length > 2) out.notes = notes; else delete out.notes
+    return out
+  })
+}
+
+// ---------- the cover: title pages, author details and reading instructions ----------
+
+/** A page about the notes rather than the subject: who wrote them, how to read them, licences, contents. */
+const ABOUT_TITLE = /^(how to (read|use)\b.*|reading guide|using (this|these) .*|before you (begin|start)|about (this|these|the) (document|notes|slides|module|course|guide|lecture)s?|instructions( for .*)?|reading instructions|acknowledg.*|credits|copyright( notice)?|licen[cs]e|disclaimer|preface|foreword|(table of )?contents|authors?|about the authors?|contact( details| information| us)?|(course|module|subject) (info|information|details|outline)|housekeeping|admin.*)$/
+const ABOUT_LINE = /\b(author|prepared by|written by|compiled by|created by|edited by|lecturer|instructor|tutor|coordinator|e-?mail|contact|office( hours)?|room\s*\d|phone|tel\.?|version\s*\d|last (updated|revised|modified)|copyright|©|all rights reserved|licen[cs]ed?|creative commons|how to (read|use)|read (this|these|each)|you should|before (each|the) (lecture|class)|faculty of|school of|department of|university|college|semester|trimester|academic year|session 20\d\d)\b|@[\w-]+\.\w|^(dr|prof|professor|mr|ms|mrs|assoc\.? prof)\.?\s+[A-Z]/i
+const TITLE_BITS = /\b([A-Z]{2,5}\s?\d{3,5}[A-Z]?|lecture\s*\d+|week\s*\d+|chapter\s*\d+|topic\s*\d+|unit\s*\d+|(19|20)\d{2})\b/i
+
+export interface CoverPart { title: string; lines: string[] }
+
+const words = (t: string) => t.split(/\s+/).filter(Boolean).length
+
+/**
+ * Splits off the pages at the start of a deck that are about the notes rather than the subject: the title
+ * page, author and contact details, how-to-read instructions, licences and contents. They go on the cover,
+ * so the first slide a student reads is the first one that teaches something. Only the first few pages are
+ * looked at, and it stops at the first page that teaches.
+ */
+export function splitCover<T extends SlideText>(slides: T[], deckTitle: string): { about: CoverPart[]; slides: T[] } {
+  const about: CoverPart[] = []
+  const deckKey = key(deckTitle)
+  let i = 0
+  for (; i < Math.min(5, slides.length - 1); i++) {
+    const s = slides[i]
+    const lines = [...s.bullets, ...(s.notes ? s.notes.split('\n') : [])].filter(Boolean)
+    const admin = lines.filter((l) => ABOUT_LINE.test(l)).length
+    const short = s.bullets.length <= 5 && words(s.bullets.join(' ')) <= 40 && !s.tables?.length
+    const titlePage = i === 0 && short && (
+      (deckKey.length >= 6 && key(s.title).length >= 6 && (key(s.title).includes(deckKey) || deckKey.includes(key(s.title)))) ||
+      TITLE_BITS.test(s.title) || admin > 0 || s.bullets.some((b) => TITLE_BITS.test(b)))
+    const aboutPage = ABOUT_TITLE.test(key(s.title)) || (lines.length > 0 && admin / lines.length >= 0.5)
+    if (!titlePage && !aboutPage) break
+    about.push({ title: s.title, lines: lines.map((l) => l.trim()) })
+  }
+  return { about, slides: slides.slice(i) }
+}
