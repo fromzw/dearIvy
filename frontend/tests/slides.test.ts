@@ -91,13 +91,10 @@ test('a slide becomes the diagram its structure suggests', async () => {
   if (cyc?.type === 'cycle') assert.equal(cyc.steps[0].label, 'Water evaporates')
 })
 
-test('a drawn diagram keeps only parts tied to the slide', async () => {
-  const { checkDiagram } = await import('../functions/lib/cards.ts')
-  const m = 'Cache speed\n- L1: 1 ns\n- L2: 4 ns\n- RAM: 100 ns'
-  const ok = checkDiagram({ found: true, type: 'chart', title: 'Latency (ns)', items: [
-    { label: 'L1', quote: 'L1: 1 ns', value: 1 }, { label: 'L2', quote: 'L2: 4 ns', value: 4 }, { label: 'Disk', quote: 'Disk: 9000 ns', value: 9000 }] }, m) as { found: boolean; diagram?: { bars: unknown[] } }
-  assert.equal(ok.found, true)
-  assert.equal(ok.diagram?.bars.length, 2)
-  assert.equal(checkDiagram({ found: true, type: 'flow', title: 'x', items: [{ label: 'Made up', quote: 'not on the slide' }, { label: 'L1', quote: 'L1: 1 ns' }] }, m).found, false)
-  assert.equal(checkDiagram({ found: true, type: 'pie', title: 'x', items: [] }, m).found, false)
+test('diagrams from Ivy are cleaned before they are drawn', async () => {
+  const { cleanMermaid } = await import('../functions/lib/cards.ts')
+  assert.equal(cleanMermaid('```mermaid\nsequenceDiagram\n  Client->>Server: SYN\n```'), 'sequenceDiagram\n  Client->>Server: SYN')
+  assert.equal(cleanMermaid('%%{init: {"securityLevel":"loose"}}%%\nflowchart LR\n  A --> B\n  click A "javascript:alert(1)"'), 'flowchart LR\n  A --> B')
+  assert.equal(cleanMermaid('Here is a diagram: A -> B'), null)
+  assert.equal(cleanMermaid(`flowchart TD\n${'  A --> B\n'.repeat(80)}`), null)
 })

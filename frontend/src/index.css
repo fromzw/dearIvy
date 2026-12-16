@@ -1619,3 +1619,17 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
 }
 .dg-note { color: var(--ink-soft); font-size: 0.72rem; }
 .slide ul.numbered { list-style: none; padding-left: 0; }
+.mermaid-box svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.mermaid-box { margin: 4px 0 10px; }
+.study-caption { margin: 6px 0 0; font-size: 0.9rem; line-height: 1.55; padding: 10px 12px; border-radius: 12px; background: rgba(40, 60, 50, 0.045); }
+.study-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.study-row .study-src { margin-top: 2px; }
+.study-row .chip-btn { flex: 0 0 auto; color: #22302a; }
+.study-empty .typing { display: inline-flex; margin-right: 6px; }
+.mermaid-zoom { display: block; width: 100%; padding: 6px; border: 1px solid transparent; border-radius: 12px; background: none; cursor: zoom-in; font: inherit; color: inherit; }
+.mermaid-zoom:hover { border-color: rgba(40, 60, 50, 0.14); }
+.mermaid-zoom > span { display: block; text-align: center; font-size: 0.7rem; color: var(--ink-soft); }
+.dg-overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 4vh 4vw; background: rgba(20, 30, 25, 0.45); backdrop-filter: blur(6px); }
+.dg-overlay-card { width: min(1000px, 100%); max-height: 100%; overflow: auto; padding: 22px 26px; border-radius: 22px; background: #fbfcfa; color: #22302a; --ink: #22302a; --ink-soft: #5a6760; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.3); }
+.dg-overlay-card .explain-head { margin-bottom: 12px; }
+.mermaid-box.big svg { max-height: 68vh; width: 100%; }

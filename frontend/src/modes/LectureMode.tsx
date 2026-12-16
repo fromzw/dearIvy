@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Close, Pen } from '../components/Icons'
 import { SlideDiagram } from '../components/SlideDiagram'
+import { MermaidView } from '../components/MermaidView'
 import { meRequest } from '../data/authApi'
 import { libraryNow, type Material } from '../data/library'
 import type { SlideText } from '../lib/extract'
-import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, summarizeSlide, type Diagram, type SlideSummary } from '../lib/slideText'
+import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, summarizeSlide, type SlideSummary } from '../lib/slideText'
 
 interface Explanation { text: string; source: string; quote?: string; at?: number }
 interface Popup { term: string; x: number; y: number; info: Explanation | null }
@@ -26,8 +27,9 @@ const SUMMARIES = 'dearivy.slideExplain.v1'
 type Summaries = Record<string, Record<number, SlideSummary>>
 const PLACE = 'dearivy.lecture.place.v1'
 const PANEL = 'dearivy.lecture.panel'
-const DIAGRAMS = 'dearivy.slideDiagram.v1'
-type Diagrams = Record<string, Record<number, Diagram>>
+const DIAGRAMS = 'dearivy.slideDrawing.v1'
+interface Drawing { title: string; caption: string; mermaid: string }
+type Diagrams = Record<string, Record<number, Drawing>>
 
 const NOT_FOUND = 'No matching source'
 
@@ -127,16 +129,16 @@ async function summaryFromServer(deck: Deck, here: number): Promise<SlideSummary
   } catch { return null }
 }
 
-/** The explainer's diagram of a slide, or null when it can't be asked or found nothing to draw. */
-async function diagramFromServer(deck: Deck, here: number): Promise<Diagram | null> {
+/** Ivy's own diagram of a slide, designed to explain it rather than copy it. Null when Ivy can't be asked. */
+async function drawingFromServer(deck: Deck, here: number, again = false): Promise<Drawing | null> {
   try {
     const r = await meRequest('/explain', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ diagram: true, material: slideMaterial(deck.slides[here]) }),
+      body: JSON.stringify({ diagram: true, again, material: slideMaterial(deck.slides[here]), context: around(deck, here, 3_800, true) }),
     })
     if (!r || !r.ok) return null
-    const out = (await r.json().catch(() => null)) as { found?: boolean; diagram?: Omit<Diagram, 'source'> } | null
-    return out?.found && out.diagram ? ({ ...out.diagram, source: 'server' } as Diagram) : null
+    const out = (await r.json().catch(() => null)) as ({ found?: boolean } & Partial<Drawing>) | null
+    return out?.found && out.mermaid ? { title: out.title ?? 'Ivy’s diagram', caption: out.caption ?? '', mermaid: out.mermaid } : null
   } catch { return null }
 }
 
@@ -176,7 +178,9 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
   const summary = summaries[deck.id]?.[at]
   const local = useMemo(() => diagramFromSlide(s), [s])
   const drawn = diagrams[deck.id]?.[at]
-  const diagram = drawn ?? local
+  const [zoom, setZoom] = useState(false)
+  const [broken, setBroken] = useState('') // a drawing Mermaid couldn't draw, so the slide outline shows instead
+  const drawing = drawn && drawn.mermaid !== broken ? drawn : null
 
   useEffect(() => { if (tab) localStorage.setItem(PANEL, tab); else localStorage.setItem(PANEL, '') }, [tab])
 
@@ -262,27 +266,27 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
     return () => { gone = true; clearTimeout(wait); setLoading(null) }
   }, [tab, summary, deck, at])
   const asked = useRef(new Set<string>())
-  useEffect(() => {
-    const key = `${deck.id}:${at}`
-    if (tab !== 'diagram' || drawn || asked.current.has(key)) return
-    let gone = false
+  const draw = (again: boolean) => {
     const deckId = deck.id, here = at
+    asked.current.add(`${deckId}:${here}`)
     setLoading('diagram')
-    const wait = window.setTimeout(async () => {
-      asked.current.add(key)
-      const d = await diagramFromServer(deck, here)
-      if (d) { const all = read<Diagrams>(DIAGRAMS, {}); all[deckId] = { ...all[deckId], [here]: d }; write(DIAGRAMS, all); if (!gone) setDiagrams(all) }
-      if (!gone) setLoading(null)
-    }, 900)
-    return () => { gone = true; clearTimeout(wait); setLoading(null) }
-  }, [tab, drawn, deck, at])
+    void drawingFromServer(deck, here, again).then((d) => {
+      if (d) { const all = read<Diagrams>(DIAGRAMS, {}); all[deckId] = { ...all[deckId], [here]: d }; write(DIAGRAMS, all); setDiagrams(all) }
+      setLoading((l) => (l === 'diagram' ? null : l))
+    })
+  }
+  useEffect(() => {
+    if (tab !== 'diagram' || drawn || asked.current.has(`${deck.id}:${at}`)) return
+    const wait = window.setTimeout(() => draw(false), 900)
+    return () => clearTimeout(wait)
+  }, [tab, drawn, deck, at]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setPopup(null); card.current?.scrollTo({ top: 0 }) }, [at, deck.id])
   useEffect(() => setQuery(''), [deck.id])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement | null)?.closest('input, textarea, select')) return
-      if (e.key === 'Escape') setPopup(null)
+      if (e.key === 'Escape') { setPopup(null); setZoom(false) }
       if ((e.key === 'ArrowRight' || e.key === 'PageDown') && at < deck.slides.length - 1) setSlide(at + 1)
       if ((e.key === 'ArrowLeft' || e.key === 'PageUp') && at > 0) setSlide(at - 1)
       if (e.key === 'Home') setSlide(0)
@@ -394,16 +398,31 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
                   <small className="study-src">{summary.source === 'server' ? 'Ivy, from this slide and the ones around it' : 'From the slide’s own text, on this device. Log in and go online for Ivy’s fuller explanation.'}</small>
                 </>
               ) : loading === 'explain' ? <p className="typing" aria-label="Ivy is explaining"><i /><i /><i /></p> : null)}
-              {tab === 'diagram' && (diagram ? (
+              {tab === 'diagram' && (drawing ? (
                 <>
-                  {diagram.type !== 'mindmap' && diagram.type !== 'cycle' && <h5 className="study-dtitle">{diagram.title}</h5>}
-                  <SlideDiagram d={diagram} />
-                  <small className="study-src">
-                    {loading === 'diagram' ? 'Ivy is drawing a better one…' : diagram.source === 'server' ? 'Drawn by Ivy from this slide · every part comes from its text' : 'Drawn from how the slide is laid out, on this device.'}
-                  </small>
+                  <h5 className="study-dtitle">{drawing.title}</h5>
+                  <button className="mermaid-zoom" onClick={() => setZoom(true)} aria-label="Show the diagram bigger">
+                    <MermaidView code={drawing.mermaid} onFail={() => setBroken(drawing.mermaid)} />
+                    <span>Tap to enlarge</span>
+                  </button>
+                  {drawing.caption && <p className="study-caption">{drawing.caption}</p>}
+                  <div className="study-row">
+                    <small className="study-src">Ivy’s own diagram. It can add textbook background, so check it against your notes.</small>
+                    <button className="chip-btn" disabled={loading === 'diagram'} onClick={() => draw(true)}>{loading === 'diagram' ? 'Drawing…' : 'Draw another'}</button>
+                  </div>
                 </>
-              ) : loading === 'diagram' ? <p className="typing" aria-label="Ivy is drawing"><i /><i /><i /></p>
-                : <p className="study-empty">This slide has too little text to draw. Try the slides around it.</p>)}
+              ) : loading === 'diagram' ? <p className="study-empty"><span className="typing" aria-hidden="true"><i /><i /><i /></span> Ivy is designing a diagram for this slide…</p>
+                : (
+                  <>
+                    {local ? (
+                      <>
+                        {local.type !== 'mindmap' && local.type !== 'cycle' && <h5 className="study-dtitle">{local.title}</h5>}
+                        <SlideDiagram d={local} />
+                      </>
+                    ) : <p className="study-empty">This slide has too little text to draw.</p>}
+                    <small className="study-src">This is the slide’s own outline. When you’re logged in and online, Ivy designs her own diagram that explains the idea.</small>
+                  </>
+                ))}
               {tab === 'terms' && (
                 <ul className="side-terms">
                   {terms.map(([k, e]) => (
@@ -422,6 +441,16 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
           </aside>
         )}
       </div>
+
+      {zoom && drawing && (
+        <div className="dg-overlay" role="dialog" aria-label={drawing.title} onClick={() => setZoom(false)}>
+          <div className="dg-overlay-card" onClick={(e) => e.stopPropagation()}>
+            <div className="explain-head"><h3 className="display">{drawing.title}</h3><button className="icon-btn sm" aria-label="Close" onClick={() => setZoom(false)}><Close size={16} /></button></div>
+            <MermaidView code={drawing.mermaid} big onFail={() => { setZoom(false); setBroken(drawing.mermaid) }} />
+            {drawing.caption && <p className="study-caption">{drawing.caption}</p>}
+          </div>
+        </div>
+      )}
 
       <div className="strip">
         <button className="glass icon-btn sm" aria-label={`Previous ${unit.toLowerCase()}`} disabled={at === 0} onClick={() => setSlide(at - 1)}>‹</button>
