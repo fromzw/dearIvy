@@ -28,11 +28,20 @@ const SIDE = 'dearivy.lecture.side'
 
 const NOT_FOUND = 'No matching source'
 
-export interface Deck { id: string; course: string; title: string; total: number; start: number; slides: (SlideText & { kicker: string })[] }
-export const deckFrom = (m: Material): Deck => ({
-  id: m.id, course: m.topic, title: m.title, total: m.slides.length, start: 1,
-  slides: m.slides.map((s) => ({ ...s, kicker: m.title })),
-})
+export interface Deck { parts?: boolean; id: string; course: string; title: string; total: number; start: number; slides: (SlideText & { kicker: string })[] }
+/**
+ * A note's slides, or, for notes without any (Word files, notes-style PDFs, text, files read before their
+ * slides were kept), one page per part of the note, so every upload can be opened in Lecture mode.
+ */
+export const deckFrom = (m: Material): Deck => {
+  const slides: Deck['slides'] = m.slides.length
+    ? m.slides.map((s) => ({ ...s, kicker: m.title }))
+    : m.sections.map((s) => ({
+      kicker: m.title, title: s.title, bullets: s.paragraphs.filter(Boolean),
+      image: s.blocks?.find((b) => b.image)?.image,
+    })).filter((s) => s.bullets.length || s.image)
+  return { id: m.id, course: m.topic, title: m.title, total: slides.length, start: 1, slides, ...(m.slides.length ? {} : { parts: true }) }
+}
 
 /** This slide, then the slides around it, as text, up to `max` characters. */
 function around(deck: Deck, here: number, max: number, skipHere = false): string {
@@ -327,7 +336,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
         )}
 
         <div className="slide" ref={card} onMouseUp={onSelect}>
-          <p className="slide-kicker">{s.kicker} · Slide {deck.start + at}</p>
+          <p className="slide-kicker">{s.kicker} · {deck.parts ? 'Part' : 'Slide'} {deck.start + at}</p>
           {s.page ? (
             // A slide-style PDF or a scan: the slide itself first, then its text to highlight.
             <>
