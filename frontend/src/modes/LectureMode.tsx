@@ -5,7 +5,7 @@ import { MermaidView } from '../components/MermaidView'
 import { meRequest } from '../data/authApi'
 import { libraryNow, type Material } from '../data/library'
 import type { SlideText } from '../lib/extract'
-import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, splitCover, summarizeSlide, tidySlides, type CoverPart, type SlideSummary } from '../lib/slideText'
+import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, splitCover, summarizeSlide, tableRows, tidySlides, type CoverPart, type SlideSummary } from '../lib/slideText'
 
 interface Explanation { text: string; source: string; quote?: string; at?: number }
 interface Popup { term: string; x: number; y: number; info: Explanation | null }
@@ -35,7 +35,7 @@ type Diagrams = Record<string, Record<number, Drawing>>
 
 const NOT_FOUND = 'No matching source'
 
-export interface Deck { parts?: boolean; id: string; course: string; title: string; total: number; start: number; slides: (SlideText & { kicker: string; cover?: CoverPart[] })[] }
+export interface Deck { parts?: boolean; id: string; course: string; title: string; total: number; start: number; slides: (SlideText & { kicker: string; cover?: CoverPart[]; questions?: string[]; tidied?: boolean })[] }
 /**
  * A note's slides, or, for notes without any (Word files, notes-style PDFs, text, files read before their
  * slides were kept), one page per part of the note, so every upload can be opened in Lecture mode.
@@ -136,17 +136,38 @@ async function summaryFromServer(deck: Deck, here: number): Promise<SlideSummary
   } catch { return null }
 }
 
-/** Ivy's own diagram of a slide, designed to explain it rather than copy it. Null when Ivy can't be asked. */
-async function drawingFromServer(deck: Deck, here: number, again = false): Promise<Drawing | null> {
+type NoDrawing = { why: 'offline' | 'none' | 'failed'; message?: string }
+/** Ivy's own diagram of a slide, designed to explain it rather than copy it, or why there isn't one. */
+async function drawingFromServer(deck: Deck, here: number, again = false): Promise<Drawing | NoDrawing> {
   try {
     const r = await meRequest('/explain', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ diagram: true, again, material: slideMaterial(deck.slides[here]), context: around(deck, here, 3_800, true) }),
     })
-    if (!r || !r.ok) return null
-    const out = (await r.json().catch(() => null)) as ({ found?: boolean } & Partial<Drawing>) | null
-    return out?.found && out.mermaid ? { title: out.title ?? 'Ivy’s diagram', caption: out.caption ?? '', mermaid: out.mermaid } : null
-  } catch { return null }
+    if (!r) return { why: 'offline' }
+    const out = (await r.json().catch(() => null)) as ({ found?: boolean; error?: string } & Partial<Drawing>) | null
+    if (!r.ok) return { why: 'failed', message: out?.error }
+    return out?.found && out.mermaid ? { title: out.title ?? 'Ivy’s diagram', caption: out.caption ?? '', mermaid: out.mermaid } : { why: 'none' }
+  } catch { return { why: 'offline' } }
+}
+
+// Ivy's tidy reading of a page of notes whose text came out of a PDF jumbled, per deck and page.
+const READS = 'dearivy.readPart.v1'
+interface Tidied { title: string; bullets: string[]; depth?: number[]; tables?: string[][][]; questions?: string[] }
+type Reads = Record<string, Record<number, Tidied | null>>
+
+/** A page of notes rewritten by Ivy as a clean slide, in the notes' own words. Null if it can't be, undefined if Ivy can't be asked. */
+async function tidyFromServer(s: SlideText): Promise<Tidied | null | undefined> {
+  try {
+    const r = await meRequest('/explain', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tidy: true, material: [s.title, ...s.bullets, ...tableRows(s)].join('\n').slice(0, 6_000) }),
+    })
+    if (!r || !r.ok) return undefined
+    const out = (await r.json().catch(() => null)) as ({ found?: boolean } & Partial<Tidied>) | null
+    if (!out?.found || !out.bullets) return null
+    return { title: out.title ?? '', bullets: out.bullets, depth: out.depth, tables: out.tables, questions: out.questions }
+  } catch { return undefined }
 }
 
 // Ivy's cover for each deck, kept on this device.
@@ -321,8 +342,42 @@ type Tab = 'explain' | 'diagram' | 'terms'
  * the slide in words and as a diagram, and keeps every highlighted word as a glossary. Highlight a word on the
  * slide to have it explained from the student's own material. A strip of slides below finds any slide by its words.
  */
-export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: number; setSlide: (i: number) => void; deck: Deck; decks: Deck[]; onDeck: (id: string) => void }) {
-  const at = Math.max(0, Math.min(slide, deck.slides.length - 1))
+export function LectureMode({ slide, setSlide, deck: base, decks, onDeck }: { slide: number; setSlide: (i: number) => void; deck: Deck; decks: Deck[]; onDeck: (id: string) => void }) {
+  const at = Math.max(0, Math.min(slide, base.slides.length - 1))
+  // Pages whose text came out of a PDF jumbled (notes split into parts, and slide PDFs) are read by Ivy and
+  // shown as she tidied them, in the notes' own words; "Original text" shows them as they were read.
+  const [reads, setReads] = useState<Reads>(() => read<Reads>(READS, {}))
+  const [raw, setRaw] = useState(false)
+  const messy = (i: number) => Boolean((base.parts || base.slides[i]?.page) && !base.slides[i]?.cover)
+  const deck = useMemo<Deck>(() => {
+    const mine = reads[base.id]
+    if (!mine || raw) return base
+    return { ...base, slides: base.slides.map((x, i) => {
+      const t = mine[i]
+      return t ? { ...x, title: t.title || x.title, bullets: t.bullets, depth: t.depth, tables: t.tables ?? (t.bullets.length ? undefined : x.tables), questions: t.questions, tidied: true } : x
+    }) }
+  }, [base, reads, raw])
+  const tidyAsked = useRef(new Set<string>())
+  const [tidying, setTidying] = useState('')
+  useEffect(() => {
+    const k = `${base.id}:${at}`
+    if (!messy(at) || reads[base.id]?.[at] !== undefined || tidyAsked.current.has(k)) return
+    const wait = window.setTimeout(() => {
+      tidyAsked.current.add(k)
+      setTidying(k)
+      const id = base.id, here = at
+      void tidyFromServer(base.slides[here]).then((t) => {
+        setTidying((x) => (x === k ? '' : x))
+        if (t === undefined) return // Ivy couldn't be asked: the page stays as it was read
+        const all = read<Reads>(READS, {})
+        all[id] = { ...all[id], [here]: t }
+        write(READS, all)
+        setReads(all)
+      })
+    }, 400)
+    return () => clearTimeout(wait)
+  }, [base, at, reads]) // eslint-disable-line react-hooks/exhaustive-deps
+  const waitingForTidy = tidying === `${base.id}:${at}`
   const [savedAll, setSavedAll] = useState<Saved>(loadSaved)
   const known = savedAll[deck.id] ?? {}
   const saved = Object.keys(known)
@@ -413,7 +468,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
   // slides doesn't ask about every one). The explainer's answers are saved per slide; the ones worked out
   // on the device aren't, so the explainer can be asked again next time.
   useEffect(() => {
-    if (tab !== 'explain' || summary || deck.slides[at]?.cover) return
+    if (tab !== 'explain' || summary || deck.slides[at]?.cover || waitingForTidy) return
     let gone = false
     const deckId = deck.id, here = at, slideNow = deck.slides[at]
     setLoading('explain')
@@ -424,14 +479,18 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
       if (!gone) { setSummaries({ ...all, [deckId]: { ...all[deckId], [here]: info } }); setLoading(null) }
     }, 900)
     return () => { gone = true; clearTimeout(wait); setLoading(null) }
-  }, [tab, summary, deck, at])
+  }, [tab, summary, deck, at, waitingForTidy])
   const asked = useRef(new Set<string>())
+  const [noDraw, setNoDraw] = useState<Record<string, NoDrawing>>({})
+  const why = noDraw[`${deck.id}:${at}`]
   const draw = (again: boolean) => {
     const deckId = deck.id, here = at
     asked.current.add(`${deckId}:${here}`)
     setLoading('diagram')
+    setNoDraw((m) => { const n = { ...m }; delete n[`${deckId}:${here}`]; return n })
     void drawingFromServer(deck, here, again).then((d) => {
-      if (d) { const all = read<Diagrams>(DIAGRAMS, {}); all[deckId] = { ...all[deckId], [here]: d }; write(DIAGRAMS, all); setDiagrams(all) }
+      if ('mermaid' in d) { const all = read<Diagrams>(DIAGRAMS, {}); all[deckId] = { ...all[deckId], [here]: d }; write(DIAGRAMS, all); setDiagrams(all) }
+      else setNoDraw((m) => ({ ...m, [`${deckId}:${here}`]: d }))
       setLoading((l) => (l === 'diagram' ? null : l))
     })
   }
@@ -443,7 +502,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
     if (!retried.current.has(k)) { retried.current.add(k); draw(true) }
   }
   useEffect(() => {
-    if (tab !== 'diagram' || drawn || deck.slides[at]?.cover || asked.current.has(`${deck.id}:${at}`)) return
+    if (tab !== 'diagram' || drawn || deck.slides[at]?.cover || waitingForTidy || asked.current.has(`${deck.id}:${at}`)) return
     const wait = window.setTimeout(() => draw(false), 900)
     return () => clearTimeout(wait)
   }, [tab, drawn, deck, at]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -505,6 +564,13 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
               {s.image && <img className="slide-image" src={s.image} alt="" />}
             </>
           )}
+          {messy(at) && (s.tidied || raw || waitingForTidy) && (
+            <p className="tidy-bar">
+              {waitingForTidy ? <><span className="typing" aria-hidden="true"><i /><i /><i /></span> Ivy is tidying this page…</>
+                : s.tidied ? <>Tidied by Ivy: only what you need to learn, in your notes’ own words. <button className="link-btn" onClick={() => setRaw(true)}>Show original text</button></>
+                : <>This is the text as it was read. <button className="link-btn" onClick={() => setRaw(false)}>Show Ivy’s tidy version</button></>}
+            </p>
+          )}
           {s.bullets.length > 0 && (
             <ul className={`${s.page ? 'compact' : ''}${s.bullets.every((b) => /^\d+[.)]\s/.test(b)) ? ' numbered' : ''}`}>
               {s.bullets.map((b, i) => <li key={i} className={s.depth?.[i] ? `d${s.depth[i]}` : undefined}>{hl(b)}</li>)}
@@ -518,6 +584,12 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
               </table>
             </div>
           ))}
+          {s.questions && s.questions.length > 0 && (
+            <details className="slide-notes" key={`q:${deck.id}:${at}`}>
+              <summary>Questions to try · {s.questions.length}</summary>
+              {s.questions.map((q, i) => <p key={i}>{hl(q)}</p>)}
+            </details>
+          )}
           {s.notes && (
             <details className="slide-notes" key={`${deck.id}:${at}`}>
               <summary>Lecturer’s notes</summary>
@@ -591,7 +663,17 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
                         <SlideDiagram d={local} />
                       </>
                     ) : <p className="study-empty">This slide has too little text to draw.</p>}
-                    <small className="study-src">This is the slide’s own outline. When you’re logged in and online, Ivy designs her own diagram that explains the idea.</small>
+                    {why?.why === 'failed' ? (
+                      <div className="study-row">
+                        <small className="study-src">{why.message || 'Ivy couldn’t draw a diagram just now.'} Above is the slide’s own outline.</small>
+                        <button className="chip-btn" onClick={() => draw(false)}>Try again</button>
+                      </div>
+                    ) : why?.why === 'none' ? (
+                      <div className="study-row">
+                        <small className="study-src">Ivy didn’t find an idea here that a diagram would make clearer, so this is the slide’s own outline.</small>
+                        <button className="chip-btn" onClick={() => draw(true)}>Draw anyway</button>
+                      </div>
+                    ) : <small className="study-src">This is the slide’s own outline. When you’re logged in and online, Ivy designs her own diagram that explains the idea.</small>}
                   </>
                 ))}
               {tab === 'terms' && (
