@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { accountToMove, ageFrom, birthdayProblem, emailOk, logIn, MIN_PASSWORD, passwordProblem, resetPassword, sendResetCode, signUp, usernameProblem, type Code, type CodeSent, type SocialPending, type User } from '../data/authApi'
+import { accountToMove, ageFrom, birthdayProblem, emailOk, logIn, MIN_PASSWORD, passwordProblem, resetPassword, sendResetCode, signUp, usernameProblem, verifyEmailWithGoogle, type Code, type CodeSent, type GoogleVerified, type SocialPending, type User } from '../data/authApi'
 import { squareImage } from '../lib/image'
-import { Image as ImageIcon, User as UserIcon } from './Icons'
-import { FinishSignUp, SocialButtons } from './SocialSignIn'
+import { pictureToPhoto, socialCredential } from '../lib/socialSignIn'
+import { Check, Image as ImageIcon, User as UserIcon } from './Icons'
+import { FinishSignUp, ProviderLogo, SocialButtons, useProviders } from './SocialSignIn'
 
 /** A round profile photo, or the student's initials on the accent colour. */
 export function Avatar({ name, photo, size = 44 }: { name: string; photo: string | null; size?: number }) {
@@ -141,17 +142,43 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
   // After sign-up: the code emailed to the student, waiting to be typed in.
   const [sent, setSent] = useState<CodeSent | null>(null)
   const [code, setCode] = useState('')
+  // set once the email has been verified with google
+  const ids = useProviders()
+  const [google, setGoogle] = useState<GoogleVerified | null>(null)
+  const canGoogle = tab === 'signup' && Boolean(ids?.google)
   const minor = /^\d{4}-\d{2}-\d{2}$/.test(birthday) && ageFrom(birthday) < 18 && ageFrom(birthday) >= 13
 
   const go = (t: typeof tab) => { setTab(t); setErr(null); setForgot(false); setSent(null); setCode('') }
-  const send = async (c?: Code) => {
+  const send = async (c?: Code, g = google) => {
     setBusy(true)
     try {
       const r = tab === 'signup'
-        ? await signUp({ name, username, email, password, birthday, photo, guardianConsent: consent && minor }, c)
+        ? await signUp({ name, username, email: g?.email ?? email, password, birthday, photo, guardianConsent: consent && minor }, c, g)
         : await logIn(email, password, remember, c)
       if ('codeSent' in r) { setSent(r); if (c?.resend) setCode('') } else onDone(r)
-    } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+    } catch (x) {
+      // google token expires after ~1h, make them verify again
+      if ((x as { code?: string }).code === 'verify_needed') setErr(canGoogle ? (x as Error).message : tab === 'login'
+        ? 'Moving this account online needs its email verified, and email codes aren’t switched on yet. Please try again later.'
+        : 'New accounts need their email verified, and this site can’t email codes yet. Sign up on dearivy.site in a browser and verify with Google.')
+      else if (g && (x as { code?: string }).code === 'social_failed') { setGoogle(null); setErr('Your Google check has expired. Press Verify with Google again.') }
+      else setErr((x as Error).message)
+    } finally { setBusy(false) }
+  }
+  // opens the google popup, has to be called from a click or the browser blocks it
+  const verifyGoogle = async (fromCodeStep = false) => {
+    if (!ids) return
+    setErr(null); setBusy(true)
+    let g: GoogleVerified
+    try { g = await verifyEmailWithGoogle(await socialCredential('google', ids)) } catch (x) { setBusy(false); return setErr((x as Error).message) }
+    setBusy(false)
+    if (fromCodeStep && g.email !== (sent?.email ?? email.trim().toLowerCase())) {
+      return setErr(`That Google account is ${g.email}, not ${sent?.email ?? email}. Choose the Google account for that email, or press Change email.`)
+    }
+    setGoogle(g); setEmail(g.email)
+    if (!name.trim() && g.name) setName(g.name)
+    if (!photo) void pictureToPhoto(g.picture, squareImage).then((p) => { if (p) setPhoto((cur) => cur ?? p) })
+    if (fromCodeStep) { setSent(null); setCode(''); void send(undefined, g) }
   }
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -164,6 +191,8 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
       const bad = !name.trim() ? 'Please enter your name.'
         : usernameProblem(username) ?? (!emailOk(email) ? 'Please enter a valid email address.' : null)
           ?? birthdayProblem(birthday) ?? passwordProblem(password) ?? (password !== confirm ? 'The two passwords don’t match.' : null)
+          // no email codes on this server, so they have to use google
+          ?? (!google && ids?.emailCodes === false ? 'Please verify your email with Google first. Press Verify email with Google under the email.' : null)
       if (bad) return setErr(bad)
     } else if (!email || !password) return setErr('Please enter your username or email, and your password.')
     return send()
@@ -185,8 +214,15 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
       </div>
       {forgot && tab === 'login' ? <ForgotPassword start={email} remember={remember} onDone={onDone} onCancel={() => setForgot(false)} /> : <form className="auth-form" onSubmit={submit} noValidate>
         {sent ? (
-          <CodeStep sent={sent} code={code} setCode={setCode} busy={busy}
-            onResend={() => { setErr(null); void send({ resend: true }) }} onBack={() => { setSent(null); setCode(''); setErr(null) }} />
+          <>
+            <CodeStep sent={sent} code={code} setCode={setCode} busy={busy}
+              onResend={() => { setErr(null); void send({ resend: true }) }} onBack={() => { setSent(null); setCode(''); setErr(null) }} />
+            {canGoogle && (
+              <button type="button" className="btn btn-social btn-google" disabled={busy} onClick={() => void verifyGoogle(true)}>
+                <ProviderLogo provider="google" size={18} /><span>Verify with Google instead</span>
+              </button>
+            )}
+          </>
         ) : (
           <>
             {toMove && tab === 'login' && <p className="muted small auth-note">DearIvy now keeps accounts online, so you can log in on any device. Enter your password once to move your account over. Your notes and settings stay as they are.</p>}
@@ -206,8 +242,22 @@ export function AuthForms({ onDone, start = 'login' }: { onDone: (u: User) => vo
             )}
             <label className="field"><span>{tab === 'signup' ? 'Email' : 'Username or email'}</span>
               <input type={tab === 'signup' ? 'email' : 'text'} autoCapitalize="none" autoComplete={tab === 'signup' ? 'email' : 'username'} value={email} onChange={(e) => setEmail(e.target.value)}
+                readOnly={tab === 'signup' && Boolean(google)} className={tab === 'signup' && google ? 'verified' : undefined}
                 placeholder={tab === 'signup' ? 'you@example.com' : 'username or you@example.com'} autoFocus={tab === 'login'} />
             </label>
+            {canGoogle && (google ? (
+              <div className="email-verified">
+                <span><Check size={14} /> Verified with Google</span>
+                <button type="button" className="link-btn muted" onClick={() => { setGoogle(null); setErr(null) }}>Use a different email</button>
+              </div>
+            ) : (
+              <div className="email-verify">
+                <button type="button" className="btn btn-social btn-google" disabled={busy} onClick={() => void verifyGoogle()}>
+                  <ProviderLogo provider="google" size={16} /><span>Verify email with Google</span>
+                </button>
+                <small className="muted">Sign in to the Google account for this email to prove it’s yours, with no code to wait for.</small>
+              </div>
+            ))}
             {tab === 'signup' && (
               <label className="field"><span>Birthday</span>
                 <input type="date" autoComplete="bday" value={birthday} max={today()} min="1900-01-01" onChange={(e) => setBirthday(e.target.value)} />

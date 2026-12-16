@@ -222,7 +222,16 @@ export interface CodeSent { codeSent: true; email: string; wait: number }
 /** The code the student typed, or a request for a new one. */
 export interface Code { code?: string; resend?: boolean }
 
-export async function signUp(f: SignUp, code?: Code): Promise<User | CodeSent> {
+// email verified with google, so no code needed
+export interface GoogleVerified { provider: Provider; token: string; email: string; name: string; picture: string | null }
+
+// asks the server to check the google account before sign-up
+export async function verifyEmailWithGoogle(c: SocialCredential): Promise<GoogleVerified> {
+  const r = await api<{ provider: Provider; email: string; name: string; picture: string | null }>('/auth/verify-google', 'POST', c)
+  return { ...r, token: c.token }
+}
+
+export async function signUp(f: SignUp, code?: Code, google?: GoogleVerified | null): Promise<User | CodeSent> {
   const bad = nameProblem(f.name) ?? (emailOk(f.email) ? null : 'Please enter a valid email address.')
     ?? usernameProblem(f.username) ?? birthdayProblem(f.birthday) ?? passwordProblem(f.password)
   if (bad) throw new Error(bad)
@@ -230,6 +239,7 @@ export async function signUp(f: SignUp, code?: Code): Promise<User | CodeSent> {
   const r = await api<{ token: string; user: Profile } | CodeSent>('/auth/signup', 'POST', {
     name: f.name.trim(), username: normUsername(f.username), email: normEmail(f.email), birthday: f.birthday, photo: f.photo,
     guardianConsent: f.guardianConsent, key: await passwordKey(f.password), remember: true, ...code,
+    ...(google ? { verify: { provider: google.provider, token: google.token } } : {}),
   })
   if ('codeSent' in r) return r
   startSession(r.token, r.user, true)
@@ -317,10 +327,12 @@ export async function deleteAccount(id: string, password: string, confirm?: stri
 
 // ---- Google ----
 
-let providersCache: Promise<ProviderIds> | null = null
+// providers + whether the server can send email codes
+export type Providers = ProviderIds & { emailCodes?: boolean }
+let providersCache: Promise<Providers> | null = null
 /** Which social sign-ins are switched on. Offline or on an older server, none are. */
-export function socialProviders(): Promise<ProviderIds> {
-  providersCache ??= api<ProviderIds>('/auth/providers').catch(() => { providersCache = null; return { google: null } })
+export function socialProviders(): Promise<Providers> {
+  providersCache ??= api<Providers>('/auth/providers').catch(() => { providersCache = null; return { google: null } })
   return providersCache
 }
 
