@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ageFrom, birthdayProblem, emailOk, finishSocialSignUp, socialProviders, socialSignIn, usernameProblem, type Code, type CodeSent, type SocialPending, type User } from '../data/authApi'
-import { PROVIDER_NAME, PROVIDERS, type Provider, type ProviderIds } from '../data/providers'
+import { ageFrom, birthdayProblem, emailOk, finishSocialSignUp, socialProviders, socialSignIn, usernameProblem, type Code, type CodeSent, type Providers, type SocialPending, type User } from '../data/authApi'
+import { PROVIDER_NAME, PROVIDERS, type Provider } from '../data/providers'
 import { squareImage } from '../lib/image'
 import { pictureToPhoto, preloadSocial, socialAvailable, socialCredential } from '../lib/socialSignIn'
 import { CodeStep, PhotoPicker } from './AuthForms'
@@ -10,8 +10,8 @@ import { GoogleLogo } from './ClassroomBrowser'
 export const ProviderLogo = ({ size }: { provider: Provider; size?: number }) => <GoogleLogo size={size} />
 
 /** The social sign-ins that are switched on for this site (none in the desktop app or offline). */
-export function useProviders(): ProviderIds | null {
-  const [ids, setIds] = useState<ProviderIds | null>(null)
+export function useProviders(): Providers | null {
+  const [ids, setIds] = useState<Providers | null>(null)
   useEffect(() => {
     if (!socialAvailable()) return
     let live = true
