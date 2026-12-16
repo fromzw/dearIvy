@@ -183,7 +183,7 @@ export default function App() {
   const [mood, setMood] = useState<IvyMood>('welcome')
   const [alert, setAlert] = useState(false)
   const [popup, setPopup] = useState<{ sub: number; title: string; topic: string; cards: Note['subChapters'][number]['cards'] } | null>(null)
-  const [slide, setSlide] = useState(1)
+  const [slide, setSlide] = useState(0)
   const [reviewed, setReviewed] = useState(Number(params.get('reviewed') ?? 0))
   const [revealed, setRevealed] = useState(false)
   // This week's focus time, streak and cards, worked out from the learner model, so they follow the account.
