@@ -55,6 +55,19 @@ export const deckFrom = (m: Material): Deck => {
   return { id: m.id, course: m.topic, title: m.title, total: slides.length, start: 0, slides: [{ kicker: m.topic, title: m.title, bullets: [], cover: about }, ...slides], ...parts }
 }
 
+// Set when the site's AI allowance for the day is spent: Ivy isn't asked again until the page is reloaded.
+let ivyDown = ''
+/** Asks Ivy (POST /api/me/explain). Null when she can't be asked (offline, logged out). */
+async function askIvy(payload: Record<string, unknown>): Promise<Response | null> {
+  if (ivyDown) return new Response(JSON.stringify({ error: ivyDown, code: 'ai_quota' }), { status: 429 })
+  const r = await meRequest('/explain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+  if (r?.status === 429) {
+    const out = (await r.clone().json().catch(() => null)) as { error?: string; code?: string } | null
+    if (out?.code === 'ai_quota') ivyDown = out.error ?? 'Ivy has used up today’s AI allowance.'
+  }
+  return r
+}
+
 /** This slide, then the slides around it, as text, up to `max` characters. */
 function around(deck: Deck, here: number, max: number, skipHere = false): string {
   const order = [here, ...deck.slides.map((_, i) => i).filter((i) => i !== here).sort((a, b) => Math.abs(a - here) - Math.abs(b - here))]
@@ -76,10 +89,7 @@ async function explainWithServer(term: string, deck: Deck, here: number): Promis
   const sentence = slideSentences(deck.slides[here]).find((x) => x.text.toLowerCase().includes(t))?.text ?? ''
   let r: Response | null
   try {
-    r = await meRequest('/explain', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ term, sentence, title: deck.slides[here]?.title, material: around(deck, here, 11_500) }),
-    })
+    r = await askIvy({ term, sentence, title: deck.slides[here]?.title, material: around(deck, here, 11_500) })
   } catch { return null }
   if (!r || !r.ok) return null
   const out = (await r.json().catch(() => null)) as { found?: boolean; text?: string; quote?: string } | null
@@ -126,10 +136,7 @@ function explainHere(term: string, deck: Deck, here: number): Explanation {
 /** The explainer's summary of a whole slide, or null when it can't be asked or the slide has too little text. */
 async function summaryFromServer(deck: Deck, here: number): Promise<SlideSummary | null> {
   try {
-    const r = await meRequest('/explain', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slide: true, material: slideMaterial(deck.slides[here]), context: around(deck, here, 5_500, true) }),
-    })
+    const r = await askIvy({ slide: true, material: slideMaterial(deck.slides[here]), context: around(deck, here, 5_500, true) })
     if (!r || !r.ok) return null
     const out = (await r.json().catch(() => null)) as { found?: boolean; summary?: string; points?: { point: string; quote: string }[] } | null
     return out?.found && out.summary ? { summary: out.summary, points: out.points ?? [], source: 'server' } : null
@@ -140,10 +147,7 @@ type NoDrawing = { why: 'offline' | 'none' | 'failed'; message?: string }
 /** Ivy's own diagram of a slide, designed to explain it rather than copy it, or why there isn't one. */
 async function drawingFromServer(deck: Deck, here: number, again = false): Promise<Drawing | NoDrawing> {
   try {
-    const r = await meRequest('/explain', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ diagram: true, again, material: slideMaterial(deck.slides[here]), context: around(deck, here, 3_800, true) }),
-    })
+    const r = await askIvy({ diagram: true, again, material: slideMaterial(deck.slides[here]), context: around(deck, here, 3_800, true) })
     if (!r) return { why: 'offline' }
     const out = (await r.json().catch(() => null)) as ({ found?: boolean; error?: string } & Partial<Drawing>) | null
     if (!r.ok) return { why: 'failed', message: out?.error }
@@ -159,10 +163,7 @@ type Reads = Record<string, Record<number, Tidied | null>>
 /** A page of notes rewritten by Ivy as a clean slide, in the notes' own words. Null if it can't be, undefined if Ivy can't be asked. */
 async function tidyFromServer(s: SlideText): Promise<Tidied | null | undefined> {
   try {
-    const r = await meRequest('/explain', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tidy: true, material: [s.title, ...s.bullets, ...tableRows(s)].join('\n').slice(0, 6_000) }),
-    })
+    const r = await askIvy({ tidy: true, material: [s.title, ...s.bullets, ...tableRows(s)].join('\n').slice(0, 6_000) })
     if (!r || !r.ok) return undefined
     const out = (await r.json().catch(() => null)) as ({ found?: boolean } & Partial<Tidied>) | null
     if (!out?.found || !out.bullets) return null
@@ -200,10 +201,7 @@ async function coverFromServer(deck: Deck): Promise<CoverInfo | null> {
     material += line
   }
   try {
-    const r = await meRequest('/explain', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cover: true, title: deck.title, material }),
-    })
+    const r = await askIvy({ cover: true, title: deck.title, material })
     if (!r || !r.ok) return null
     const out = (await r.json().catch(() => null)) as ({ found?: boolean } & Partial<CoverInfo>) | null
     if (!out?.found || !out.overview) return null
@@ -564,6 +562,7 @@ export function LectureMode({ slide, setSlide, deck: base, decks, onDeck }: { sl
               {s.image && <img className="slide-image" src={s.image} alt="" />}
             </>
           )}
+          {messy(at) && !s.tidied && !raw && !waitingForTidy && ivyDown && <p className="tidy-bar">{ivyDown} Until then the page shows as it was read.</p>}
           {messy(at) && (s.tidied || raw || waitingForTidy) && (
             <p className="tidy-bar">
               {waitingForTidy ? <><span className="typing" aria-hidden="true"><i /><i /><i /></span> Ivy is tidying this page…</>

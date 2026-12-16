@@ -193,6 +193,43 @@ const key = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
  * (a course code, the lecturer's name, the university) that repeat on most slides. Speaker notes lose the
  * same, plus notes that only repeat the slide. Works on notes that were read before this existed too.
  */
+const LINK = /\b(?:https?:\/\/|www\.)[^\s)>\]]+/gi
+const SOURCE_LEFTOVER = /^(source|sources|link|links|url|available (at|from)|retrieved (from|on)|see|accessed|online)\W*$/i
+/** A line without its web links. Empty when the line was only a link, or a "Source:" with a link. */
+export function withoutLinks(t: string): string {
+  if (!LINK.test(t)) return t
+  LINK.lastIndex = 0
+  const left = t.replace(LINK, '').replace(/[(<[]\s*[)>\]]/g, '').replace(/\s{2,}/g, ' ').replace(/[\s:;,–-]+$/, '').trim()
+  return SOURCE_LEFTOVER.test(left) || !/[A-Za-z]{2}/.test(left) ? '' : left
+}
+
+/**
+ * A memory-aid line: a label followed by a short question that only rephrases it ("Operation Can I use it?").
+ * Returns the label, or null for any other line.
+ */
+export function memoryAid(t: string): string | null {
+  const m = t.trim().match(/^([A-Z][\w-]*(?: [A-Z][\w-]*){0,2})\s*[:–-]?\s+((?:can|is|does|do|will|how|what|who|why|where|when|should|could|would)\b[^.?!]{0,40}\?)$/i)
+  return m && /^[A-Z]/.test(m[2]) ? m[1] : null
+}
+
+/** Points with their links taken out, and runs of memory-aid lines folded into one point naming their labels. */
+function plainPoints(items: { b: string; d: number }[]): { b: string; d: number }[] {
+  const out: { b: string; d: number }[] = []
+  for (let i = 0; i < items.length; i++) {
+    const b = withoutLinks(items[i].b)
+    if (!b) continue
+    const label = memoryAid(b)
+    if (label) {
+      const run = [label]
+      while (i + 1 < items.length && memoryAid(items[i + 1].b)) run.push(memoryAid(items[++i].b)!)
+      out.push({ b: run.length > 1 ? `${run.slice(0, -1).join(', ')} and ${run[run.length - 1]}` : run[0], d: items[i].d })
+      continue
+    }
+    out.push({ b, d: items[i].d })
+  }
+  return out
+}
+
 export function tidySlides<T extends SlideText>(slides: T[]): T[] {
   const n = slides.length
   const seen = new Map<string, number>()
@@ -211,14 +248,14 @@ export function tidySlides<T extends SlideText>(slides: T[]): T[] {
     const keep = s.bullets.map((b, i) => ({ b, d: s.depth?.[i] ?? 0 }))
       .filter(({ b }) => !isJunkLine(b) && !often(seen, b) && key(b) !== key(s.title))
     let title = s.title
-    let bullets = keep
+    let bullets = plainPoints(keep)
     // A course name or deck name used as the title on most pages: the first real point is the title instead.
-    if ((isJunkLine(title) || (n >= 4 && (titles.get(key(title)) ?? 0) >= n * 0.5)) && keep.length > 1 && keep[0].b.length < 90) {
-      title = keep[0].b
-      bullets = keep.slice(1)
+    if ((isJunkLine(title) || (n >= 4 && (titles.get(key(title)) ?? 0) >= n * 0.5)) && bullets.length > 1 && bullets[0].b.length < 90) {
+      title = bullets[0].b
+      bullets = bullets.slice(1)
     }
     const slideText = new Set([s.title, ...s.bullets].map(key))
-    const notes = (s.notes ?? '').split('\n').map((x) => x.trim())
+    const notes = (s.notes ?? '').split('\n').map((x) => withoutLinks(x.trim()))
       .filter((x) => !isJunkLine(x) && !often(seenNotes, x) && !slideText.has(key(x)))
       .join('\n')
     const depth = bullets.map((x) => x.d)
