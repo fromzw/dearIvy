@@ -1,0 +1,173 @@
+// A slide's text in the shapes Lecture mode needs: one block of material for the explainer, the sentences a
+// highlighted term is looked up in, and a summary worked out on the device when the explainer can't be asked.
+// Kept free of the DOM so it can be tested with node.
+import type { SlideText } from './extract'
+
+/** One table row as a sentence, using the header row: "LRU: Idea – evict the least recently used page; Weakness – costly". */
+export function rowText(header: string[], row: string[]): string {
+  const cells = row.map((c) => c.trim())
+  if (!cells.some(Boolean)) return ''
+  const named = header.length === cells.length && header.length >= 2 && header.slice(1).every((h) => h.trim())
+  if (!named) return cells.filter(Boolean).join(' · ')
+  const rest = cells.slice(1).map((c, i) => (c ? `${header[i + 1].trim()} – ${c}` : '')).filter(Boolean)
+  return cells[0] ? `${cells[0]}: ${rest.join('; ')}` : rest.join('; ')
+}
+
+/** Every table row of a slide as a sentence. */
+export const tableRows = (s: Pick<SlideText, 'tables'>) =>
+  (s.tables ?? []).flatMap((t) => (t.length > 1 ? t.slice(1) : t).map((r) => rowText(t.length > 1 ? t[0] : [], r))).filter(Boolean)
+
+/** The slide as plain text for the explainer: title, points (indented as on the slide), table rows and the speaker notes. */
+export function slideMaterial(s: SlideText): string {
+  const points = s.bullets.map((b, i) => `${'  '.repeat(s.depth?.[i] ?? 0)}- ${b}`)
+  const rows = tableRows(s).map((r) => `- ${r}`)
+  return [s.title, ...points, ...rows, ...(s.notes ? [`Lecturer's notes: ${s.notes.replace(/\n+/g, ' ')}`] : [])].join('\n')
+}
+
+export const sentencesOf = (t: string) => t.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g)?.map((x) => x.trim()).filter(Boolean) ?? []
+
+export type Where = 'slide' | 'table' | 'notes'
+/** The sentences on a slide, each with where it came from. */
+export function slideSentences(s: SlideText): { text: string; where: Where }[] {
+  return [
+    ...[s.title, ...s.bullets].flatMap((b) => sentencesOf(b).map((text) => ({ text, where: 'slide' as const }))),
+    ...tableRows(s).map((text) => ({ text, where: 'table' as const })),
+    ...sentencesOf(s.notes ?? '').map((text) => ({ text, where: 'notes' as const })),
+  ]
+}
+
+const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const DEFINES = /\b(is|are|means|refers to|describes|is called|is when|happens when|lets|allows)\b/
+
+/** How well a sentence explains a term: it starts with the term and defines it, it says "Term: ..." or "Term – ...", or it just uses it. */
+export function definitionScore(term: string, sentence: string): number {
+  const t = esc(term.toLowerCase()), l = sentence.toLowerCase()
+  if (!l.includes(term.toLowerCase())) return 0
+  let v = 1
+  if (new RegExp(`^(an? |the )?${t}\\b[^.]{0,30}${DEFINES.source}`).test(l)) v += 5
+  else if (new RegExp(`^(an? |the )?${t}\\s*(\\([^)]*\\)\\s*)?[:–—-]\\s+\\S`).test(l)) v += 4
+  else if (new RegExp(`${DEFINES.source}[^.]{0,12}\\b(called|known as)\\s+(an? |the )?${t}\\b`).test(l)) v += 4
+  else if (DEFINES.test(l)) v += 1
+  return v + Math.min(1, sentence.length / 160)
+}
+
+/** A term that names a table row or column, read back with its header: "LRU — Idea: evict …; Weakness: …". */
+export function fromTable(term: string, s: Pick<SlideText, 'tables'>): string | null {
+  const t = term.trim().toLowerCase()
+  for (const tb of s.tables ?? []) {
+    if (tb.length < 2) continue
+    const row = tb.slice(1).find((r) => r[0]?.trim().toLowerCase() === t)
+    if (row) return rowText(tb[0], row)
+    const col = tb[0].findIndex((h) => h.trim().toLowerCase() === t)
+    if (col > 0) return `${tb[0][col].trim()}: ${tb.slice(1).map((r) => `${r[0]} – ${r[col]}`).filter((x) => !x.endsWith('– ')).join('; ')}`
+  }
+  return null
+}
+
+const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs.join(''))
+
+export interface SlideSummary { summary: string; points: { point: string; quote?: string }[]; source: 'device' | 'server' }
+
+/**
+ * What a slide says, worked out on the device: its main points (with their sub-points folded in), the table
+ * rows, and the sentence that best explains the slide's title. Used when the explainer can't be asked.
+ */
+export function summarizeSlide(s: SlideText): SlideSummary {
+  const points: { point: string; quote?: string }[] = []
+  s.bullets.forEach((b, i) => {
+    const d = s.depth?.[i] ?? 0
+    const last = points[points.length - 1]
+    if (d > 0 && last) last.point = `${last.point.replace(/[.]$/, '')}${last.point.includes(' — ') ? ';' : ' —'} ${b.replace(/[.]$/, '')}`
+    else points.push({ point: b })
+  })
+  tableRows(s).forEach((r) => points.push({ point: r }))
+  if (!points.length && s.notes) sentencesOf(s.notes).slice(0, 4).forEach((x) => points.push({ point: x }))
+  const all = slideSentences(s).filter((x) => x.text !== s.title)
+  const words = s.title.toLowerCase().split(/\W+/).filter((w) => w.length > 3)
+  const key = all
+    .map((x) => ({ ...x, v: definitionScore(s.title, x.text) * 2 + words.filter((w) => x.text.toLowerCase().includes(w)).length + (DEFINES.test(x.text.toLowerCase()) ? 1 : 0) }))
+    .sort((a, b) => b.v - a.v)[0]
+  // "Page replacement policies" reads as "about page replacement policies", but "TCP basics" keeps its capitals.
+  const topic = s.title.replace(/[.:]$/, '').replace(/^([A-Z])(?=[a-z]+\b)/, (c) => c.toLowerCase())
+  const parts = [`This slide is about ${topic}.`]
+  if (key && key.v > 1) parts.push(key.text.replace(/([^.!?])$/, '$1.'))
+  if (s.tables?.length) {
+    const tb = s.tables[0]
+    if (tb.length > 2 && tb[0].length >= 2) parts.push(`The table compares ${list(tb.slice(1).map((r) => r[0]).filter(Boolean))} by ${list(tb[0].slice(1)).toLowerCase()}.`)
+  }
+  if (s.notes && key?.where !== 'notes') parts.push(`Your lecturer adds: ${sentencesOf(s.notes)[0]}`)
+  return { summary: parts.join(' '), points: points.slice(0, 6), source: 'device' }
+}
+
+// ---------- diagrams ----------
+
+export interface Step { label: string; detail?: string }
+export type Diagram = { title: string; source: 'device' | 'server' } & (
+  | { type: 'flow' | 'cycle'; steps: Step[] }
+  | { type: 'mindmap'; branches: (Step & { children?: string[] })[] }
+  | { type: 'compare'; columns: string[]; rows: { label: string; cells: string[] }[] }
+  | { type: 'chart'; unit?: string; bars: { label: string; value: number }[] })
+
+/** A short label for a point: the part before a colon or dash, the subject before "is", or its first few words. */
+export function shortLabel(t: string, max = 9): string {
+  const s = t.replace(/^\d+[.)]\s*/, '').replace(/[.]$/, '').trim()
+  // "LRU: evict …" or "Thrashing is when …" (but not "Addresses are translated …", which is a whole statement).
+  const head = s.match(/^([^:–—]{2,48})\s*[:–—]\s+\S/)?.[1]
+    ?? s.match(/^(?:an? |the )?((?:\S+\s+){0,3}?\S+)\s+(?:(?:is|are)\s+(?=when\b|an?\b|the\b|called\b|defined\b)|means\b|refers to\b)/i)?.[1]
+  if (head) return head
+  const words = s.split(/\s+/)
+  return words.length > max ? `${words.slice(0, max - 2).join(' ')}…` : s
+}
+/** What is left of a point once its label is taken off. */
+const rest = (t: string, label: string) => {
+  if (label.endsWith('…')) return t // the label is cut short, so the whole point is the detail
+  const i = t.toLowerCase().indexOf(label.toLowerCase())
+  return i < 0 ? '' : t.slice(i + label.length).replace(/^\s*[:–—-]?\s*((is|are|means|refers to)\s+)?/i, '').replace(/[.]$/, '').trim()
+}
+
+const NUM = /^[-+]?[£$€]?\s*\d[\d,]*(\.\d+)?\s*(%|ms|s|kb|mb|gb|x)?$/i
+const toNum = (c: string) => Number(c.replace(/[^\d.+-]/g, ''))
+const STEPS = /^(\d+[.)]\s*|(step \d+|first|firstly|then|next|after that|afterwards|finally|lastly|second|third)\b)/i
+
+/**
+ * A diagram of a slide worked out from its structure: a bar chart for a table with numbers, a comparison for
+ * other tables, a flow (or cycle) for ordered steps, and a mind map of points and sub-points otherwise.
+ * Null when the slide has too little to draw.
+ */
+export function diagramFromSlide(s: SlideText): Diagram | null {
+  const title = s.title.replace(/[.:]$/, '')
+  const tb = s.tables?.find((t) => t.length >= 3 && t[0].length >= 2)
+  if (tb) {
+    const [head, ...rows] = tb
+    const col = head.findIndex((_, i) => i > 0 && rows.filter((r) => NUM.test((r[i] ?? '').trim())).length >= Math.max(2, rows.length * 0.7))
+    if (col > 0) {
+      const unit = rows.map((r) => (r[col] ?? '').match(/(%|ms|s|kb|mb|gb)\s*$/i)?.[1]).find(Boolean)
+      return { type: 'chart', title: `${head[col]} by ${head[0].toLowerCase()}`, unit, source: 'device',
+        bars: rows.filter((r) => NUM.test((r[col] ?? '').trim())).map((r) => ({ label: r[0], value: toNum(r[col]) })) }
+    }
+    return { type: 'compare', title, columns: head.slice(1), rows: rows.map((r) => ({ label: r[0], cells: head.slice(1).map((_, i) => r[i + 1] ?? '') })), source: 'device' }
+  }
+  const top = s.bullets.map((b, i) => ({ b, i })).filter(({ i }) => !(s.depth?.[i]))
+  const ordered = top.length >= 3 && (top.filter(({ b }) => STEPS.test(b)).length >= Math.ceil(top.length * 0.6)
+    || /\b(steps?|process|stages?|phases?|cycle|lifecycle|algorithm|procedure|handshake|pipeline|how .+ works)\b/i.test(s.title))
+  if (ordered) {
+    const steps = top.map(({ b }) => {
+      const t = b.replace(STEPS, '').replace(/^[,:\s]+/, '').replace(/^\w/, (c) => c.toUpperCase())
+      const label = shortLabel(t, 14)
+      return { label, detail: rest(t, label) || undefined }
+    })
+    const loops = /\b(cycle|loop|repeat|again|back to)\b/i.test(`${s.title} ${s.bullets[s.bullets.length - 1]}`)
+    return { type: loops ? 'cycle' : 'flow', title, steps, source: 'device' }
+  }
+  // A line like "A → B → C" is a flow in itself.
+  const arrow = s.bullets.find((b) => (b.match(/→|->/g) ?? []).length >= 2)
+  if (arrow) return { type: 'flow', title, steps: arrow.split(/\s*(?:→|->)\s*/).filter(Boolean).map((x) => ({ label: shortLabel(x) })), source: 'device' }
+  if (top.length < 2) return null
+  const branches = top.slice(0, 6).map(({ b, i }) => {
+    const children: string[] = []
+    for (let k = i + 1; k < s.bullets.length && (s.depth?.[k] ?? 0) > 0; k++) children.push(shortLabel(s.bullets[k], 14))
+    const label = shortLabel(b)
+    return { label, detail: rest(b, label) || undefined, ...(children.length ? { children } : {}) }
+  })
+  return { type: 'mindmap', title, branches, source: 'device' }
+}

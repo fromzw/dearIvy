@@ -165,7 +165,7 @@ export default function App() {
   const activeMat = readyNotes.find((m) => m.num === activeNum) ?? readyNotes[readyNotes.length - 1]
   const activeNote = useMemo(() => (activeMat ? toNote(activeMat) : noNote), [activeMat])
   const finished = useMemo(() => new Set((activeMat?.read ?? []).map((i) => activeNote.id * 100 + i)), [activeMat, activeNote.id])
-  const decks = useMemo(() => library.filter((m) => m.status === 'ready' && m.slides.length).map(deckFrom), [library])
+  const decks = useMemo(() => library.filter((m) => m.status === 'ready').map(deckFrom).filter((d) => d.slides.length), [library])
   const [deckId, setDeckId] = useState('')
   const deck = decks.find((d) => d.id === deckId) ?? decks[decks.length - 1]
   // Every card the student can meet: the ones drafted from their own files.
@@ -183,7 +183,7 @@ export default function App() {
   const [mood, setMood] = useState<IvyMood>('welcome')
   const [alert, setAlert] = useState(false)
   const [popup, setPopup] = useState<{ sub: number; title: string; topic: string; cards: Note['subChapters'][number]['cards'] } | null>(null)
-  const [slide, setSlide] = useState(1)
+  const [slide, setSlide] = useState(0)
   const [reviewed, setReviewed] = useState(Number(params.get('reviewed') ?? 0))
   const [revealed, setRevealed] = useState(false)
   // This week's focus time, streak and cards, worked out from the learner model, so they follow the account.

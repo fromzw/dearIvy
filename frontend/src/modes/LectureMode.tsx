@@ -1,74 +1,145 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Close, Pen } from '../components/Icons'
+import { SlideDiagram } from '../components/SlideDiagram'
+import { MermaidView } from '../components/MermaidView'
 import { meRequest } from '../data/authApi'
 import { libraryNow, type Material } from '../data/library'
-import type { Slide } from '../data/sample'
+import type { SlideText } from '../lib/extract'
+import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, summarizeSlide, type SlideSummary } from '../lib/slideText'
 
-interface Explanation { text: string; source: string; quote?: string }
+interface Explanation { text: string; source: string; quote?: string; at?: number }
 interface Popup { term: string; x: number; y: number; info: Explanation | null }
+
+const read = <T,>(key: string, empty: T): T => { try { return (JSON.parse(localStorage.getItem(key) ?? 'null') as T) ?? empty } catch { return empty } }
+const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch { /* storage full: kept for this visit */ } }
 
 // Saved explanations (TERM_HIGHLIGHT), per deck, kept on this device so a highlighted term opens again at once.
 const TERMS = 'dearivy.terms.v1'
 type Saved = Record<string, Record<string, Explanation>>
-const loadSaved = (): Saved => { try { return JSON.parse(localStorage.getItem(TERMS) ?? '{}') as Saved } catch { return {} } }
+const loadSaved = (): Saved => read<Saved>(TERMS, {})
 function saveTerm(deck: string, term: string, e: Explanation) {
   const all = loadSaved()
   all[deck] = { ...all[deck], [term.toLowerCase()]: e }
-  try { localStorage.setItem(TERMS, JSON.stringify(all)) } catch { /* storage full: kept for this visit */ }
+  write(TERMS, all)
 }
+// Slide explanations, per deck and slide, and the slide each deck was left on.
+const SUMMARIES = 'dearivy.slideExplain.v1'
+type Summaries = Record<string, Record<number, SlideSummary>>
+const PLACE = 'dearivy.lecture.place.v1'
+const PANEL = 'dearivy.lecture.panel'
+const DIAGRAMS = 'dearivy.slideDrawing.v1'
+interface Drawing { title: string; caption: string; mermaid: string }
+type Diagrams = Record<string, Record<number, Drawing>>
 
 const NOT_FOUND = 'No matching source'
+
+export interface Deck { parts?: boolean; id: string; course: string; title: string; total: number; start: number; slides: (SlideText & { kicker: string })[] }
+/**
+ * A note's slides, or, for notes without any (Word files, notes-style PDFs, text, files read before their
+ * slides were kept), one page per part of the note, so every upload can be opened in Lecture mode.
+ */
+export const deckFrom = (m: Material): Deck => {
+  const slides: Deck['slides'] = m.slides.length
+    ? m.slides.map((s) => ({ ...s, kicker: m.title }))
+    : m.sections.map((s) => ({
+      kicker: m.title, title: s.title, bullets: s.paragraphs.filter(Boolean),
+      image: s.blocks?.find((b) => b.image)?.image,
+    })).filter((s) => s.bullets.length || s.image)
+  return { id: m.id, course: m.topic, title: m.title, total: slides.length, start: 1, slides, ...(m.slides.length ? {} : { parts: true }) }
+}
+
+/** This slide, then the slides around it, as text, up to `max` characters. */
+function around(deck: Deck, here: number, max: number, skipHere = false): string {
+  const order = [here, ...deck.slides.map((_, i) => i).filter((i) => i !== here).sort((a, b) => Math.abs(a - here) - Math.abs(b - here))]
+  let out = ''
+  for (const i of skipHere ? order.slice(1) : order) {
+    const t = slideMaterial(deck.slides[i])
+    if (out.length + t.length > max) break
+    out += `${t}\n\n`
+  }
+  return out.trim()
+}
+
 /**
  * An explanation written by the explainer on DearIvy's server (functions/lib/cards.ts) from this slide and
  * the rest of the deck, checked against them. null when the server can't be asked (offline, logged out, not set up).
  */
 async function explainWithServer(term: string, deck: Deck, here: number): Promise<Explanation | null> {
-  const slideText = (i: number) => { const x = deck.slides[i]; return x ? [x.title, ...x.bullets].join('\n') : '' }
-  const sentence = sentencesOf(deck.slides[here]?.bullets.join(' ') ?? '').find((x) => x.toLowerCase().includes(term.toLowerCase())) ?? ''
-  // The current slide first, then the slides around it, up to the length the server takes.
-  const order = [here, ...deck.slides.map((_, i) => i).filter((i) => i !== here).sort((a, b) => Math.abs(a - here) - Math.abs(b - here))]
-  let material = ''
-  for (const i of order) { const t = slideText(i); if (material.length + t.length > 11_500) break; material += `${t}\n\n` }
+  const t = term.toLowerCase()
+  const sentence = slideSentences(deck.slides[here]).find((x) => x.text.toLowerCase().includes(t))?.text ?? ''
   let r: Response | null
   try {
-    r = await meRequest('/explain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ term, sentence, material }) })
+    r = await meRequest('/explain', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ term, sentence, title: deck.slides[here]?.title, material: around(deck, here, 11_500) }),
+    })
   } catch { return null }
   if (!r || !r.ok) return null
   const out = (await r.json().catch(() => null)) as { found?: boolean; text?: string; quote?: string } | null
   if (!out) return null
   if (!out.found || !out.text) return { text: '', source: NOT_FOUND }
-  const at = deck.slides.findIndex((x) => [x.title, ...x.bullets].join(' ').toLowerCase().includes((out.quote ?? '').toLowerCase().slice(0, 60)))
-  return { text: out.text, quote: out.quote, source: `${deck.title}${at >= 0 ? `, slide ${deck.start + at}` : ''}` }
+  const q = (out.quote ?? '').toLowerCase().slice(0, 60)
+  const at = deck.slides.findIndex((x) => slideMaterial(x).toLowerCase().includes(q))
+  return { text: out.text, quote: out.quote, source: `${deck.title}${at >= 0 ? `, slide ${deck.start + at}` : ''}`, ...(at >= 0 ? { at } : {}) }
 }
 
-export interface Deck { id: string; course: string; title: string; total: number; start: number; slides: (Slide & { image?: string })[] }
-export const deckFrom = (m: Material): Deck => ({
-  id: m.id, course: m.topic, title: m.title, total: m.slides.length, start: 1,
-  slides: m.slides.map((s) => ({ kicker: m.title, title: s.title, bullets: s.bullets, image: s.image })),
-})
-
-const sentencesOf = (t: string) => t.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()) ?? []
-
-/** The device's own explanation: a sentence that defines the term in this deck or any other note. */
+/**
+ * The device's own explanation: the sentence that best defines the term in this deck (its points, tables and
+ * speaker notes) or any other note, preferring slides near this one. A term that names a table row is read
+ * back with its column headers.
+ */
 function explainHere(term: string, deck: Deck, here: number): Explanation {
   const t = term.toLowerCase()
-  const pool: { text: string; source: string; at: number }[] = []
-  deck.slides.forEach((s, i) => [s.title, ...s.bullets].forEach((b) => sentencesOf(b).forEach((x) => pool.push({ text: x, source: `${deck.title}, slide ${deck.start + i}`, at: i }))))
+  const near = [here, ...deck.slides.map((_, i) => i).filter((i) => i !== here).sort((a, b) => Math.abs(a - here) - Math.abs(b - here))]
+  for (const i of near) {
+    const row = fromTable(term, deck.slides[i])
+    if (row) return { text: row, source: `${deck.title}, slide ${deck.start + i} (table)`, at: i }
+  }
+  const pool: { text: string; source: string; v: number; at?: number }[] = []
+  deck.slides.forEach((s, i) => slideSentences(s).forEach((x) => {
+    let v = definitionScore(term, x.text)
+    if (!v) return
+    if (i === here && x.where === 'slide') v -= 0.5 // the slide they're on already says it
+    if (x.where === 'notes') v += 0.3 // the lecturer's own words, which aren't on the slide
+    v -= Math.min(1, Math.abs(i - here) * 0.1)
+    pool.push({ text: x.text, v, at: i, source: `${deck.title}, slide ${deck.start + i}${x.where === 'notes' ? ' (lecturer’s notes)' : ''}` })
+  }))
   for (const m of libraryNow()) {
     if (m.id === deck.id || m.status !== 'ready') continue
-    m.sections.forEach((s) => s.paragraphs.forEach((p) => sentencesOf(p).forEach((x) => pool.push({ text: x, source: `${m.title} · ${s.title}`, at: -1 }))))
+    m.sections.forEach((s) => s.paragraphs.forEach((p) => sentencesOf(p).forEach((x) => {
+      const v = definitionScore(term, x)
+      if (v) pool.push({ text: x, source: `${m.title} · ${s.title}`, v: v - 1 })
+    })))
   }
-  const score = (x: { text: string; at: number }) => {
-    const l = x.text.toLowerCase()
-    let v = 0
-    if (new RegExp(`^(an? |the )?${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[^.]{0,20}\\b(is|are|means|refers to|describes)\\b`).test(l)) v += 5
-    if (/\b(is|are|means|refers to|defined)\b/.test(l)) v += 1
-    if (x.at === here) v -= 0.5 // the slide they're on already says it
-    return v + Math.min(1, x.text.length / 160)
-  }
-  const best = pool.filter((x) => x.text.toLowerCase().includes(t) && x.text.length > term.length + 25).sort((a, b) => score(b) - score(a))[0]
-  return best ? { text: best.text, source: best.source }
+  const best = pool.filter((x) => x.text.toLowerCase().includes(t) && x.text.length > term.length + 25).sort((a, b) => b.v - a.v)[0]
+  return best ? { text: best.text, source: best.source, ...(best.at !== undefined ? { at: best.at } : {}) }
     : { text: `“${term}” isn’t explained in your slides or notes yet, so Ivy can’t explain it from your own material. Try a nearby phrase.`, source: NOT_FOUND }
+}
+
+/** The explainer's summary of a whole slide, or null when it can't be asked or the slide has too little text. */
+async function summaryFromServer(deck: Deck, here: number): Promise<SlideSummary | null> {
+  try {
+    const r = await meRequest('/explain', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slide: true, material: slideMaterial(deck.slides[here]), context: around(deck, here, 5_500, true) }),
+    })
+    if (!r || !r.ok) return null
+    const out = (await r.json().catch(() => null)) as { found?: boolean; summary?: string; points?: { point: string; quote: string }[] } | null
+    return out?.found && out.summary ? { summary: out.summary, points: out.points ?? [], source: 'server' } : null
+  } catch { return null }
+}
+
+/** Ivy's own diagram of a slide, designed to explain it rather than copy it. Null when Ivy can't be asked. */
+async function drawingFromServer(deck: Deck, here: number, again = false): Promise<Drawing | null> {
+  try {
+    const r = await meRequest('/explain', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ diagram: true, again, material: slideMaterial(deck.slides[here]), context: around(deck, here, 3_800, true) }),
+    })
+    if (!r || !r.ok) return null
+    const out = (await r.json().catch(() => null)) as ({ found?: boolean } & Partial<Drawing>) | null
+    return out?.found && out.mermaid ? { title: out.title ?? 'Ivy’s diagram', caption: out.caption ?? '', mermaid: out.mermaid } : null
+  } catch { return null }
 }
 
 /** Wrap each saved term in a dotted underline that reopens its explanation (FR27). */
@@ -82,94 +153,319 @@ function withTerms(text: string, saved: string[], open: (term: string, el: HTMLE
   )
 }
 
-/** Lecture mode (Figure 4.3): the light mode. Highlight a word to get an explanation from the student's slides. */
+const searchText = (s: SlideText) => slideMaterial(s).toLowerCase()
+type Tab = 'explain' | 'diagram' | 'terms'
+
+/**
+ * Lecture mode (Figure 4.3): the light mode. The slide sits on the left and a study panel beside it explains
+ * the slide in words and as a diagram, and keeps every highlighted word as a glossary. Highlight a word on the
+ * slide to have it explained from the student's own material. A strip of slides below finds any slide by its words.
+ */
 export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: number; setSlide: (i: number) => void; deck: Deck; decks: Deck[]; onDeck: (id: string) => void }) {
-  const lecture = deck
+  const at = Math.max(0, Math.min(slide, deck.slides.length - 1))
   const [savedAll, setSavedAll] = useState<Saved>(loadSaved)
   const known = savedAll[deck.id] ?? {}
   const saved = Object.keys(known)
   const [popup, setPopup] = useState<Popup | null>(null)
+  const [tab, setTab] = useState<Tab | null>(() => { const v = localStorage.getItem(PANEL); return v === null ? (window.innerWidth > 1000 ? 'explain' : null) : (v as Tab) || null })
+  const [query, setQuery] = useState('')
+  const [summaries, setSummaries] = useState<Summaries>(() => read<Summaries>(SUMMARIES, {}))
+  const [diagrams, setDiagrams] = useState<Diagrams>(() => read<Diagrams>(DIAGRAMS, {}))
+  const [loading, setLoading] = useState<Tab | null>(null)
   const card = useRef<HTMLDivElement>(null)
-  const s = lecture.slides[slide]
+  const strip = useRef<HTMLOListElement>(null)
+  const s = deck.slides[at]
+  const summary = summaries[deck.id]?.[at]
+  const local = useMemo(() => diagramFromSlide(s), [s])
+  const drawn = diagrams[deck.id]?.[at]
+  const [zoom, setZoom] = useState(false)
+  const [broken, setBroken] = useState('') // a drawing Mermaid couldn't draw, so the slide outline shows instead
+  const drawing = drawn && drawn.mermaid !== broken ? drawn : null
+
+  useEffect(() => { if (tab) localStorage.setItem(PANEL, tab); else localStorage.setItem(PANEL, '') }, [tab])
+
+  // Each deck opens on the slide it was left on.
+  const restored = useRef('')
+  useEffect(() => {
+    if (restored.current === deck.id) return
+    restored.current = deck.id
+    const back = read<Record<string, number>>(PLACE, {})[deck.id]
+    if (back !== undefined && back !== at && back < deck.slides.length) setSlide(back)
+  }, [deck.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (restored.current !== deck.id) return
+    write(PLACE, { ...read<Record<string, number>>(PLACE, {}), [deck.id]: at })
+  }, [deck.id, at])
+  useEffect(() => { if (slide !== at) setSlide(at) }, [slide, at, setSlide])
+  // Keep the current slide in view in the strip.
+  useEffect(() => { strip.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }) }, [at, deck.id])
 
   const place = (rect: DOMRect) => {
-    const box = card.current!.getBoundingClientRect()
-    const x = Math.min(Math.max(rect.left - box.left, 16), box.width - 376)
-    return { x, y: rect.bottom - box.top + 10 }
+    const el = card.current!
+    const box = el.getBoundingClientRect()
+    const w = Math.min(360, box.width - 32)
+    const x = Math.min(Math.max(rect.left - box.left, 16), box.width - w - 16)
+    return { x, y: rect.bottom - box.top + el.scrollTop + 10 }
   }
 
-  const open = (term: string, el: HTMLElement) => setPopup({ term, ...place(el.getBoundingClientRect()), info: known[term.toLowerCase()] ?? explainHere(term, deck, slide) })
+  const open = (term: string, el: HTMLElement) => setPopup({ term, ...place(el.getBoundingClientRect()), info: known[term.toLowerCase()] ?? explainHere(term, deck, at) })
 
-  const onSelect = () => {
-    const sel = window.getSelection()
-    const text = sel?.toString().trim().replace(/\s+/g, ' ')
-    if (!sel || !text || text.length > 100 || !card.current?.contains(sel.anchorNode)) return
-    const pos = place(sel.getRangeAt(0).getBoundingClientRect())
+  const explain = (text: string, rect: DOMRect) => {
     const before = known[text.toLowerCase()]
-    setPopup({ term: text, ...pos, info: before ?? null })
-    sel.removeAllRanges()
+    setPopup({ term: text, ...place(rect), info: before ?? null })
     if (before) return
-    const deckId = deck.id, at = slide
+    const deckId = deck.id, here = at
     void (async () => {
-      const fromServer = await explainWithServer(text, deck, at)
+      const fromServer = await explainWithServer(text, deck, here)
       // If the explainer can't be reached or the slides don't cover the term, look through all the student's notes here.
-      const info = fromServer && fromServer.source !== NOT_FOUND ? fromServer : explainHere(text, deck, at)
+      const info = fromServer && fromServer.source !== NOT_FOUND ? fromServer : explainHere(text, deck, here)
       if (info.source !== NOT_FOUND) { saveTerm(deckId, text, info); setSavedAll(loadSaved()) }
       setPopup((p) => (p && p.term === text ? { ...p, info } : p))
     })()
   }
 
-  useEffect(() => setPopup(null), [slide, deck.id])
+  const onSelect = () => {
+    const sel = window.getSelection()
+    const text = sel?.toString().trim().replace(/\s+/g, ' ').replace(/^[“"'(]+|[”"'),.;:]+$/g, '')
+    if (!sel || !sel.rangeCount || !text || text.length > 100 || !card.current?.contains(sel.anchorNode)) return
+    if ((sel.anchorNode?.parentElement as HTMLElement | null)?.closest('.explain')) return
+    const rect = sel.getRangeAt(0).getBoundingClientRect()
+    sel.removeAllRanges()
+    explain(text, rect)
+  }
+
+  // Phones and tablets select by long-press and dragging handles, with no mouseup: explain once the selection settles.
+  const touched = useRef(false)
+  useEffect(() => {
+    let wait = 0
+    const onTouch = () => { touched.current = true }
+    const onChange = () => {
+      if (!touched.current) return
+      clearTimeout(wait)
+      wait = window.setTimeout(onSelect, 900)
+    }
+    window.addEventListener('touchstart', onTouch, { passive: true })
+    document.addEventListener('selectionchange', onChange)
+    return () => { clearTimeout(wait); window.removeEventListener('touchstart', onTouch); document.removeEventListener('selectionchange', onChange) }
+  })
+
+  // The study panel explains the slide that is open, once it has been open a moment (so flicking through
+  // slides doesn't ask about every one). The explainer's answers are saved per slide; the ones worked out
+  // on the device aren't, so the explainer can be asked again next time.
+  useEffect(() => {
+    if (tab !== 'explain' || summary) return
+    let gone = false
+    const deckId = deck.id, here = at, slideNow = deck.slides[at]
+    setLoading('explain')
+    const wait = window.setTimeout(async () => {
+      const info = (await summaryFromServer(deck, here)) ?? summarizeSlide(slideNow)
+      const all = read<Summaries>(SUMMARIES, {})
+      if (info.source === 'server') { all[deckId] = { ...all[deckId], [here]: info }; write(SUMMARIES, all) }
+      if (!gone) { setSummaries({ ...all, [deckId]: { ...all[deckId], [here]: info } }); setLoading(null) }
+    }, 900)
+    return () => { gone = true; clearTimeout(wait); setLoading(null) }
+  }, [tab, summary, deck, at])
+  const asked = useRef(new Set<string>())
+  const draw = (again: boolean) => {
+    const deckId = deck.id, here = at
+    asked.current.add(`${deckId}:${here}`)
+    setLoading('diagram')
+    void drawingFromServer(deck, here, again).then((d) => {
+      if (d) { const all = read<Diagrams>(DIAGRAMS, {}); all[deckId] = { ...all[deckId], [here]: d }; write(DIAGRAMS, all); setDiagrams(all) }
+      setLoading((l) => (l === 'diagram' ? null : l))
+    })
+  }
+  useEffect(() => {
+    if (tab !== 'diagram' || drawn || asked.current.has(`${deck.id}:${at}`)) return
+    const wait = window.setTimeout(() => draw(false), 900)
+    return () => clearTimeout(wait)
+  }, [tab, drawn, deck, at]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { setPopup(null); card.current?.scrollTo({ top: 0 }) }, [at, deck.id])
+  useEffect(() => setQuery(''), [deck.id])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPopup(null)
-      if (e.key === 'ArrowRight' && slide < lecture.slides.length - 1) setSlide(slide + 1)
-      if (e.key === 'ArrowLeft' && slide > 0) setSlide(slide - 1)
+      if ((e.target as HTMLElement | null)?.closest('input, textarea, select')) return
+      if (e.key === 'Escape') { setPopup(null); setZoom(false) }
+      if ((e.key === 'ArrowRight' || e.key === 'PageDown') && at < deck.slides.length - 1) setSlide(at + 1)
+      if ((e.key === 'ArrowLeft' || e.key === 'PageUp') && at > 0) setSlide(at - 1)
+      if (e.key === 'Home') setSlide(0)
+      if (e.key === 'End') setSlide(deck.slides.length - 1)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [slide, setSlide])
+  }, [at, deck.slides.length, setSlide])
+
+  const q = query.trim().toLowerCase()
+  const found = useMemo(() => deck.slides.map((x, i) => ({ x, i })).filter(({ x }) => !q || searchText(x).includes(q)), [deck, q])
+  const terms = Object.entries(known).sort((a, b) => a[0].localeCompare(b[0]))
 
   const info = popup?.info ?? null
+  const hl = (t: string) => withTerms(t, saved, open)
+  const unit = deck.parts ? 'Part' : 'Slide'
   return (
-    <div className="lecture">
+    <div className={`lecture lec2${tab ? ' with-panel' : ''}`}>
       <div className="lecture-head">
-        {decks.length > 1 ? (
-          <select className="deck-pick" value={deck.id} onChange={(e) => onDeck(e.target.value)} aria-label="Slides">
-            {decks.map((d) => <option key={d.id} value={d.id}>{d.course} · {d.title}</option>)}
-          </select>
-        ) : <span>{lecture.course} · {lecture.title}</span>}
-        <span><Pen size={14} /> Highlight any word for an explanation</span>
+        <div className="lecture-head-l">
+          {decks.length > 1 ? (
+            <select className="deck-pick" value={deck.id} onChange={(e) => onDeck(e.target.value)} aria-label="Slides">
+              {decks.map((d) => <option key={d.id} value={d.id}>{d.course} · {d.title}</option>)}
+            </select>
+          ) : <span>{deck.course} · {deck.title}</span>}
+          <span className="lecture-count">{unit} {deck.start + at} of {deck.total}</span>
+        </div>
+        <div className="lecture-head-r">
+          <span className="lecture-tip"><Pen size={14} /> Highlight any word to explain it</span>
+          {!tab && <button className="chip-btn accent" onClick={() => setTab('explain')}>Study panel</button>}
+        </div>
       </div>
-      <div className="slide" ref={card} onMouseUp={onSelect}>
-        <p className="slide-kicker">{s.kicker}</p>
-        <h2 className="display slide-title">{s.title}</h2>
-        {s.image && <img className="slide-image" src={s.image} alt="" />}
-        <ul>
-          {s.bullets.map((b, i) => <li key={i}>{withTerms(b, saved, open)}</li>)}
-        </ul>
-        {popup && (
-          <div className="explain" style={{ left: popup.x, top: popup.y }} role="dialog" aria-label={`Explanation of ${popup.term}`}>
-            <div className="explain-head">
-              <h3 className="display">{popup.term[0].toUpperCase() + popup.term.slice(1)}</h3>
-              <button className="icon-btn sm" aria-label="Close" onClick={() => setPopup(null)}><Close size={16} /></button>
+
+      <div className="lecture-body">
+        <div className={`slide${s.page ? ' is-page' : ''}`} ref={card} onMouseUp={onSelect}>
+          <p className="slide-kicker">{s.kicker} · {unit} {deck.start + at}</p>
+          {s.page ? (
+            // A slide-style PDF or a scan: the slide itself first, then its text to highlight.
+            <>
+              {s.image && <img className="slide-image whole" src={s.image} alt={`${unit} ${deck.start + at}`} />}
+              <p className="slide-textlabel">Text on this slide · highlight any of it</p>
+              <h3 className="slide-subtitle">{hl(s.title)}</h3>
+            </>
+          ) : (
+            <>
+              <h2 className="display slide-title">{hl(s.title)}</h2>
+              {s.image && <img className="slide-image" src={s.image} alt="" />}
+            </>
+          )}
+          {s.bullets.length > 0 && (
+            <ul className={`${s.page ? 'compact' : ''}${s.bullets.every((b) => /^\d+[.)]\s/.test(b)) ? ' numbered' : ''}`}>
+              {s.bullets.map((b, i) => <li key={i} className={s.depth?.[i] ? `d${s.depth[i]}` : undefined}>{hl(b)}</li>)}
+            </ul>
+          )}
+          {s.tables?.map((t, ti) => (
+            <div className="slide-table" key={ti}>
+              <table>
+                {t.length > 1 && <thead><tr>{t[0].map((c, ci) => <th key={ci}>{hl(c)}</th>)}</tr></thead>}
+                <tbody>{(t.length > 1 ? t.slice(1) : t).map((r, ri) => <tr key={ri}>{r.map((c, ci) => <td key={ci}>{hl(c)}</td>)}</tr>)}</tbody>
+              </table>
             </div>
-            {info ? (
-              <>
-                <p>{info.text}</p>
-                {info.quote && <blockquote className="explain-quote">“{info.quote}”</blockquote>}
-                <small>{info.source === NOT_FOUND ? info.source : `From your material · ${info.source} · saved, tap the word again anytime`}</small>
-              </>
-            ) : (
-              <p className="typing" aria-label="Ivy is explaining"><i /><i /><i /></p>
-            )}
-          </div>
+          ))}
+          {s.notes && (
+            <aside className="slide-notes">
+              <h4>Lecturer’s notes</h4>
+              {s.notes.split('\n').map((n, i) => <p key={i}>{hl(n)}</p>)}
+            </aside>
+          )}
+          {popup && (
+            <div className="explain" style={{ left: popup.x, top: popup.y }} role="dialog" aria-label={`Explanation of ${popup.term}`}>
+              <div className="explain-head">
+                <h3 className="display">{popup.term[0].toUpperCase() + popup.term.slice(1)}</h3>
+                <button className="icon-btn sm" aria-label="Close" onClick={() => setPopup(null)}><Close size={16} /></button>
+              </div>
+              {info ? (
+                <>
+                  <p>{info.text}</p>
+                  {info.quote && <blockquote className="explain-quote">“{info.quote}”</blockquote>}
+                  <small>{info.source === NOT_FOUND ? info.source : <>From your material · {info.at !== undefined && info.at !== at
+                    ? <button className="link-btn" onClick={() => setSlide(info.at!)}>{info.source}</button> : info.source} · saved in Words</>}</small>
+                </>
+              ) : (
+                <p className="typing" aria-label="Ivy is explaining"><i /><i /><i /></p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {tab && (
+          <aside className="study" aria-label="Study panel">
+            <div className="study-tabs" role="tablist">
+              {(['explain', 'diagram', 'terms'] as Tab[]).map((t) => (
+                <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+                  {t === 'explain' ? 'Explain' : t === 'diagram' ? 'Diagram' : `Words${terms.length ? ` · ${terms.length}` : ''}`}
+                </button>
+              ))}
+              <button className="icon-btn sm study-close" aria-label="Hide the study panel" onClick={() => setTab(null)}><Close size={14} /></button>
+            </div>
+            <div className="study-body" aria-live="polite">
+              {tab === 'explain' && (summary ? (
+                <>
+                  <p className="study-lead">{summary.summary}</p>
+                  {summary.points.length > 0 && (
+                    <>
+                      <h5>Remember</h5>
+                      <ol className="study-points">{summary.points.map((p, i) => <li key={i}><span>{p.point}</span>{p.quote && p.quote !== p.point && <small>“{p.quote}”</small>}</li>)}</ol>
+                    </>
+                  )}
+                  <small className="study-src">{summary.source === 'server' ? 'Ivy, from this slide and the ones around it' : 'From the slide’s own text, on this device. Log in and go online for Ivy’s fuller explanation.'}</small>
+                </>
+              ) : loading === 'explain' ? <p className="typing" aria-label="Ivy is explaining"><i /><i /><i /></p> : null)}
+              {tab === 'diagram' && (drawing ? (
+                <>
+                  <h5 className="study-dtitle">{drawing.title}</h5>
+                  <button className="mermaid-zoom" onClick={() => setZoom(true)} aria-label="Show the diagram bigger">
+                    <MermaidView code={drawing.mermaid} onFail={() => setBroken(drawing.mermaid)} />
+                    <span>Tap to enlarge</span>
+                  </button>
+                  {drawing.caption && <p className="study-caption">{drawing.caption}</p>}
+                  <div className="study-row">
+                    <small className="study-src">Ivy’s own diagram. It can add textbook background, so check it against your notes.</small>
+                    <button className="chip-btn" disabled={loading === 'diagram'} onClick={() => draw(true)}>{loading === 'diagram' ? 'Drawing…' : 'Draw another'}</button>
+                  </div>
+                </>
+              ) : loading === 'diagram' ? <p className="study-empty"><span className="typing" aria-hidden="true"><i /><i /><i /></span> Ivy is designing a diagram for this slide…</p>
+                : (
+                  <>
+                    {local ? (
+                      <>
+                        {local.type !== 'mindmap' && local.type !== 'cycle' && <h5 className="study-dtitle">{local.title}</h5>}
+                        <SlideDiagram d={local} />
+                      </>
+                    ) : <p className="study-empty">This slide has too little text to draw.</p>}
+                    <small className="study-src">This is the slide’s own outline. When you’re logged in and online, Ivy designs her own diagram that explains the idea.</small>
+                  </>
+                ))}
+              {tab === 'terms' && (
+                <ul className="side-terms">
+                  {terms.map(([k, e]) => (
+                    <li key={k}>
+                      <button onClick={() => { if (e.at !== undefined) setSlide(e.at) }} disabled={e.at === undefined}>
+                        <b>{k[0].toUpperCase() + k.slice(1)}</b>
+                        <span>{e.text}</span>
+                        <small>{e.source}</small>
+                      </button>
+                    </li>
+                  ))}
+                  {!terms.length && <li className="side-empty">Highlight a word on the slide to have it explained. Each one is kept here, so this becomes your glossary for the deck.</li>}
+                </ul>
+              )}
+            </div>
+          </aside>
         )}
       </div>
-      <div className="slide-nav">
-        <button className="glass icon-btn sm" aria-label="Previous slide" disabled={slide === 0} onClick={() => setSlide(slide - 1)}>‹</button>
-        <span>{lecture.start + slide} / {lecture.total}</span>
-        <button className="glass icon-btn sm" aria-label="Next slide" disabled={slide === lecture.slides.length - 1} onClick={() => setSlide(slide + 1)}>›</button>
+
+      {zoom && drawing && (
+        <div className="dg-overlay" role="dialog" aria-label={drawing.title} onClick={() => setZoom(false)}>
+          <div className="dg-overlay-card" onClick={(e) => e.stopPropagation()}>
+            <div className="explain-head"><h3 className="display">{drawing.title}</h3><button className="icon-btn sm" aria-label="Close" onClick={() => setZoom(false)}><Close size={16} /></button></div>
+            <MermaidView code={drawing.mermaid} big onFail={() => { setZoom(false); setBroken(drawing.mermaid) }} />
+            {drawing.caption && <p className="study-caption">{drawing.caption}</p>}
+          </div>
+        </div>
+      )}
+
+      <div className="strip">
+        <button className="glass icon-btn sm" aria-label={`Previous ${unit.toLowerCase()}`} disabled={at === 0} onClick={() => setSlide(at - 1)}>‹</button>
+        <input className="strip-search" type="search" placeholder="Find…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label={`Find in these ${unit.toLowerCase()}s`} />
+        <ol ref={strip} aria-label={`${unit}s`}>
+          {found.map(({ x, i }) => (
+            <li key={i}>
+              <button className={`${i === at ? 'on' : ''}${x.section ? ' section' : ''}`} onClick={() => setSlide(i)} aria-current={i === at ? 'true' : undefined} title={x.title}>
+                <span className="n">{deck.start + i}</span><span className="t">{x.title}</span>
+              </button>
+            </li>
+          ))}
+          {!found.length && <li className="strip-empty">Nothing mentions “{query.trim()}”.</li>}
+        </ol>
+        <button className="glass icon-btn sm" aria-label={`Next ${unit.toLowerCase()}`} disabled={at === deck.slides.length - 1} onClick={() => setSlide(at + 1)}>›</button>
       </div>
     </div>
   )

@@ -4,6 +4,7 @@
 // Every reader returns the same shape: blocks in reading order (headings with a level, paragraphs,
 // list items and pictures) and, for slide-like files, one slide per page.
 import { shrinkImage } from './image'
+import { rowText } from './slideText'
 
 export interface Block {
   text: string // empty for a picture
@@ -12,7 +13,20 @@ export interface Block {
   list?: boolean // a bullet or numbered point
   image?: string // a picture, as a JPEG data URL
 }
-export interface SlideText { title: string; bullets: string[]; image?: string; section?: boolean }
+export interface SlideText {
+  title: string
+  bullets: string[]
+  image?: string
+  section?: boolean
+  /** How far each bullet is indented (0 is a main point), when any is. */
+  depth?: number[]
+  /** Tables on the slide, as rows of cells; the first row is usually the header. */
+  tables?: string[][][]
+  /** The lecturer's speaker notes for the slide. */
+  notes?: string
+  /** The picture is the whole slide (a slide-style or scanned PDF), not a picture placed on it. */
+  page?: boolean
+}
 export interface Extracted { blocks: Block[]; slides: SlideText[]; image?: string }
 
 export type FileKind = 'pdf' | 'docx' | 'pptx' | 'image' | 'text'
@@ -81,7 +95,7 @@ async function mediaToUrl(bytes: Uint8Array, name: string): Promise<string | nul
 
 // ---------- PDF ----------
 
-interface Line { text: string; y: number; size: number }
+interface Line { text: string; y: number; size: number; x?: number }
 interface PdfImage { x0: number; y0: number; x1: number; y1: number; page: number; key: string }
 
 type M = [number, number, number, number, number, number]
@@ -103,23 +117,25 @@ async function readPdf(data: ArrayBuffer, onStep?: (s: string) => void): Promise
   const imageOps = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageXObjectRepeat])
   const pages: Line[][] = []
   const images: PdfImage[] = []
+  let wide = 0 // pages wider than they are tall, as slides are
   try {
     // Pass 1: every page's text as lines, with their position and size, and where its pictures sit.
     for (let n = 1; n <= doc.numPages; n++) {
       onStep?.(`Reading page ${n} of ${doc.numPages}`)
       const page = await doc.getPage(n)
       const [, , pw, ph] = page.view
+      if (pw > ph * 1.15) wide++
       const content = await page.getTextContent()
       const lines: Line[] = []
-      let text = '', y = 0, size = 0
+      let text = '', y = 0, x = 0, size = 0
       for (const it of content.items) {
         if (!('str' in it)) continue
-        if (!text) y = it.transform[5]
+        if (!text.trim()) { y = it.transform[5]; x = it.transform[4] }
         text += it.str
         if (it.str.trim()) size = Math.max(size, Math.round(Math.hypot(it.transform[2], it.transform[3]) * 2) / 2 || it.height)
-        if (it.hasEOL) { if (clean(text)) lines.push({ text: clean(text), y, size }); text = ''; size = 0 }
+        if (it.hasEOL) { if (clean(text)) lines.push({ text: clean(text), y, x, size }); text = ''; size = 0 }
       }
-      if (clean(text)) lines.push({ text: clean(text), y, size })
+      if (clean(text)) lines.push({ text: clean(text), y, x, size })
       pages.push(lines)
 
       const ops = await page.getOperatorList()
@@ -144,9 +160,32 @@ async function readPdf(data: ArrayBuffer, onStep?: (s: string) => void): Promise
       page.cleanup()
     }
 
+    // Pages with no text layer are pictures (a scanned handout, slides exported as images): read them with OCR.
+    const wordsOn = (ls: Line[]) => ls.map((l) => l.text).join(' ').split(/\s+/).filter(Boolean).length
+    const blank = pages.map((ls, i) => (wordsOn(ls) < 3 ? i : -1)).filter((i) => i >= 0)
+    if (blank.length && blank.length <= 150) {
+      const ocr = await ocrWorker(onStep)
+      try {
+        for (const i of blank) {
+          onStep?.(`Reading the text on page ${i + 1} of ${pages.length}`)
+          const page = await doc.getPage(i + 1)
+          const vp = page.getViewport({ scale: 2 })
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.ceil(vp.width)
+          canvas.height = Math.ceil(vp.height)
+          await page.render({ canvas, viewport: vp }).promise
+          page.cleanup()
+          const { data } = await ocr.recognize(canvas)
+          const read = ocrLines(data.text)
+          // No font sizes from OCR (size 0), so the first short line is taken as the page's title.
+          if (read.length) pages[i] = read.map((t, k) => ({ text: t, y: -k, size: 0 }))
+        }
+      } finally { await ocr.terminate() }
+    }
+
     const allLines = pages.flat()
-    const words = allLines.map((l) => l.text).join(' ').split(/\s+/).filter(Boolean).length
-    if (words < 5) throw new Error('This PDF has no text to read. It may be scanned pictures: upload the pages as pictures and DearIvy will read the text from them.')
+    const words = wordsOn(allLines)
+    if (words < 5) throw new Error('No text could be found in this PDF, even in its pictures. If it is a scan, try a sharper copy.')
 
     // Running headers and footers (course names, page numbers) repeat on most pages and aren't part of the notes.
     const norm = (t: string) => t.toLowerCase().replace(/\d+/g, '#')
@@ -163,8 +202,9 @@ async function readPdf(data: ArrayBuffer, onStep?: (s: string) => void): Promise
     images.forEach((im) => imgCount.set(im.key, (imgCount.get(im.key) ?? 0) + 1))
     const kept = images.filter((im) => !(pages.length >= 3 && (imgCount.get(im.key) ?? 0) >= Math.max(3, pages.length * 0.4)))
 
-    // Lecture slides saved as PDF have few words on each page: each page becomes a slide, shown as a picture of itself.
-    const slideLike = pages.length > 1 && words / pages.length < 110
+    // Lecture slides saved as PDF have landscape pages or few words on each page: each page becomes a slide,
+    // shown as a picture of itself. Dense slides (over 110 words a page) are still slides when the pages are wide.
+    const slideLike = (pages.length > 1 && words / pages.length < 110) || (wide >= pages.length * 0.6 && words / pages.length < 400)
     const body = typicalSize(allLines)
     const levels = headingLevels(allLines, body)
     const blocks: Block[] = []
@@ -194,11 +234,15 @@ async function readPdf(data: ArrayBuffer, onStep?: (s: string) => void): Promise
       }
 
       if (slideLike) {
-        const first = lines[0]
-        const titled = !!first && first.text.length < 90
-        const title = titled ? first.text : `Page ${n}`
-        const bullets = joinLines((titled ? lines.slice(1) : lines).map((l) => l.text))
-        slides.push({ title, bullets, image: shots[0]?.url, section: !bullets.length && n > 1 })
+        // The title is the biggest line near the top (a small course name or date can sit above it).
+        // Text boxes on a slide can be drawn in any order, so it is read top to bottom, then left to right.
+        lines.sort((a, b) => (Math.abs(a.y - b.y) < Math.max(2, Math.min(a.size, b.size) * 0.4) ? (a.x ?? 0) - (b.x ?? 0) : b.y - a.y))
+        const top = lines.slice(0, 3).filter((l) => l.text.length < 90)
+        const biggest = top.reduce<Line | null>((a, l) => (!a || l.size > a.size ? l : a), null)
+        const first = biggest && biggest.size > body * 1.1 ? biggest : lines[0]?.text.length < 90 ? lines[0] : undefined
+        const title = first ? first.text : `Page ${n}`
+        const { bullets, depth } = joinIndented(lines.filter((l) => l !== first))
+        slides.push({ title, bullets, ...(depth.some(Boolean) ? { depth } : {}), image: shots[0]?.url, page: true, section: !bullets.length && n > 1 })
         blocks.push({ text: title, heading: true, level: !bullets.length && n > 1 ? 1 : n === 1 ? 0 : 3 })
         if (shots[0]) blocks.push({ text: '', image: shots[0].url })
         bullets.forEach((b) => blocks.push({ text: b, list: true }))
@@ -218,13 +262,13 @@ async function readPdf(data: ArrayBuffer, onStep?: (s: string) => void): Promise
 /** The size most of the text is set in. */
 function typicalSize(lines: Line[]): number {
   const count = new Map<number, number>()
-  lines.forEach((l) => count.set(l.size, (count.get(l.size) ?? 0) + l.text.length))
+  lines.filter((l) => l.size > 0).forEach((l) => count.set(l.size, (count.get(l.size) ?? 0) + l.text.length))
   return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10
 }
 
 /** Bigger text is a heading: the biggest size is level 1, the next level 2, and so on. */
 function headingLevels(lines: Line[], body: number): Map<number, number> {
-  const sizes = [...new Set(lines.filter((l) => l.size >= body * 1.15 && l.text.length < 120).map((l) => l.size))].sort((a, b) => b - a)
+  const sizes = [...new Set(lines.filter((l) => l.size > 0 && l.size >= body * 1.15 && l.text.length < 120).map((l) => l.size))].sort((a, b) => b - a)
   return new Map(sizes.map((s, i) => [s, Math.min(3, i + 1)]))
 }
 
@@ -263,6 +307,27 @@ function linesToBlocks(lines: Line[], body: number, levels: Map<number, number>)
   }
   if (cur) out.push(cur)
   return out
+}
+
+/**
+ * A slide page's lines as points, keeping how far each is indented: a line starting further right than
+ * the page's main points is a sub-point. Lines that carry on a point are joined to it.
+ */
+function joinIndented(lines: Line[]): { bullets: string[]; depth: number[] } {
+  const starts = lines.filter((l, i) => i === 0 || BULLET.test(l.text) || /^\d+[.)]\s/.test(l.text)).map((l) => l.x ?? 0)
+  const left = starts.length ? Math.min(...starts) : 0
+  const bullets: string[] = [], depth: number[] = []
+  for (const l of lines) {
+    const bullet = BULLET.test(l.text) || /^\d+[.)]\s/.test(l.text)
+    const t = l.text.replace(BULLET, '')
+    const last = bullets[bullets.length - 1]
+    if (!bullets.length || bullet || /[.!?:]$/.test(last) || (/^[A-Z]/.test(t) && last.length < 40)) {
+      bullets.push(t)
+      depth.push(l.x !== undefined && l.x - left > 14 ? 1 : 0)
+    } else bullets[bullets.length - 1] += ` ${t}`
+  }
+  const keep = bullets.map((b, i) => (b.length > 1 ? i : -1)).filter((i) => i >= 0)
+  return { bullets: keep.map((i) => bullets[i]), depth: keep.map((i) => depth[i]) }
 }
 
 function joinLines(lines: string[]): string[] {
@@ -355,6 +420,22 @@ async function readDocx(data: Uint8Array, onStep?: (s: string) => void): Promise
   return { blocks, slides: [] }
 }
 
+/** Where a shape sits on its slide (EMU), from its own transform or, for a placeholder, its layout's. */
+type Pos = { x: number; y: number }
+const offOf = (el: Element): Pos | null => {
+  const o = el.getElementsByTagName('a:off')[0]
+  return o ? { x: Number(o.getAttribute('x')) || 0, y: Number(o.getAttribute('y')) || 0 } : null
+}
+const phOf = (el: Element) => {
+  const ph = el.getElementsByTagName('p:ph')[0]
+  return ph ? { type: ph.getAttribute('type') ?? 'body', idx: ph.getAttribute('idx') ?? '' } : null
+}
+
+/** A shape's paragraphs with their indent level, skipping empty ones. */
+const parasOf = (el: Element) => all(el, 'a:p')
+  .map((p) => ({ text: clean(all(p, 'a:t').map((t) => t.textContent ?? '').join('')), lvl: Number(p.getElementsByTagName('a:pPr')[0]?.getAttribute('lvl') ?? 0) || 0 }))
+  .filter((p) => p.text)
+
 async function readPptx(data: Uint8Array, onStep?: (s: string) => void): Promise<Extracted> {
   const files = await unzip(data)
   const pres = xml(files['ppt/presentation.xml'])
@@ -363,36 +444,92 @@ async function readPptx(data: Uint8Array, onStep?: (s: string) => void): Promise
   const order = all(pres, 'p:sldId').map((s) => presRels.get(s.getAttribute('r:id') ?? '') ?? '').filter((p) => files[p])
   const media = new Map<string, string | null>()
   const uses = new Map<string, number>() // picture → number of slides it is on
-  const raw: { title: string; bullets: string[]; pics: string[]; section: boolean }[] = []
+  const layouts = new Map<string, { type: string; ph: Map<string, Pos> }>()
+  const raw: (Omit<SlideText, 'image' | 'section'> & { pics: string[]; section: boolean })[] = []
   for (let i = 0; i < order.length; i++) {
     onStep?.(`Reading slide ${i + 1} of ${order.length}`)
     const path = order[i]
     const s = xml(files[path])
     if (!s) continue
     const relMap = rels(files, path)
-    const layout = xml(files[[...relMap.values()].find((t) => t.includes('slideLayouts/')) ?? ''])
-    const layoutType = layout?.getElementsByTagName('p:sldLayout')[0]?.getAttribute('type') ?? ''
+    const layoutPath = [...relMap.values()].find((t) => t.includes('slideLayouts/')) ?? ''
+    if (!layouts.has(layoutPath)) {
+      const lay = xml(files[layoutPath])
+      const ph = new Map<string, Pos>()
+      for (const sp of lay ? all(lay, 'p:sp') : []) {
+        const h = phOf(sp), at = offOf(sp)
+        if (h && at) { ph.set(`t:${h.type}`, at); if (h.idx) ph.set(`i:${h.idx}`, at) }
+      }
+      layouts.set(layoutPath, { type: lay?.getElementsByTagName('p:sldLayout')[0]?.getAttribute('type') ?? '', ph })
+    }
+    const layout = layouts.get(layoutPath)!
+
     let title = ''
-    const bullets: string[] = []
+    const items: { text: string; lvl: number }[] = []
+    const tables: string[][][] = []
     const pics: string[] = []
-    const tree = s.getElementsByTagName('p:spTree')[0]
-    for (const el of tree ? all(tree, '*') : []) {
-      if (el.tagName === 'p:sp' || el.tagName === 'p:graphicFrame') {
-        const ph = el.getElementsByTagName('p:ph')[0]?.getAttribute('type') ?? ''
-        const paras = all(el, 'a:p').map((p) => clean(all(p, 'a:t').map((t) => t.textContent ?? '').join(''))).filter(Boolean)
-        if (!paras.length || ph === 'sldNum' || ph === 'dt' || ph === 'ftr') continue
-        if (!title && (ph === 'title' || ph === 'ctrTitle')) title = paras.join(' ')
-        else bullets.push(...paras)
-      } else if (el.tagName === 'p:pic') {
-        const target = relMap.get(el.getElementsByTagName('a:blip')[0]?.getAttribute('r:embed') ?? '')
-        if (!target || !files[target]) continue
-        if (!media.has(target)) media.set(target, await mediaToUrl(files[target], target))
-        if (media.get(target) && !pics.includes(target)) { pics.push(target); uses.set(target, (uses.get(target) ?? 0) + 1) }
+    // Shapes are read in the order they sit on the slide (top to bottom, then left to right), not the
+    // order they were added in, so a text box added last but placed at the top is read first.
+    const place = (el: Element): Pos => {
+      const own = el.tagName === 'p:grpSp' ? offOf(el.getElementsByTagName('p:grpSpPr')[0] ?? el) : offOf(el)
+      if (own) return own
+      const h = phOf(el)
+      if (h?.type === 'title' || h?.type === 'ctrTitle') return { x: 0, y: -1 }
+      return (h && (layout.ph.get(`i:${h.idx}`) ?? layout.ph.get(`t:${h.type}`))) ?? { x: 0, y: 0 }
+    }
+    const visit = async (parent: Element) => {
+      const kids = Array.from(parent.children).filter((el) => ['p:sp', 'p:graphicFrame', 'p:pic', 'p:grpSp'].includes(el.tagName))
+        .map((el) => ({ el, at: place(el) }))
+        .sort((a, b) => (Math.abs(a.at.y - b.at.y) < 150_000 ? a.at.x - b.at.x : a.at.y - b.at.y))
+      for (const { el } of kids) {
+        if (el.tagName === 'p:grpSp') { await visit(el); continue }
+        if (el.tagName === 'p:pic') {
+          const target = relMap.get(el.getElementsByTagName('a:blip')[0]?.getAttribute('r:embed') ?? '')
+          if (!target || !files[target]) continue
+          if (!media.has(target)) media.set(target, await mediaToUrl(files[target], target))
+          if (media.get(target) && !pics.includes(target)) { pics.push(target); uses.set(target, (uses.get(target) ?? 0) + 1) }
+          continue
+        }
+        const tbl = el.getElementsByTagName('a:tbl')[0]
+        if (tbl) {
+          const rows = all(tbl, 'a:tr').map((tr) => all(tr, 'a:tc').map((tc) => parasOf(tc).map((p) => p.text).join(' '))).filter((r) => r.some(Boolean))
+          if (rows.length) tables.push(rows)
+          continue
+        }
+        // SmartArt keeps its text in a separate part, linked from the frame.
+        const dm = el.getElementsByTagName('dgm:relIds')[0]?.getAttribute('r:dm')
+        if (dm) {
+          const d = xml(files[relMap.get(dm) ?? ''])
+          for (const pt of d ? all(d, 'dgm:pt') : []) {
+            const type = pt.getAttribute('type')
+            if (type && type !== 'node') continue
+            const t = parasOf(pt).map((p) => p.text).join(' ')
+            if (t) items.push({ text: t, lvl: 0 })
+          }
+          continue
+        }
+        const h = phOf(el)
+        const paras = parasOf(el)
+        if (!paras.length || h?.type === 'sldNum' || h?.type === 'dt' || h?.type === 'ftr') continue
+        if (!title && (h?.type === 'title' || h?.type === 'ctrTitle')) title = paras.map((p) => p.text).join(' ')
+        else items.push(...paras)
       }
     }
-    if (!title && !bullets.length && !pics.length) continue
-    if (!title) title = bullets[0]?.length < 80 ? bullets.shift()! : `Slide ${i + 1}`
-    raw.push({ title, bullets, pics, section: i > 0 && (layoutType === 'secHead' || (!bullets.length && !pics.length)) })
+    const tree = s.getElementsByTagName('p:spTree')[0]
+    if (tree) await visit(tree)
+
+    // The lecturer's speaker notes: the body text of the slide's notes page.
+    const notesDoc = xml(files[[...relMap.values()].find((t) => t.includes('notesSlides/')) ?? ''])
+    const notes = notesDoc ? all(notesDoc, 'p:sp').filter((sp) => phOf(sp)?.type === 'body').flatMap((sp) => parasOf(sp).map((p) => p.text)).join('\n').trim() : ''
+
+    if (!title && !items.length && !pics.length && !tables.length) continue
+    if (!title) title = items[0]?.text.length < 80 ? items.shift()!.text : `Slide ${i + 1}`
+    const base = items.length ? Math.min(...items.map((p) => p.lvl)) : 0
+    const depth = items.map((p) => Math.min(3, p.lvl - base))
+    raw.push({
+      title, bullets: items.map((p) => p.text), ...(depth.some(Boolean) ? { depth } : {}), ...(tables.length ? { tables } : {}), ...(notes ? { notes } : {}),
+      pics, section: i > 0 && (layout.type === 'secHead' || (!items.length && !pics.length && !tables.length)),
+    })
   }
   if (!raw.length) throw new Error('This PowerPoint has no text on its slides.')
   // A logo placed on most slides is decoration, not content.
@@ -400,11 +537,15 @@ async function readPptx(data: Uint8Array, onStep?: (s: string) => void): Promise
   const slides: SlideText[] = []
   const blocks: Block[] = []
   raw.forEach((r, i) => {
-    const pics = r.pics.filter((t) => !decor(t)).map((t) => media.get(t)!)
-    slides.push({ title: r.title, bullets: r.bullets, image: pics[0], section: r.section })
-    // Section slides start a new part; other slides become subheadings inside one.
+    const { pics: names, ...slide } = r
+    const pics = names.filter((t) => !decor(t)).map((t) => media.get(t)!)
+    slides.push({ ...slide, image: pics[0] })
+    // Section slides start a new part; other slides become subheadings inside one. Table rows and the
+    // speaker notes are kept as text too, so they can be read in Focus mode and drafted into cards.
     blocks.push({ text: r.title, heading: true, level: r.section ? 1 : i === 0 ? 0 : 3 })
     r.bullets.forEach((b) => blocks.push({ text: b, list: true }))
+    r.tables?.forEach((t) => (t.length > 1 ? t.slice(1) : t).forEach((row) => { const x = rowText(t.length > 1 ? t[0] : [], row); if (x) blocks.push({ text: x, list: true }) }))
+    if (r.notes) r.notes.split('\n').forEach((n) => blocks.push({ text: n }))
     pics.forEach((url) => blocks.push({ text: '', image: url }))
   })
   return { blocks, slides }
@@ -412,26 +553,33 @@ async function readPptx(data: Uint8Array, onStep?: (s: string) => void): Promise
 
 // ---------- photos of notes ----------
 
-async function readImage(file: Blob, onStep?: (s: string) => void): Promise<Extracted> {
-  const image = await shrinkImage(file as File, 1600, 0.82)
-  onStep?.('Reading the text in your picture')
+/** Tesseract, with everything it needs shipped with DearIvy (no CDN), so pictures can be read offline too. */
+async function ocrWorker(onStep?: (s: string) => void) {
   const [{ createWorker }, { default: workerPath }, { default: corePath }] = await Promise.all([
     import('tesseract.js'), import('tesseract.js/dist/worker.min.js?url'), import('tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url'),
   ])
-  // Everything OCR needs ships with DearIvy (no CDN), so pictures can be read offline too.
   const langPath = new URL('./tessdata', location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '')).href
-  const worker = await createWorker('eng', 1, {
+  return createWorker('eng', 1, {
     workerPath, corePath, langPath, gzip: true,
     logger: (m: { status: string; progress: number }) => { if (m.status === 'recognizing text') onStep?.(`Reading the text · ${Math.round(m.progress * 100)}%`) },
   })
+}
+
+/** OCR output as clean lines, without the specks and stray marks it reads as one-letter lines. */
+const ocrLines = (text: string) => text.split('\n').map(clean).filter((l) => l.length > 1 && /[a-z0-9]{2}/i.test(l))
+
+async function readImage(file: Blob, onStep?: (s: string) => void): Promise<Extracted> {
+  const image = await shrinkImage(file as File, 1600, 0.82)
+  onStep?.('Reading the text in your picture')
+  const worker = await ocrWorker(onStep)
   try {
     const { data } = await worker.recognize(image)
-    const lines = data.text.split('\n').map(clean).filter((l) => l.length > 1 && /[a-z0-9]{2}/i.test(l))
+    const lines = ocrLines(data.text)
     if (!lines.length) throw new Error('No text could be found in this picture. Try a sharper, well-lit photo.')
     const [first, ...rest] = lines
     return {
       blocks: [{ text: '', image }, ...textBlocks(lines.join('\n'))],
-      slides: [{ title: first.length < 80 ? first : 'Your picture', bullets: joinLines(first.length < 80 ? rest : lines), image }],
+      slides: [{ title: first.length < 80 ? first : 'Your picture', bullets: joinLines(first.length < 80 ? rest : lines), image, page: true }],
       image,
     }
   } finally { await worker.terminate() }
