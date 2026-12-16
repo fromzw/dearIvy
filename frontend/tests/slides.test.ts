@@ -191,7 +191,8 @@ test('links and memory-aid questions are taken off the points', async () => {
   assert.equal(memoryAid('Operation Can I use it?'), 'Operation')
   assert.equal(memoryAid('What is software quality?'), null)
   const [s] = tidySlides([{ title: 'Quality factors', bullets: ['SQA gives confidence in quality.', 'Operation Can I use it?', 'Revision Can I change it?', 'Transition Can I move it?', 'https://example.com'] }])
-  assert.deepEqual(s.bullets, ['SQA gives confidence in quality.', 'Operation, Revision and Transition'])
+  // The line filter model takes memory-aid lines out altogether.
+  assert.deepEqual(s.bullets, ['SQA gives confidence in quality.'])
 })
 
 test('a spent daily AI allowance gets its own message', async () => {

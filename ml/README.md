@@ -100,3 +100,26 @@ frequency, so the rarer "partial" mark counts more), `--patience` (early stoppin
 On a 16 GB Apple-silicon Mac, DeBERTa-v3-base needs `--device mps --batch-size 4`.
 
 Copy `grader_results/grader_model/*` into `backend/app/models/grader/` to use it.
+
+# Line filter
+
+DearIvy's own model for tidying notes (`linekeep/`). Text pulled out of a PDF brings filler with it: web
+links, layout labels ("WORKED EXAMPLE", "Step or input Interpretation Result"), memory-aid questions
+("Operation Can I use it?"), page numbers and slide furniture ("Any questions?", "Click to add text").
+The line filter reads one line and gives the chance that it is filler.
+
+**Model.** Logistic regression over hashed features of the line (`linekeep/features.py`): its words and
+word pairs (digits folded to 0), its length, how it ends, how much of it is capitals or digits, and
+markers for links, email addresses, separators and a capitalised label followed by a question. A line is
+dropped only when the model is at least 80% sure.
+
+**Data.** Content lines from 13 subjects (`linekeep/content.py`) and filler built from templates with
+random codes, numbers, names and links (`linekeep/filler.py`).
+
+**Evaluation.** Leave-one-subject-out: trained on 12 subjects, tested on the 13th with fresh filler
+(`python -m linekeep.train`, results in `reports/linekeep_results.md`). The test filler comes from the
+same templates, so filler recall is optimistic for kinds of filler they don't cover.
+
+**In the app.** The weights are exported to `frontend/src/lib/lineModel.weights.ts` and the same
+features are computed in `frontend/src/lib/lineModel.ts` (checked against the trainer by
+`frontend/tests/lineModel.test.ts`). It runs on the device, so it works offline and needs no AI allowance.

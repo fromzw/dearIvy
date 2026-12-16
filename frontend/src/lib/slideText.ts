@@ -2,6 +2,7 @@
 // highlighted term is looked up in, and a summary worked out on the device when the explainer can't be asked.
 // Kept free of the DOM so it can be tested with node.
 import type { SlideText } from './extract'
+import { isFiller } from './lineModel.ts'
 
 /** One table row as a sentence, using the header row: "LRU: Idea – evict the least recently used page; Weakness – costly". */
 export function rowText(header: string[], row: string[]): string {
@@ -246,7 +247,7 @@ export function tidySlides<T extends SlideText>(slides: T[]): T[] {
 
   return slides.map((s) => {
     const keep = s.bullets.map((b, i) => ({ b, d: s.depth?.[i] ?? 0 }))
-      .filter(({ b }) => !isJunkLine(b) && !often(seen, b) && key(b) !== key(s.title))
+      .filter(({ b }) => !isJunkLine(b) && !isFiller(b) && !often(seen, b) && key(b) !== key(s.title))
     let title = s.title
     let bullets = plainPoints(keep)
     // A course name or deck name used as the title on most pages: the first real point is the title instead.
@@ -256,7 +257,7 @@ export function tidySlides<T extends SlideText>(slides: T[]): T[] {
     }
     const slideText = new Set([s.title, ...s.bullets].map(key))
     const notes = (s.notes ?? '').split('\n').map((x) => withoutLinks(x.trim()))
-      .filter((x) => !isJunkLine(x) && !often(seenNotes, x) && !slideText.has(key(x)))
+      .filter((x) => !isJunkLine(x) && !isFiller(x) && !often(seenNotes, x) && !slideText.has(key(x)))
       .join('\n')
     const depth = bullets.map((x) => x.d)
     const out: T = { ...s, title, bullets: bullets.map((x) => x.b) }
