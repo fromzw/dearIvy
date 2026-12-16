@@ -5,7 +5,7 @@ import { MermaidView } from '../components/MermaidView'
 import { meRequest } from '../data/authApi'
 import { libraryNow, type Material } from '../data/library'
 import type { SlideText } from '../lib/extract'
-import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, summarizeSlide, type SlideSummary } from '../lib/slideText'
+import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, summarizeSlide, tidySlides, type SlideSummary } from '../lib/slideText'
 
 interface Explanation { text: string; source: string; quote?: string; at?: number }
 interface Popup { term: string; x: number; y: number; info: Explanation | null }
@@ -27,7 +27,8 @@ const SUMMARIES = 'dearivy.slideExplain.v1'
 type Summaries = Record<string, Record<number, SlideSummary>>
 const PLACE = 'dearivy.lecture.place.v1'
 const PANEL = 'dearivy.lecture.panel'
-const DIAGRAMS = 'dearivy.slideDrawing.v1'
+// v2: diagrams are now built from Ivy's description of them, so older ones (which could fail to draw) are asked for again.
+const DIAGRAMS = 'dearivy.slideDrawing.v2'
 interface Drawing { title: string; caption: string; mermaid: string }
 type Diagrams = Record<string, Record<number, Drawing>>
 
@@ -39,12 +40,12 @@ export interface Deck { parts?: boolean; id: string; course: string; title: stri
  * slides were kept), one page per part of the note, so every upload can be opened in Lecture mode.
  */
 export const deckFrom = (m: Material): Deck => {
-  const slides: Deck['slides'] = m.slides.length
+  const slides: Deck['slides'] = tidySlides(m.slides.length
     ? m.slides.map((s) => ({ ...s, kicker: m.title }))
     : m.sections.map((s) => ({
       kicker: m.title, title: s.title, bullets: s.paragraphs.filter(Boolean),
       image: s.blocks?.find((b) => b.image)?.image,
-    })).filter((s) => s.bullets.length || s.image)
+    })).filter((s) => s.bullets.length || s.image))
   return { id: m.id, course: m.topic, title: m.title, total: slides.length, start: 1, slides, ...(m.slides.length ? {} : { parts: true }) }
 }
 
@@ -150,6 +151,56 @@ function withTerms(text: string, saved: string[], open: (term: string, el: HTMLE
     i % 2 === 1
       ? <button key={i} className="term" onClick={(e) => open(part, e.currentTarget)}>{part}</button>
       : <Fragment key={i}>{part}</Fragment>,
+  )
+}
+
+/**
+ * The list of notes to open, as a menu that stays inside the page: long names are cut short, the list
+ * scrolls, notes are grouped by subject, and it can be searched once there are many.
+ */
+function DeckPicker({ deck, decks, onDeck }: { deck: Deck; decks: Deck[]; onDeck: (id: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [find, setFind] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
+    document.addEventListener('pointerdown', away)
+    window.addEventListener('keydown', esc, true)
+    return () => { document.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc, true) }
+  }, [open])
+  const f = find.trim().toLowerCase()
+  const shown = decks.filter((d) => !f || `${d.course} ${d.title}`.toLowerCase().includes(f))
+  const groups = [...new Set(shown.map((d) => d.course || 'Other notes'))].sort((a, b) => a.localeCompare(b))
+  return (
+    <div className="deck-menu" ref={box}>
+      <button className="deck-pick" aria-haspopup="listbox" aria-expanded={open} onClick={() => { setFind(''); setOpen((o) => !o) }} title={deck.title}>
+        {deck.course && <small>{deck.course}</small>}
+        <span>{deck.title}</span>
+        <i aria-hidden="true">▾</i>
+      </button>
+      {open && (
+        <div className="deck-pop" role="listbox" aria-label="Your notes">
+          {decks.length > 6 && <input autoFocus type="search" placeholder="Search your notes…" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Search your notes" />}
+          <div className="deck-list">
+            {groups.map((g) => (
+              <div key={g}>
+                <p className="deck-group">{g}</p>
+                {shown.filter((d) => (d.course || 'Other notes') === g).map((d) => (
+                  <button key={d.id} role="option" aria-selected={d.id === deck.id} className={d.id === deck.id ? 'on' : ''}
+                    onClick={() => { onDeck(d.id); setOpen(false) }} title={d.title}>
+                    <span>{d.title}</span>
+                    <small>{d.total} {d.parts ? (d.total === 1 ? 'part' : 'parts') : (d.total === 1 ? 'slide' : 'slides')}</small>
+                  </button>
+                ))}
+              </div>
+            ))}
+            {!shown.length && <p className="deck-group">Nothing called “{find.trim()}”.</p>}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -275,6 +326,13 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
       setLoading((l) => (l === 'diagram' ? null : l))
     })
   }
+  // A drawing that can't be drawn is asked for once more, then the slide's own outline shows.
+  const retried = useRef(new Set<string>())
+  const failed = (code: string) => {
+    setBroken(code)
+    const k = `${deck.id}:${at}`
+    if (!retried.current.has(k)) { retried.current.add(k); draw(true) }
+  }
   useEffect(() => {
     if (tab !== 'diagram' || drawn || asked.current.has(`${deck.id}:${at}`)) return
     const wait = window.setTimeout(() => draw(false), 900)
@@ -307,11 +365,8 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
     <div className={`lecture lec2${tab ? ' with-panel' : ''}`}>
       <div className="lecture-head">
         <div className="lecture-head-l">
-          {decks.length > 1 ? (
-            <select className="deck-pick" value={deck.id} onChange={(e) => onDeck(e.target.value)} aria-label="Slides">
-              {decks.map((d) => <option key={d.id} value={d.id}>{d.course} · {d.title}</option>)}
-            </select>
-          ) : <span>{deck.course} · {deck.title}</span>}
+          {decks.length > 1 ? <DeckPicker deck={deck} decks={decks} onDeck={onDeck} />
+            : <span className="deck-name">{deck.title}</span>}
           <span className="lecture-count">{unit} {deck.start + at} of {deck.total}</span>
         </div>
         <div className="lecture-head-r">
@@ -350,10 +405,10 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
             </div>
           ))}
           {s.notes && (
-            <aside className="slide-notes">
-              <h4>Lecturer’s notes</h4>
+            <details className="slide-notes" key={`${deck.id}:${at}`}>
+              <summary>Lecturer’s notes</summary>
               {s.notes.split('\n').map((n, i) => <p key={i}>{hl(n)}</p>)}
-            </aside>
+            </details>
           )}
           {popup && (
             <div className="explain" style={{ left: popup.x, top: popup.y }} role="dialog" aria-label={`Explanation of ${popup.term}`}>
@@ -402,7 +457,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
                 <>
                   <h5 className="study-dtitle">{drawing.title}</h5>
                   <button className="mermaid-zoom" onClick={() => setZoom(true)} aria-label="Show the diagram bigger">
-                    <MermaidView code={drawing.mermaid} onFail={() => setBroken(drawing.mermaid)} />
+                    <MermaidView code={drawing.mermaid} onFail={() => failed(drawing.mermaid)} />
                     <span>Tap to enlarge</span>
                   </button>
                   {drawing.caption && <p className="study-caption">{drawing.caption}</p>}
@@ -446,7 +501,7 @@ export function LectureMode({ slide, setSlide, deck, decks, onDeck }: { slide: n
         <div className="dg-overlay" role="dialog" aria-label={drawing.title} onClick={() => setZoom(false)}>
           <div className="dg-overlay-card" onClick={(e) => e.stopPropagation()}>
             <div className="explain-head"><h3 className="display">{drawing.title}</h3><button className="icon-btn sm" aria-label="Close" onClick={() => setZoom(false)}><Close size={16} /></button></div>
-            <MermaidView code={drawing.mermaid} big onFail={() => { setZoom(false); setBroken(drawing.mermaid) }} />
+            <MermaidView code={drawing.mermaid} big onFail={() => { setZoom(false); failed(drawing.mermaid) }} />
             {drawing.caption && <p className="study-caption">{drawing.caption}</p>}
           </div>
         </div>

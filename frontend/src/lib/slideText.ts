@@ -171,3 +171,57 @@ export function diagramFromSlide(s: SlideText): Diagram | null {
   })
   return { type: 'mindmap', title, branches, source: 'device' }
 }
+
+// ---------- tidying a deck ----------
+
+/** Lines that are never part of what a slide teaches: page numbers, dates, copyright, empty-placeholder text. */
+const JUNK = [
+  /^(slide|page|p\.?)?\s*#?\d+(\s*(of|\/)\s*\d+)?$/i,
+  /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/,
+  /^(\d{1,2}\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(\s+\d{1,2})?,?\s+\d{4}$/i,
+  /(©|\(c\)\s*\d{4}|copyright|all rights reserved)/i,
+  /^click to (add|edit)\b/i,
+  /^(insert|add) (your )?(text|title|notes?) here$/i,
+  /^[\W_]+$/,
+]
+export const isJunkLine = (t: string) => { const x = t.trim(); return !x || JUNK.some((re) => re.test(x)) }
+
+const key = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/**
+ * Takes out what isn't the lesson: page numbers, dates, copyright lines, and running headers and footers
+ * (a course code, the lecturer's name, the university) that repeat on most slides. Speaker notes lose the
+ * same, plus notes that only repeat the slide. Works on notes that were read before this existed too.
+ */
+export function tidySlides<T extends SlideText>(slides: T[]): T[] {
+  const n = slides.length
+  const seen = new Map<string, number>()
+  const seenNotes = new Map<string, number>()
+  const count = (m: Map<string, number>, lines: string[]) => new Set(lines.map(key).filter((k) => k.length > 2)).forEach((k) => m.set(k, (m.get(k) ?? 0) + 1))
+  slides.forEach((s) => { count(seen, s.bullets); count(seenNotes, (s.notes ?? '').split('\n')) })
+  // A line on at least a third of the slides (and three of them) is a header or footer, not a point.
+  const often = (m: Map<string, number>, t: string) => n >= 4 && (m.get(key(t)) ?? 0) >= Math.max(3, n * 0.34)
+  const titles = new Map<string, number>()
+  slides.forEach((s) => titles.set(key(s.title), (titles.get(key(s.title)) ?? 0) + 1))
+
+  return slides.map((s) => {
+    const keep = s.bullets.map((b, i) => ({ b, d: s.depth?.[i] ?? 0 }))
+      .filter(({ b }) => !isJunkLine(b) && !often(seen, b) && key(b) !== key(s.title))
+    let title = s.title
+    let bullets = keep
+    // A course name or deck name used as the title on most pages: the first real point is the title instead.
+    if ((isJunkLine(title) || (n >= 4 && (titles.get(key(title)) ?? 0) >= n * 0.5)) && keep.length > 1 && keep[0].b.length < 90) {
+      title = keep[0].b
+      bullets = keep.slice(1)
+    }
+    const slideText = new Set([s.title, ...s.bullets].map(key))
+    const notes = (s.notes ?? '').split('\n').map((x) => x.trim())
+      .filter((x) => !isJunkLine(x) && !often(seenNotes, x) && !slideText.has(key(x)))
+      .join('\n')
+    const depth = bullets.map((x) => x.d)
+    const out: T = { ...s, title, bullets: bullets.map((x) => x.b) }
+    if (depth.some(Boolean)) out.depth = depth; else delete out.depth
+    if (notes.replace(/\W/g, '').length > 2) out.notes = notes; else delete out.notes
+    return out
+  })
+}
