@@ -5,7 +5,7 @@ import { MermaidView } from '../components/MermaidView'
 import { meRequest } from '../data/authApi'
 import { libraryNow, type Material } from '../data/library'
 import type { SlideText } from '../lib/extract'
-import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, splitCover, summarizeSlide, tableRows, tidySlides, type CoverPart, type SlideSummary } from '../lib/slideText'
+import { definitionScore, diagramFromSlide, fromTable, sentencesOf, slideMaterial, slideSentences, splitCover, summarizeSlide, tableRows, tidySlides, asNotes, type CoverPart, type SlideSummary } from '../lib/slideText'
 
 interface Explanation { text: string; source: string; quote?: string; at?: number }
 interface Popup { term: string; x: number; y: number; info: Explanation | null }
@@ -55,6 +55,19 @@ export const deckFrom = (m: Material): Deck => {
   return { id: m.id, course: m.topic, title: m.title, total: slides.length, start: 0, slides: [{ kicker: m.topic, title: m.title, bullets: [], cover: about }, ...slides], ...parts }
 }
 
+// Set when the site's AI allowance for the day is spent: Ivy isn't asked again until the page is reloaded.
+let ivyDown = ''
+/** Asks Ivy (POST /api/me/explain). Null when she can't be asked (offline, logged out). */
+async function askIvy(payload: Record<string, unknown>): Promise<Response | null> {
+  if (ivyDown) return new Response(JSON.stringify({ error: ivyDown, code: 'ai_quota' }), { status: 429 })
+  const r = await meRequest('/explain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+  if (r?.status === 429) {
+    const out = (await r.clone().json().catch(() => null)) as { error?: string; code?: string } | null
+    if (out?.code === 'ai_quota') ivyDown = out.error ?? 'Ivy has used up today’s AI allowance.'
+  }
+  return r
+}
+
 /** This slide, then the slides around it, as text, up to `max` characters. */
 function around(deck: Deck, here: number, max: number, skipHere = false): string {
   const order = [here, ...deck.slides.map((_, i) => i).filter((i) => i !== here).sort((a, b) => Math.abs(a - here) - Math.abs(b - here))]
@@ -76,10 +89,7 @@ async function explainWithServer(term: string, deck: Deck, here: number): Promis
   const sentence = slideSentences(deck.slides[here]).find((x) => x.text.toLowerCase().includes(t))?.text ?? ''
   let r: Response | null
   try {
-    r = await meRequest('/explain', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ term, sentence, title: deck.slides[here]?.title, material: around(deck, here, 11_500) }),
-    })
+    r = await askIvy({ term, sentence, title: deck.slides[here]?.title, material: around(deck, here, 11_500) })
   } catch { return null }
   if (!r || !r.ok) return null
   const out = (await r.json().catch(() => null)) as { found?: boolean; text?: string; quote?: string } | null
@@ -126,10 +136,7 @@ function explainHere(term: string, deck: Deck, here: number): Explanation {
 /** The explainer's summary of a whole slide, or null when it can't be asked or the slide has too little text. */
 async function summaryFromServer(deck: Deck, here: number): Promise<SlideSummary | null> {
   try {
-    const r = await meRequest('/explain', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slide: true, material: slideMaterial(deck.slides[here]), context: around(deck, here, 5_500, true) }),
-    })
+    const r = await askIvy({ slide: true, material: slideMaterial(deck.slides[here]), context: around(deck, here, 5_500, true) })
     if (!r || !r.ok) return null
     const out = (await r.json().catch(() => null)) as { found?: boolean; summary?: string; points?: { point: string; quote: string }[] } | null
     return out?.found && out.summary ? { summary: out.summary, points: out.points ?? [], source: 'server' } : null
@@ -140,10 +147,7 @@ type NoDrawing = { why: 'offline' | 'none' | 'failed'; message?: string }
 /** Ivy's own diagram of a slide, designed to explain it rather than copy it, or why there isn't one. */
 async function drawingFromServer(deck: Deck, here: number, again = false): Promise<Drawing | NoDrawing> {
   try {
-    const r = await meRequest('/explain', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ diagram: true, again, material: slideMaterial(deck.slides[here]), context: around(deck, here, 3_800, true) }),
-    })
+    const r = await askIvy({ diagram: true, again, material: slideMaterial(deck.slides[here]), context: around(deck, here, 3_800, true) })
     if (!r) return { why: 'offline' }
     const out = (await r.json().catch(() => null)) as ({ found?: boolean; error?: string } & Partial<Drawing>) | null
     if (!r.ok) return { why: 'failed', message: out?.error }
@@ -159,10 +163,7 @@ type Reads = Record<string, Record<number, Tidied | null>>
 /** A page of notes rewritten by Ivy as a clean slide, in the notes' own words. Null if it can't be, undefined if Ivy can't be asked. */
 async function tidyFromServer(s: SlideText): Promise<Tidied | null | undefined> {
   try {
-    const r = await meRequest('/explain', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tidy: true, material: [s.title, ...s.bullets, ...tableRows(s)].join('\n').slice(0, 6_000) }),
-    })
+    const r = await askIvy({ tidy: true, material: [s.title, ...s.bullets, ...tableRows(s)].join('\n').slice(0, 6_000) })
     if (!r || !r.ok) return undefined
     const out = (await r.json().catch(() => null)) as ({ found?: boolean } & Partial<Tidied>) | null
     if (!out?.found || !out.bullets) return null
@@ -200,10 +201,7 @@ async function coverFromServer(deck: Deck): Promise<CoverInfo | null> {
     material += line
   }
   try {
-    const r = await meRequest('/explain', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cover: true, title: deck.title, material }),
-    })
+    const r = await askIvy({ cover: true, title: deck.title, material })
     if (!r || !r.ok) return null
     const out = (await r.json().catch(() => null)) as ({ found?: boolean } & Partial<CoverInfo>) | null
     if (!out?.found || !out.overview) return null
@@ -271,6 +269,22 @@ function Cover({ deck, about, onStart, onGo }: { deck: Deck; about: CoverPart[];
       {info && <small className="study-src">Cover by Ivy, from your slides. The picture is made up to fit the subject.</small>}
     </div>
   )
+}
+
+// Ivy's study notes for each slide, written out from its points, per deck and slide.
+const NOTES = 'dearivy.slideNotes.v1'
+const VIEW = 'dearivy.lecture.view'
+type SlideNotes = Record<string, Record<number, string[]>>
+
+/** A slide's points written out by Ivy as study notes, filling in what they leave out. Null when she can't be asked. */
+async function notesFromServer(deck: Deck, here: number): Promise<string[] | null | { error: string }> {
+  try {
+    const r = await askIvy({ notes: true, material: slideMaterial(deck.slides[here]), context: around(deck, here, 2_800, true) })
+    if (!r) return null
+    const out = (await r.json().catch(() => null)) as { found?: boolean; paragraphs?: string[]; error?: string } | null
+    if (!r.ok) return { error: out?.error ?? 'Ivy couldn’t write notes just now.' }
+    return out?.found && out.paragraphs?.length ? out.paragraphs : { error: 'Ivy didn’t find enough on this slide to write notes from.' }
+  } catch { return null }
 }
 
 /** Wrap each saved term in a dotted underline that reopens its explanation (FR27). */
@@ -378,6 +392,12 @@ export function LectureMode({ slide, setSlide, deck: base, decks, onDeck }: { sl
     return () => clearTimeout(wait)
   }, [base, at, reads]) // eslint-disable-line react-hooks/exhaustive-deps
   const waitingForTidy = tidying === `${base.id}:${at}`
+  // Points as on the slide, or written out as notes (on the device, or by Ivy when asked).
+  const [view, setView] = useState<'points' | 'notes'>(() => (localStorage.getItem(VIEW) === 'points' ? 'points' : 'notes'))
+  useEffect(() => { localStorage.setItem(VIEW, view) }, [view])
+  const [ivyNotes, setIvyNotes] = useState<SlideNotes>(() => read<SlideNotes>(NOTES, {}))
+  const [notesBusy, setNotesBusy] = useState('')
+  const [notesError, setNotesError] = useState<Record<string, string>>({})
   const [savedAll, setSavedAll] = useState<Saved>(loadSaved)
   const known = savedAll[deck.id] ?? {}
   const saved = Object.keys(known)
@@ -398,6 +418,21 @@ export function LectureMode({ slide, setSlide, deck: base, decks, onDeck }: { sl
   const drawing = drawn && drawn.mermaid !== broken ? drawn : null
 
   useEffect(() => { if (tab) localStorage.setItem(PANEL, tab); else localStorage.setItem(PANEL, '') }, [tab])
+  const writeNotes = () => {
+    const k = `${deck.id}:${at}`, id = deck.id, here = at
+    setNotesBusy(k)
+    void notesFromServer(deck, here).then((n) => {
+      setNotesBusy((x) => (x === k ? '' : x))
+      if (!n) { setNotesError((e) => ({ ...e, [k]: 'Log in and go online so Ivy can write notes.' })); return }
+      if ('error' in n) { setNotesError((e) => ({ ...e, [k]: n.error })); return }
+      const all = read<SlideNotes>(NOTES, {})
+      all[id] = { ...all[id], [here]: n }
+      write(NOTES, all)
+      setIvyNotes(all)
+    })
+  }
+  const written = ivyNotes[deck.id]?.[at]
+  const noteBlocks = useMemo(() => asNotes(s), [s])
 
   // Each deck opens on the slide it was left on.
   const restored = useRef('')
@@ -564,6 +599,7 @@ export function LectureMode({ slide, setSlide, deck: base, decks, onDeck }: { sl
               {s.image && <img className="slide-image" src={s.image} alt="" />}
             </>
           )}
+          {messy(at) && !s.tidied && !raw && !waitingForTidy && ivyDown && <p className="tidy-bar">{ivyDown} Until then the page shows as it was read.</p>}
           {messy(at) && (s.tidied || raw || waitingForTidy) && (
             <p className="tidy-bar">
               {waitingForTidy ? <><span className="typing" aria-hidden="true"><i /><i /><i /></span> Ivy is tidying this page…</>
@@ -572,6 +608,26 @@ export function LectureMode({ slide, setSlide, deck: base, decks, onDeck }: { sl
             </p>
           )}
           {s.bullets.length > 0 && (
+            <div className="view-switch" role="tablist" aria-label="Show as">
+              <button role="tab" aria-selected={view === 'points'} className={view === 'points' ? 'on' : ''} onClick={() => setView('points')}>Points</button>
+              <button role="tab" aria-selected={view === 'notes'} className={view === 'notes' ? 'on' : ''} onClick={() => setView('notes')}>Notes</button>
+            </div>
+          )}
+          {s.bullets.length > 0 && view === 'notes' && (
+            <div className="slide-prose">
+              {written ? written.map((p, i) => <p key={i}>{hl(p)}</p>)
+                : noteBlocks.map((b, i) => (b.kind === 'formula' ? <p key={i} className="formula">{hl(b.text)}</p> : <p key={i}>{hl(b.text)}</p>))}
+              <div className="prose-foot">
+                {written ? <small>Written by Ivy from this slide. She filled in what the points leave out, so check it against your lecture.</small>
+                  : notesBusy === `${deck.id}:${at}` ? <small><span className="typing" aria-hidden="true"><i /><i /><i /></span> Ivy is writing notes for this slide…</small>
+                  : <>
+                    <small>{notesError[`${deck.id}:${at}`] ?? 'The slide’s points, written out as sentences.'}</small>
+                    <button className="chip-btn" onClick={writeNotes}>Ivy, fill in the details</button>
+                  </>}
+              </div>
+            </div>
+          )}
+          {s.bullets.length > 0 && view === 'points' && (
             <ul className={`${s.page ? 'compact' : ''}${s.bullets.every((b) => /^\d+[.)]\s/.test(b)) ? ' numbered' : ''}`}>
               {s.bullets.map((b, i) => <li key={i} className={s.depth?.[i] ? `d${s.depth[i]}` : undefined}>{hl(b)}</li>)}
             </ul>

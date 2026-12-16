@@ -182,3 +182,32 @@ test('numbered file titles lose their numbers', async () => {
   const out = tidySlides([{ title: '07 Software quality', bullets: ['a b c'] }, { title: '14 Quality factors', bullets: ['d e f'] }, { title: 'Summary', bullets: ['g'] }])
   assert.deepEqual(out.map((s) => s.title), ['Software quality', 'Quality factors', 'Summary'])
 })
+
+test('links and memory-aid questions are taken off the points', async () => {
+  const { tidySlides, withoutLinks, memoryAid } = await import('../src/lib/slideText.ts')
+  assert.equal(withoutLinks('Source: https://example.com/sqa'), '')
+  assert.equal(withoutLinks('Read the ISO 25010 summary (https://iso25000.com/index.php) before class'), 'Read the ISO 25010 summary before class')
+  assert.equal(withoutLinks('www.example.com'), '')
+  assert.equal(memoryAid('Operation Can I use it?'), 'Operation')
+  assert.equal(memoryAid('What is software quality?'), null)
+  const [s] = tidySlides([{ title: 'Quality factors', bullets: ['SQA gives confidence in quality.', 'Operation Can I use it?', 'Revision Can I change it?', 'Transition Can I move it?', 'https://example.com'] }])
+  // The line filter model takes memory-aid lines out altogether.
+  assert.deepEqual(s.bullets, ['SQA gives confidence in quality.'])
+})
+
+test('a spent daily AI allowance gets its own message', async () => {
+  const { aiFailed } = await import('../functions/lib/cards.ts')
+  const q = aiFailed(new Error('AiError: 4006: you have used up your daily free allocation of 10,000 neurons'), 'x')
+  assert.equal(q.code, 'ai_quota')
+  assert.equal(q.status, 429)
+  assert.match(aiFailed(new Error('AiError: 3040: Capacity temporarily exceeded'), 'Ivy didn’t answer.').message, /Workers AI error 3040/)
+})
+
+test('points read as notes', async () => {
+  const { asNotes } = await import('../src/lib/slideText.ts')
+  const blocks = asNotes({ bullets: ['Reliability: the software does what it should, every time', 'Coffman conditions', 'Mutual exclusion', 'Hold and wait', 'Defect density = defects / KLOC'], depth: [0, 0, 1, 1, 0] })
+  assert.deepEqual(blocks, [
+    { kind: 'p', text: 'Reliability means the software does what it should, every time. Coffman conditions include mutual exclusion and hold and wait.' },
+    { kind: 'formula', text: 'Defect density = defects / KLOC' },
+  ])
+})
