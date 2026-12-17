@@ -45,6 +45,7 @@ import { ReviewMode } from './modes/ReviewMode'
 import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
 import { Checklist } from './pages/Checklist'
+import { FocusChecklist } from './components/FocusChecklist'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
 import { AWAY_UNPAIR_MS, HEARTBEAT_MS, PHONE_SILENT_MS, listenLink, newChannel, sendGone, sendLeft, sendPong, sendRemember, sendEnded, sendState, sendUnpaired, type LinkState } from './phone/link'
@@ -777,6 +778,9 @@ export default function App() {
       {hint && !page && !gated && (
         <div key={hint} className="ivy-hint glass" role="status"><IvyMark mood={effMood} size={16} /> <span><b>Ivy</b> · {hint[0].toUpperCase() + hint.slice(1)}</span></div>
       )}
+
+      {/* small checklist beside the timer in Focus mode */}
+      {mode === 'focus' && !page && !gated && !popup && <FocusChecklist tasks={tasks} set={setTasks} onOpen={() => setPage('checklist')} reading={reading} />}
 
       {/* Study reminder, the student's own times */}
       {studyRemind && !page && !popup && (

@@ -1738,3 +1738,28 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
 .cl-list li:hover .cl-actions, .cl-actions:focus-within { opacity: 1; }
 .cl-actions button:disabled { opacity: 0.3; }
 .segmented.timer-seg button { min-width: 0; padding: 10px 4px; font-size: 0.84rem; }
+
+/* small checklist panel on the focus screen */
+.focus-cl { position: absolute; left: 24px; top: 50%; transform: translateY(-50%); z-index: 3; width: 230px; max-height: calc(100vh - 300px);
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 18px; font-size: 0.85rem; animation: fclIn 0.4s var(--ease) both; }
+@keyframes fclIn { from { opacity: 0; transform: translate(-6px, -50%); } to { opacity: 1; transform: translate(0, -50%); } }
+.fcl-head { display: flex; align-items: center; gap: 8px; }
+.fcl-title { display: flex; align-items: center; gap: 6px; font-weight: 600; flex: 1; text-align: left; }
+.fcl-title:hover { color: var(--accent); }
+.fcl-fold { transform: rotate(180deg); display: grid; place-items: center; }
+.fcl-bar { height: 4px; }
+.fcl-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.fcl-list li { display: flex; align-items: flex-start; gap: 8px; line-height: 1.3; }
+.fcl-list li > span { overflow-wrap: anywhere; padding-top: 1px; }
+.fcl-list li.done > span { text-decoration: line-through; color: var(--ink-soft); }
+.fcl-list .cl-tick { width: 18px; height: 18px; border-radius: 6px; }
+.fcl-empty { margin: 0; }
+.fcl-new { display: flex; align-items: center; gap: 4px; align-self: flex-start; font-size: 0.8rem; }
+.fcl-add .site-input { width: 100%; padding: 7px 10px; color: inherit; }
+.focus-cl-pill { position: absolute; left: 24px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; align-items: center; gap: 6px;
+  padding: 8px 12px; border-radius: 999px; font-size: 0.8rem; }
+/* the reading sheet takes the middle, so only show the panel when there's room beside it */
+@media (max-width: 1300px) { .focus-cl.in-reading { display: none; } }
+@media (max-width: 1300px) { .focus-cl-pill.in-reading { top: 100px; transform: none; } }
+@media (max-width: 860px) { .focus-cl, .focus-cl-pill { display: none; } }
+@media (min-width: 1301px) { .fcl-narrow { display: none; } }
