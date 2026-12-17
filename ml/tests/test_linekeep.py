@@ -14,5 +14,13 @@ def test_hashed_features_fit_the_model():
 
 
 def test_data_has_every_subject_and_kind_of_filler():
-    assert len(CONTENT) == 13 and all(len(v) >= 15 for v in CONTENT.values())
-    assert {k for k, _ in filler(200)} == {"aid", "layout", "furniture", "link"}
+    assert len(CONTENT) == 24 and all(len(v) >= 15 for v in CONTENT.values())
+    assert {k for k, _ in filler(1000)} == {"aid", "layout", "furniture", "link", "admin", "classroom", "header", "rights", "scaffold", "short",
+                                       "online", "greet", "nav", "place", "staff"}
+
+
+def test_check_set_is_never_trained_on():
+    from linekeep.unseen import UNSEEN_CONTENT, UNSEEN_FILLER
+    from linekeep.holdout import HOLDOUT_CONTENT, HOLDOUT_FILLER
+    trained = {line for lines in CONTENT.values() for line in lines} | {line for _, line in filler(5000, seed=1)}
+    assert not trained & (set(UNSEEN_CONTENT) | set(UNSEEN_FILLER) | set(HOLDOUT_CONTENT) | set(HOLDOUT_FILLER))

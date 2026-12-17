@@ -18,3 +18,16 @@ test('the line filter drops filler and keeps what there is to learn', () => {
     assert.ok(!isFiller(line), `${line} (${fillerChance(line).toFixed(2)})`)
   }
 })
+
+test('code, lead-ins and notes from labs and lectures are kept', () => {
+  // Lines a first version of the retrained filter dropped from real decks, rewritten for this test.
+  for (const line of ['Lists come in three kinds:', 'while (left < right) {', 'print("Hello, world!")', 'NOTE: indexes speed up reads but slow down writes.',
+    'Tip: use indexes on columns you search often', 'HTTP runs on port 80 and HTTPS on port 443', 'Merge Sort', 'E = mc²']) {
+    assert.ok(!isFiller(line), `${line} (${fillerChance(line).toFixed(2)})`)
+  }
+})
+
+test('blank lines and stray spaces are never filler by themselves', () => {
+  for (const line of ['', '   ', '\u00a0', '\ufeff']) assert.ok(!isFiller(line), JSON.stringify(line))
+  assert.equal(fillerChance('Page 3 of 20'), fillerChance('\ufeffPage\u00a03 of\u200320 '))
+})

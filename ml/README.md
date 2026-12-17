@@ -109,16 +109,32 @@ links, layout labels ("WORKED EXAMPLE", "Step or input Interpretation Result"), 
 The line filter reads one line and gives the chance that it is filler.
 
 **Model.** Logistic regression over hashed features of the line (`linekeep/features.py`): its words and
-word pairs (digits folded to 0), its length, how it ends, how much of it is capitals or digits, and
-markers for links, email addresses, separators and a capitalised label followed by a question. A line is
-dropped only when the model is at least 80% sure.
+word pairs (digits folded to 0), the first and last three letters of each longer word in lines of three or
+more words, how many common short words it has ("the", "is", "of"), its length, how it ends, how much of it
+is capitals or digits, whether it trails off ("…") or is a numbered heading in title case ("4. Shopping Cart"),
+and markers for links, email addresses, separators, a person's title (Dr, Prof, Encik),
+a page reference ("p. 118") and a capitalised label followed by a question. A line is dropped only when the
+model is at least 85% sure.
 
-**Data.** Content lines from 13 subjects (`linekeep/content.py`) and filler built from templates with
-random codes, numbers, names and links (`linekeep/filler.py`).
+**Data.** Content lines from 24 subjects (`linekeep/content.py`), including short terms, formulas, lists of
+acronyms, questions, lines with numbers, "Example:", "Step 1:" and "NOTE:" lines that look like filler but are
+there to learn, lines of code and pseudocode, lead-ins that end in a colon and the steps of a lab, and filler built from templates with random codes, numbers, names and links (`linekeep/filler.py`),
+in fifteen kinds: memory-aid questions, layout labels, page furniture, links, course admin (office hours,
+deadlines, labs), classroom prompts, faculty and course headers, credits and distribution notices, section
+scaffolding (outline, learning outcomes), short links and quiz codes, online-class notices, greetings and
+sign-offs, pointers to other parts of the course, placeholders and stray symbols, and staff contact details.
 
-**Evaluation.** Leave-one-subject-out: trained on 12 subjects, tested on the 13th with fresh filler
-(`python -m linekeep.train`, results in `reports/linekeep_results.md`). The test filler comes from the
+**Evaluation.** Leave-one-subject-out: trained on 23 subjects, tested on the 24th with fresh filler
+(`python -m linekeep.train`, results in `reports/linekeep_results.md`). The final model is also checked
+on `linekeep/unseen.py` and `linekeep/holdout.py`, filler and content lines written separately from the
+templates and never trained on; the held-out set was written before the second round of tuning and never used to choose settings. The test filler comes from the
 same templates, so filler recall is optimistic for kinds of filler they don't cover.
+
+All of these sets were written for this project, and on their own they flattered the model: a version that did well
+on them dropped more real content than the old model did. So the current version was also run over the body
+text of six real lecture and lab decks (not committed, since the slides aren't ours) and the lines it would
+drop were read one by one. It drops fewer real content lines than the old model (39 against 72 of about 1,100)
+and catches somewhat less filler there (24 against 42 of 71), since it is only sure enough on the clearer cases.
 
 **In the app.** The weights are exported to `frontend/src/lib/lineModel.weights.ts` and the same
 features are computed in `frontend/src/lib/lineModel.ts` (checked against the trainer by
