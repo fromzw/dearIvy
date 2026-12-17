@@ -780,7 +780,7 @@ export default function App() {
       )}
 
       {/* small checklist beside the timer in Focus mode */}
-      {mode === 'focus' && !page && !gated && !popup && <FocusChecklist tasks={tasks} set={setTasks} onOpen={() => setPage('checklist')} reading={reading} />}
+      {mode === 'focus' && !page && !gated && !popup && <FocusChecklist tasks={tasks} set={setTasks} onOpen={() => setPage('checklist')} reading={reading} quoteShown={prefs.showQuote} />}
 
       {/* Study reminder, the student's own times */}
       {studyRemind && !page && !popup && (
