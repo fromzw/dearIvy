@@ -12,22 +12,55 @@ LABELS = ["Operation", "Revision", "Transition", "Correctness", "Reliability", "
 AIDS = ["Can I use it?", "Can I change it?", "Can I move it?", "Does it do what I want?", "Does it work every time?", "Will it run on my hardware?", "Is it secure?", "Can I fix it?", "Can I test it?", "Can I reuse it?", "Can it talk to other systems?", "Is it easy to learn?", "How fast is it?", "What does it cost?"]
 LAYOUT = ["WORKED EXAMPLE", "WORKED CASE", "Step or input Interpretation Result or implication", "Input Process Output", "Example", "Example:", "Note:", "Notes", "Activity {n}", "Exercise {n}", "Figure {n}.{m}", "Table {n}.{m}", "Fig. {n}", "Source: Author's own", "(continued)", "Continued on next page", "See next slide", "Refer to the textbook, p. {p}", "Answer", "Answer:", "Solution", "Key", "Summary table", "Column A Column B", "Term Meaning Example", "Factor Question Example"]
 FURNITURE = ["{p}", "Page {p}", "Page {p} of {q}", "Slide {p}", "- {p} -", "{p} / {q}", "Thank you", "Thank you!", "Any questions?", "Questions?", "Q&A", "End of chapter", "End of Chapter {n}", "The end", "Click to add text", "Click to edit Master title style", "Insert your text here", "© {y} Pearson Education, Inc.", "Copyright {y} McGraw-Hill", "All rights reserved", "Scan the QR code to join the quiz", "Open Kahoot and enter the PIN", "Download the slides from the LMS", "Reading: Pressman Chapter {n}", "Week {n}", "Lecture {n}", "Prepared by {name}", "Email: {email}", "{email}", "Updated {d}/{n}/{y}", "Version {n}.{m}", "Last revised {y}"]
+# Course admin, classroom prompts, headers and credits: lines about running the class, not the subject.
+ADMIN = ["Office hours: {day} {h}-{h2}pm", "Consultation: by appointment", "Consultation hours: {day} {h}-{h2}pm, Room {n}-{p}", "Room {n}-{p}, Block {blk}",
+         "Lecturer: {name}", "Tutor: {name}", "Contact: {email}", "WhatsApp the class rep for changes", "Message me on Microsoft Teams",
+         "Assignment {n} due Week {p}", "Quiz {n} on {day}", "Midterm test in Week {n}", "Submit through the LMS by {day}", "Submission deadline: {day} 11:59pm",
+         "Reminder: no class next week", "Tutorial {n}", "Lab {n}", "Lab sheet {n}", "Practical {n}", "Bring your laptop to the lab",
+         "Watch the recorded lecture before class", "Read chapter {n} before the tutorial", "Optional reading", "Homework: questions {n} to {p}"]
+CLASSROOM = ["Break time", "{n} minute break", "Let's take a short break", "Discuss with the person next to you", "Discussion", "Group activity",
+             "Class activity", "Try it now!", "Your turn", "Over to you", "Pause and think", "Stop the video and try", "Quick quiz!",
+             "Recap", "Quick recap", "Recap of last lecture", "Warm-up", "Ice breaker", "Let's begin", "Let's get started", "Any comments?",
+             "Lecturer's notes", "Teaching notes", "Speaker notes", "Instructor only", "Hands up if you know this"]
+HEADER = ["Faculty of {fac}", "School of {fac}", "Department of {fac}", "{uni}", "{uni} Faculty of {fac}", "{code} {course}", "{code}: {course}",
+          "{course} | {p}", "{p} | {course}", "{course} | Chapter {n} | {p}", "Chapter {n}", "CHAPTER {n}", "Topic {n}", "Unit {n}", "Lecture {n} (continued)",
+          "cont.", "contd", "continued", "Semester {s}, {y}/{y2}", "Trimester {s} {y}", "Session {y}0{s}", "Year {s}, Semester {s}"]
+RIGHTS = ["For students of this course only", "Confidential", "Not to be distributed", "Do not share outside the class", "Used with permission",
+          "Adapted from {author} ({y})", "Based on {author}, Chapter {n}", "Source: {author} ({y})", "Image: {stock}", "Image source: {stock}",
+          "Photo: {stock}", "Picture credit: {stock}", "Icons by {stock}", "Diagram by the author", "Credit: {stock}"]
+SCAFFOLD = ["Contents", "Table of contents", "Outline", "Lecture outline", "Agenda", "Today's agenda", "Learning outcomes", "Learning objectives",
+            "Objectives", "By the end of this lecture you should be able to:", "At the end of this topic, students should be able to:",
+            "Overview", "Topics covered", "What we will cover", "In this chapter", "Summary", "Key points", "Takeaways", "References", "Further reading"]
+SHORT = ["bit.ly/{tok}", "tinyurl.com/{tok}", "goo.gl/{tok}", "forms.gle/{tok}", "menti.com", "Go to menti.com and use code {n}{p} {p}{q}",
+         "kahoot.it PIN {n}{p}{q}", "Join at slido.com #{tok}", "Scan the QR code", "Scan here", "QR code"]
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Mon", "Wed", "Fri"]
+FACULTIES = ["Computing and Information Technology", "Accountancy, Finance and Business", "Applied Sciences", "Engineering", "Social Science and Humanities", "Built Environment"]
+UNIS = ["TAR UMT", "Tunku Abdul Rahman University of Management and Technology", "University of Malaya", "Sunway University", "Taylor's University", "UTAR"]
+COURSES = ["Software Quality Assurance", "Operating Systems", "Computer Networks", "Database Management", "Principles of Economics", "Financial Accounting", "Introduction to Psychology", "Statistics"]
+AUTHORS = ["Pressman", "Silberschatz", "Kurose and Ross", "Elmasri", "Mankiw", "Kotler", "Gravetter", "Laudon"]
+STOCK = ["Freepik", "Shutterstock", "Pixabay", "Pexels", "Unsplash", "Flaticon", "Google Images", "Wikimedia Commons"]
 LINKS = ["{site}", "Source: {site}", "Available at: {site}", "Retrieved from {site}", "Watch: {site}", "Read more: {site}", "Link: {site}", "[{n}] {site}", "({site})"]
 
 
 def _fill(t: str, r: random.Random) -> str:
     site = r.choice(SITES).format(r.choice(SLUGS))
     email = f"{r.choice(['tan', 'lim', 'aisyah', 'kumar', 'chen'])}@{r.choice(['uni.edu.my', 'tarc.edu.my', 'student.edu'])}"
-    return t.format(n=r.randint(1, 12), m=r.randint(1, 9), p=r.randint(1, 60), q=r.randint(60, 90), y=r.choice([2023, 2024, 2025, 2026]),
+    tok = "".join(r.choice("abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(r.randint(5, 7)))
+    h = r.randint(1, 4)
+    return t.format(day=r.choice(DAYS), h=h, h2=h + r.randint(1, 2), blk=r.choice("ABCDKLM"), fac=r.choice(FACULTIES), uni=r.choice(UNIS),
+                    course=r.choice(COURSES), author=r.choice(AUTHORS), stock=r.choice(STOCK), tok=tok, y2=r.choice([2024, 2025, 2026, 2027]),
+                    n=r.randint(1, 12), m=r.randint(1, 9), p=r.randint(1, 60), q=r.randint(60, 90), y=r.choice([2023, 2024, 2025, 2026]),
                     s=r.randint(1, 3), code=r.choice(CODES), name=r.choice(NAMES), email=email, site=site, d=r.randint(1, 28))
 
 
 def filler(count: int, seed: int = 7) -> list[tuple[str, str]]:
-    """(kind, line) pairs: memory-aid questions, layout labels, page furniture and links."""
+    """(kind, line) pairs: memory-aid questions, layout labels, page furniture, links, course admin, classroom
+    prompts, headers, credits and section scaffolding."""
     r = random.Random(seed)
     out: list[tuple[str, str]] = []
     for _ in range(count):
-        kind = r.choices(["aid", "layout", "furniture", "link"], weights=[3, 3, 4, 2])[0]
+        kind = r.choices(["aid", "layout", "furniture", "link", "admin", "classroom", "header", "rights", "scaffold", "short"],
+                         weights=[3, 3, 4, 2, 3, 2, 3, 2, 2, 1])[0]
         if kind == "aid":
             sep = r.choice([" ", ": ", " - ", " – "])
             line = f"{r.choice(LABELS)}{sep}{r.choice(AIDS)}"
@@ -35,7 +68,10 @@ def filler(count: int, seed: int = 7) -> list[tuple[str, str]]:
             line = _fill(r.choice(LAYOUT), r)
         elif kind == "furniture":
             line = _fill(r.choice(FURNITURE), r)
-        else:
+        elif kind == "link":
             line = _fill(r.choice(LINKS), r)
+        else:
+            pool = {"admin": ADMIN, "classroom": CLASSROOM, "header": HEADER, "rights": RIGHTS, "scaffold": SCAFFOLD, "short": SHORT}[kind]
+            line = _fill(r.choice(pool), r)
         out.append((kind, line))
     return out

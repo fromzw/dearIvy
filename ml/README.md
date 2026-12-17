@@ -111,13 +111,18 @@ The line filter reads one line and gives the chance that it is filler.
 **Model.** Logistic regression over hashed features of the line (`linekeep/features.py`): its words and
 word pairs (digits folded to 0), its length, how it ends, how much of it is capitals or digits, and
 markers for links, email addresses, separators and a capitalised label followed by a question. A line is
-dropped only when the model is at least 80% sure.
+dropped only when the model is at least 85% sure.
 
-**Data.** Content lines from 13 subjects (`linekeep/content.py`) and filler built from templates with
-random codes, numbers, names and links (`linekeep/filler.py`).
+**Data.** Content lines from 13 subjects (`linekeep/content.py`), including short terms, formulas, lists of
+acronyms, questions and "Example:" or "Step 1:" lines that look like filler but are there to learn, and filler
+built from templates with random codes, numbers, names and links (`linekeep/filler.py`): memory-aid
+questions, layout labels, page furniture, links, course admin (office hours, deadlines, labs), classroom
+prompts (breaks, recaps, "your turn"), faculty and course headers, credits and distribution notices, section
+scaffolding (outline, learning outcomes) and short links or quiz codes.
 
 **Evaluation.** Leave-one-subject-out: trained on 12 subjects, tested on the 13th with fresh filler
-(`python -m linekeep.train`, results in `reports/linekeep_results.md`). The test filler comes from the
+(`python -m linekeep.train`, results in `reports/linekeep_results.md`). The final model is also checked
+on `linekeep/unseen.py`, filler and content lines written separately from the templates and never trained on. The test filler comes from the
 same templates, so filler recall is optimistic for kinds of filler they don't cover.
 
 **In the app.** The weights are exported to `frontend/src/lib/lineModel.weights.ts` and the same

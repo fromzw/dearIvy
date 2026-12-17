@@ -20,13 +20,15 @@ from sklearn.linear_model import LogisticRegression
 from .content import CONTENT
 from .features import DIM, hashed
 from .filler import filler
+from .unseen import UNSEEN_CONTENT, UNSEEN_FILLER
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "frontend" / "src" / "lib" / "lineModel.weights.ts"
 REPORT = ROOT / "ml" / "reports" / "linekeep_results.md"
 warnings.filterwarnings("ignore", category=FutureWarning)
-THRESHOLD = 0.8  # a line is dropped only when the model is this sure it is filler
+THRESHOLD = 0.85  # a line is dropped only when the model is this sure it is filler
 C = 2.0
+TRAIN_FILLER = 900  # filler lines per training fold (the templates cover ten kinds of filler)
 
 
 def matrix(lines: list[str]) -> csr_matrix:
@@ -84,7 +86,7 @@ def main() -> None:
             if g != held:
                 train_lines += CONTENT[g]
                 train_y += [0] * len(CONTENT[g])
-        noise = [line for _, line in filler(260, seed=100 + k)]
+        noise = [line for _, line in filler(TRAIN_FILLER, seed=100 + k)]
         train_lines += noise
         train_y += [1] * len(noise)
         m = fit(train_lines, train_y)
@@ -114,10 +116,20 @@ def main() -> None:
     for g in groups:
         all_lines += CONTENT[g]
         all_y += [0] * len(CONTENT[g])
-    noise = [line for _, line in filler(300, seed=1)]
+    noise = [line for _, line in filler(TRAIN_FILLER, seed=1)]
     all_lines += noise
     all_y += [1] * len(noise)
     m = fit(all_lines, all_y)
+    prob = m.predict_proba(matrix(UNSEEN_FILLER + UNSEEN_CONTENT))[:, 1]
+    caught = [x >= THRESHOLD for x in prob[:len(UNSEEN_FILLER)]]
+    lost = [x >= THRESHOLD for x in prob[len(UNSEEN_FILLER):]]
+    extra = ["", "## Check set", "",
+             f"The final model on `linekeep/unseen.py`, lines written separately and never trained on: it drops "
+             f"{sum(caught)} of {len(caught)} filler lines and {sum(lost)} of {len(lost)} content lines.", "",
+             "Missed filler:", ""] + [f"- {x}" for x, c in zip(UNSEEN_FILLER, caught) if not c] + \
+            ["", "Content dropped:", ""] + [f"- {x}" for x, c in zip(UNSEEN_CONTENT, lost) if c]
+    REPORT.write_text(REPORT.read_text() + "\n".join(extra) + "\n")
+    print("\n".join(extra))
     w = m.coef_[0]
     weights = {int(i): round(float(w[i]), 4) for i in np.nonzero(np.abs(w) > 1e-4)[0]}
     OUT.write_text(
