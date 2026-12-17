@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { Check, Chevron, ListCheck, Plus } from './Icons'
 import { addTask, toggleTask, type Task } from '../data/checklist'
 
@@ -8,6 +8,26 @@ const readFold = () => { try { return localStorage.getItem(FOLD) === '1' } catch
 /** small checklist panel on the focus screen, so you can tick things off without opening the menu */
 export function FocusChecklist({ tasks, set, onOpen, reading }: { tasks: Task[]; set: (xs: Task[]) => void; onOpen: () => void; reading: boolean }) {
   const [folded, setFolded] = useState(readFold)
+  // line the panel up with the middle of the timer, not the middle of the window (the buttons under the timer push it up)
+  const [mid, setMid] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    if (reading) { setMid(null); return }
+    let ro: ResizeObserver | null = null
+    const measure = () => {
+      const el = document.querySelector('.focus .timer-wrap')
+      if (!el) return setMid(null)
+      const r = el.getBoundingClientRect()
+      setMid(Math.round(r.top + r.height / 2))
+    }
+    const el = document.querySelector('.focus .timer-wrap')
+    if (el && typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(measure); ro.observe(el) }
+    measure()
+    // the timer can still shift a bit after it fits itself to the screen, so check again shortly after
+    const t1 = window.setTimeout(measure, 300), t2 = window.setTimeout(measure, 1200)
+    window.addEventListener('resize', measure)
+    return () => { ro?.disconnect(); window.clearTimeout(t1); window.clearTimeout(t2); window.removeEventListener('resize', measure) }
+  }, [reading])
+  const pos = mid !== null ? { top: mid } : undefined
   const [draft, setDraft] = useState('')
   const [adding, setAdding] = useState(false)
   const fold = (v: boolean) => { setFolded(v); try { localStorage.setItem(FOLD, v ? '1' : '0') } catch { /* storage blocked */ } }
@@ -17,7 +37,7 @@ export function FocusChecklist({ tasks, set, onOpen, reading }: { tasks: Task[];
 
   if (folded) {
     return (
-      <button className={`focus-cl-pill glass ${reading ? 'in-reading' : ''}`} onClick={() => fold(false)} aria-label="Show checklist">
+      <button className={`focus-cl-pill glass ${reading ? 'in-reading' : ''}`} style={pos} onClick={() => fold(false)} aria-label="Show checklist">
         <ListCheck size={16} /><span>{tasks.length ? `${left} left` : 'Checklist'}</span>
       </button>
     )
@@ -30,7 +50,7 @@ export function FocusChecklist({ tasks, set, onOpen, reading }: { tasks: Task[];
         <ListCheck size={16} /><span>{tasks.length ? `${left} left` : 'Checklist'}</span>
       </button>
     )}
-    <aside className={`focus-cl glass ${reading ? 'in-reading' : ''}`} aria-label="Study checklist">
+    <aside className={`focus-cl glass ${reading ? 'in-reading' : ''}`} style={pos} aria-label="Study checklist">
       <div className="fcl-head">
         <button className="fcl-title" onClick={onOpen} title="Open the full checklist"><ListCheck size={16} /> Checklist</button>
         <small className="muted">{tasks.length ? `${done}/${tasks.length}` : ''}</small>
