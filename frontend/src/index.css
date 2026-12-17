@@ -1199,6 +1199,12 @@ kbd { font: 600 0.7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px;
 .social-or { display: flex; align-items: center; gap: 12px; margin: 0 0 2px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-soft); font-size: 0.8rem; }
 .social-or::before, .social-or::after { content: ''; flex: 1; height: 1px; background: var(--glass-border); }
 .auth-note svg { vertical-align: -2px; margin-right: 4px; }
+.email-verify { display: flex; flex-direction: column; gap: 6px; margin-top: -4px; }
+.email-verify .btn-social { padding: 8px 14px; font-size: 0.9rem; }
+.email-verify small { line-height: 1.4; }
+.email-verified { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: -4px; font-size: 0.88rem; }
+.email-verified > span { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; }
+.field input.verified { opacity: 0.85; cursor: default; }
 .field input.code-input { font-size: 1.5rem; letter-spacing: 0.4em; text-align: center; font-variant-numeric: tabular-nums; }
 .auth-row .link-btn:disabled { color: var(--ink-soft); cursor: default; text-decoration: none; }
 

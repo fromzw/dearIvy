@@ -7,9 +7,10 @@
 //   PATCH  /api/me               change name, username, birthday, photo or guardian consent
 //   POST   /api/me/password      change the password (ends the student's other sessions)
 //   DELETE /api/me               delete the account and everything stored with it
-//   GET    /api/auth/providers   which of Google sign-in are switched on
+//   GET    /api/auth/providers   is Google sign-in on, and are email codes on
 //   POST   /api/auth/social      sign in with Google
 //   POST   /api/auth/social/finish  make the account for a new social sign-in (username, birthday …)
+//   POST   /api/auth/verify-google  check a google account before using it to verify a sign-up email
 //   POST   /api/me/logins        connect Google to the signed-in account
 //   DELETE /api/me/logins/:name  disconnect one
 //   GET|PUT|DELETE /api/me/notes…, GET|PUT /api/me/learner  the student's notes and learner model (functions/lib/notes.ts)
@@ -30,6 +31,10 @@
 // the email and a DearIvy account has that email, the two are joined. Otherwise the student finishes
 // signing up (username, birthday, guardian consent) with a short-lived ticket. Accounts made this
 // way have no password until the student sets one under Account.
+//
+// You can also verify your email at sign-up by logging into Google instead of typing a code.
+// We check google says the email is verified, then link that google account to the new account
+// so "Continue with Google" works afterwards.
 
 import {
   ageFrom, birthdayProblem, CONSENT_NEEDED, emailOk, nameProblem, normEmail, normUsername, photoOk, usernameProblem,
@@ -214,12 +219,13 @@ const noteFail = (db: D1Database, key: string) => db.prepare(
                                   window_start = CASE WHEN ?2 - window_start > ?3 THEN ?2 ELSE window_start END`,
 ).bind(key, Date.now(), FAIL_WINDOW).run()
 
-/**
- * New accounts prove they own their email with a 6-digit code (when email sending is set up).
- * Without a code, one is sent and the app is asked for it; the same request with the code goes ahead.
- */
+const VERIFY_NEEDED = 'Please verify your email with Google to create an account. Press Verify email with Google under the email.'
+
+// All new accounts need a verified email (stops people making lots of accounts with fake emails).
+// No code in the request -> send one and tell the app to ask for it. Code in the request -> check it.
+// If Resend isn't set up we can't send codes, so google is the only option.
 async function needEmailCode(env: Env, db: D1Database, email: string, name: string, b: Record<string, unknown>): Promise<Response | null> {
-  if (!codesOn(env)) return null
+  if (!codesOn(env)) throw new HttpError(403, VERIFY_NEEDED, 'verify_needed')
   if (typeof b.code !== 'string' || !b.code.trim() || b.resend === true) {
     const wait = await sendCode(env, db, email, name)
     return json({ codeSent: true, email, wait }, 202)
@@ -255,16 +261,28 @@ async function signup(db: D1Database, env: Env, b: Record<string, unknown>) {
   }
 
   await checkTaken(db, { email, username })
-  const ask = await needEmailCode(env, db, email, name, b)
-  if (ask) return ask
+  // verified through google? then skip the email code
+  const google = b.verify && typeof b.verify === 'object' ? await googleForEmail(db, env, b.verify as Record<string, unknown>, email) : null
+  if (!google) {
+    const ask = await needEmailCode(env, db, email, name, b)
+    if (ask) return ask
+  }
   const salt = randomHex(16)
   const row: Row = { id, name, username, email, birthday, photo: photo as string | null, guardian_consent: consent ? 1 : 0, joined, salt, hash: await hashKey(key, salt) }
   try {
-    await db.prepare('INSERT INTO users (id, name, username, email, birthday, photo, guardian_consent, joined, salt, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(row.id, row.name, row.username, row.email, row.birthday, row.photo, row.guardian_consent, row.joined, row.salt, row.hash).run()
+    await db.batch([
+      db.prepare('INSERT INTO users (id, name, username, email, birthday, photo, guardian_consent, joined, salt, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(row.id, row.name, row.username, row.email, row.birthday, row.photo, row.guardian_consent, row.joined, row.salt, row.hash),
+      ...(google ? [db.prepare('INSERT INTO identities (provider, subject, user_id, email, created) VALUES (?, ?, ?, ?, ?)')
+        .bind(google.provider, google.subject, row.id, google.email, row.joined)] : []),
+    ])
   } catch (e) {
     // Two sign-ups racing for the same email or username: report it like the checks above.
-    if (/UNIQUE/i.test(String(e))) { await checkTaken(db, { email, username }); throw new HttpError(409, 'That email or username was just taken. Try another.') }
+    if (/UNIQUE/i.test(String(e))) {
+      await checkTaken(db, { email, username })
+      if (google && await findIdentity(db, google)) throw new HttpError(409, GOOGLE_HAS_ACCOUNT, 'provider_has_account')
+      throw new HttpError(409, 'That email or username was just taken. Try another.')
+    }
     throw e
   }
   await forgetCode(db, email)
@@ -379,6 +397,25 @@ async function addIdentity(db: D1Database, userId: string, p: SocialProfile) {
   }
 }
 
+const GOOGLE_HAS_ACCOUNT = 'That Google account already has a DearIvy account. Use Continue with Google to log in.'
+
+// google account used to verify a sign-up email. email must be verified by google, match the
+// sign-up email, and the google account can't already belong to someone else
+async function googleForEmail(db: D1Database, env: Env, b: Record<string, unknown>, email?: string): Promise<SocialProfile> {
+  const p = await verifySocial(env, b)
+  if (!p.email || !p.emailVerified) throw new HttpError(400, 'Google hasn’t confirmed the email on that account, so it can’t verify it. Use an emailed code instead.', 'email_unverified')
+  if (email && p.email !== email) throw new HttpError(400, `That Google account is ${p.email}, not ${email}. Choose the Google account for ${email}, or change the email.`, 'email_mismatch')
+  if (await findIdentity(db, p)) throw new HttpError(409, GOOGLE_HAS_ACCOUNT, 'provider_has_account')
+  return p
+}
+
+// called before sign-up so the form can show the email as verified (doesn't save anything)
+async function verifyGoogleEmail(db: D1Database, env: Env, b: Record<string, unknown>) {
+  const p = await googleForEmail(db, env, b)
+  await checkTaken(db, { email: p.email! })
+  return json({ provider: p.provider, email: p.email, name: p.name, picture: p.picture })
+}
+
 async function socialLogin(db: D1Database, env: Env, b: Record<string, unknown>) {
   const p = await verifySocial(env, b)
   const remember = b.remember !== false
@@ -453,10 +490,11 @@ async function route(db: D1Database, env: Env, req: Request, path: string): Prom
   const m = req.method
   if (path === 'auth/signup' && m === 'POST') return signup(db, env, await body(req))
   if (path === 'auth/login' && m === 'POST') return login(db, await body(req))
-  if (path === 'auth/providers' && m === 'GET') return json(providerIds(env))
+  if (path === 'auth/providers' && m === 'GET') return json({ ...providerIds(env), emailCodes: codesOn(env) })
   if (path === 'auth/reset' && m === 'POST') return resetPassword(db, env, await body(req))
   if (path === 'auth/social' && m === 'POST') return socialLogin(db, env, await body(req))
   if (path === 'auth/social/finish' && m === 'POST') return socialFinish(db, env, await body(req))
+  if (path === 'auth/verify-google' && m === 'POST') return verifyGoogleEmail(db, env, await body(req))
   if (path === 'auth/logout' && m === 'POST') {
     const token = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get('Authorization') ?? '')?.[1]
     if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(token)).run()
