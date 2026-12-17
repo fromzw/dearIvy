@@ -7,9 +7,10 @@ import { phoneSite } from '../phone/pairing'
 import { spotifyEmbed } from '../lib/spotify'
 import { powerModes, type PowerMode } from '../lib/power'
 import { alarms, askToNotify, canNotify, notifyAllowed, previewRing, unlockAudio } from '../lib/alerts'
+import { dayNames, nextReminder } from '../hooks/useStudyReminders'
 import {
-  animatedBgs, backgrounds, clockStyles, colourTemps, focusLengths, glassStyles, glows, longBreaks, longEveryChoices, modeNames, motions, overlays, reminderTimes, shortBreaks, themes,
-  type Background, type CardTiming, type Mode, type Prefs, type Theme,
+  animatedBgs, backgrounds, clampTimer, clockStyles, colourTemps, focusLengths, glassStyles, glows, longBreaks, longEveryChoices, modeNames, motions, overlays, reminderTimes, shortBreaks, themes, timerLimits,
+  type Background, type CardTiming, type Mode, type Prefs, type StudyReminder, type Theme, type TimerKey,
 } from '../prefs'
 
 const bgHint = (b: Background) => (b === 'Chrome' ? 'default · animated' : animatedBgs.includes(b) ? 'animated' : '')
@@ -42,6 +43,85 @@ function Segmented<T extends string | number>({ label, value, options, set }: { 
         {options.map(([v, text]) => (
           <button key={String(v)} role="radio" aria-checked={v === value} className={v === value ? 'on' : ''} onClick={() => set(v)}>{text}</button>
         ))}
+      </div>
+    </div>
+  )
+}
+
+// a timer choice: the usual presets plus Custom, which opens a box to type any number
+function TimerPick({ label, k, value, presets, unit, set }: { label: string; k: TimerKey; value: number; presets: number[]; unit: (n: number) => string; set: (v: number) => void }) {
+  const [custom, setCustom] = useState(!presets.includes(value))
+  const [draft, setDraft] = useState(String(value))
+  const [lo, hi] = timerLimits[k]
+  const apply = (raw: string) => { const v = clampTimer(k, Number(raw)); if (v !== null && raw.trim()) { set(v); setDraft(String(v)) } else setDraft(String(value)) }
+  return (
+    <div className="seg-group">
+      <p className="section-label">{label}</p>
+      <div className="segmented timer-seg" role="radiogroup" aria-label={label}>
+        {presets.map((v) => (
+          <button key={v} role="radio" aria-checked={!custom && v === value} className={!custom && v === value ? 'on' : ''}
+            onClick={() => { setCustom(false); set(v); setDraft(String(v)) }}>{unit(v)}</button>
+        ))}
+        <button role="radio" aria-checked={custom} className={custom ? 'on' : ''} onClick={() => setCustom(true)}>Custom</button>
+      </div>
+      {custom && (
+        <label className="timer-custom">
+          <input type="number" min={lo} max={hi} step={1} value={draft} inputMode="numeric" aria-label={`${label}, custom`}
+            onChange={(e) => setDraft(e.target.value)} onBlur={(e) => apply(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') apply((e.target as HTMLInputElement).value) }} />
+          <span className="muted small">{k === 'longEvery' ? 'intervals' : 'min'} · {lo} to {hi}</span>
+        </label>
+      )}
+    </div>
+  )
+}
+
+const allDays = [0, 1, 2, 3, 4, 5, 6]
+const daysText = (d: number[]) => d.length === 7 ? 'Every day' : d.join() === '1,2,3,4,5' ? 'Weekdays' : d.join() === '0,6' ? 'Weekends' : d.length ? d.map((x) => dayNames[x]).join(', ') : 'No days picked'
+const nextText = (d: Date | null) => {
+  if (!d) return 'No reminders on.'
+  const now = new Date()
+  const tmr = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  const day = d.toDateString() === now.toDateString() ? 'today' : d.toDateString() === tmr.toDateString() ? 'tomorrow' : d.toLocaleDateString([], { weekday: 'long' })
+  return `Next one ${day} at ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
+}
+
+// study reminders: add as many times as you want, each with its own days and a note
+function StudyReminders({ list, set, onTurnOn }: { list: StudyReminder[]; set: (xs: StudyReminder[]) => void; onTurnOn: () => void }) {
+  const [at, setAt] = useState('09:00')
+  const [label, setLabel] = useState('')
+  const change = (id: string, patch: Partial<StudyReminder>) => set(list.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+  const add = () => {
+    if (!/^\d\d:\d\d$/.test(at)) return
+    set([...list, { id: `r${Date.now().toString(36)}`, at, days: allDays, label: label.trim().slice(0, 60), on: true }].sort((a, b) => a.at.localeCompare(b.at)))
+    setLabel('')
+    onTurnOn()
+  }
+  return (
+    <div className="study-reminders">
+      <div><span>Study reminders</span><small>Pick your own times and Ivy tells you when it’s time to study. Add as many as you like. {nextText(nextReminder(list))}</small></div>
+      {list.map((r) => (
+        <div key={r.id} className={`sr-row ${r.on ? '' : 'off'}`}>
+          <input type="time" className="site-input sr-time" value={r.at} aria-label="Reminder time"
+            onChange={(e) => { if (e.target.value) change(r.id, { at: e.target.value }) }} />
+          <input className="site-input sr-label" placeholder="Note (optional)" value={r.label} maxLength={60} aria-label="Reminder note"
+            onChange={(e) => change(r.id, { label: e.target.value })} />
+          <span className="sr-days" role="group" aria-label={`Days: ${daysText(r.days)}`}>
+            {allDays.map((d) => {
+              const on = r.days.includes(d)
+              return <button key={d} className={`chip ${on ? 'on' : ''}`} aria-pressed={on} title={dayNames[d]}
+                onClick={() => change(r.id, { days: on ? r.days.filter((x) => x !== d) : [...r.days, d].sort() })}>{dayNames[d][0]}</button>
+            })}
+          </span>
+          <button className={`toggle ${r.on ? 'on' : ''}`} role="switch" aria-checked={r.on} aria-label={`Reminder at ${r.at}`} onClick={() => change(r.id, { on: !r.on })}><span /></button>
+          <button className="link-btn" aria-label={`Delete reminder at ${r.at}`} onClick={() => set(list.filter((x) => x.id !== r.id))}>Delete</button>
+        </div>
+      ))}
+      <div className="sr-row sr-new">
+        <input type="time" className="site-input sr-time" value={at} onChange={(e) => setAt(e.target.value)} aria-label="New reminder time" />
+        <input className="site-input sr-label" placeholder="Note, e.g. maths revision (optional)" value={label} maxLength={60} aria-label="New reminder note"
+          onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
+        <button className="btn btn-accent sm" onClick={add}>Add reminder</button>
       </div>
     </div>
   )
@@ -167,14 +247,10 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         ))}
       </div>
       <div className="seg-row">
-        <Segmented label="Focus length" value={prefs.focusMin} set={(v) => set({ focusMin: v })}
-          options={focusLengths.map((m) => [m, `${m} min`])} />
-        <Segmented label="Short break" value={prefs.shortMin} set={(v) => set({ shortMin: v })}
-          options={shortBreaks.map((m) => [m, `${m} min`])} />
-        <Segmented label="Long break" value={prefs.longMin} set={(v) => set({ longMin: v })}
-          options={longBreaks.map((m) => [m, `${m} min`])} />
-        <Segmented label="Long break after" value={prefs.longEvery} set={(v) => set({ longEvery: v })}
-          options={longEveryChoices.map((n) => [n, `${n} intervals`])} />
+        <TimerPick label="Focus length" k="focusMin" value={prefs.focusMin} presets={focusLengths} unit={(m) => `${m} min`} set={(v) => set({ focusMin: v })} />
+        <TimerPick label="Short break" k="shortMin" value={prefs.shortMin} presets={shortBreaks} unit={(m) => `${m} min`} set={(v) => set({ shortMin: v })} />
+        <TimerPick label="Long break" k="longMin" value={prefs.longMin} presets={longBreaks} unit={(m) => `${m} min`} set={(v) => set({ longMin: v })} />
+        <TimerPick label="Long break after (intervals)" k="longEvery" value={prefs.longEvery} presets={longEveryChoices} unit={(n) => `${n}`} set={(v) => set({ longEvery: v })} />
         <Segmented<CardTiming> label="Show study cards" value={prefs.cardTiming} set={(v) => set({ cardTiming: v })}
           options={[['after', 'After focus'], ['now', 'Right away'], ['session', 'End of session']]} />
         <Segmented label="Daily review limit" value={prefs.dailyReviews} set={(v) => set({ dailyReviews: v })}
@@ -203,6 +279,8 @@ export function Settings({ prefs, set, saveError, quiet = 'web' }: { prefs: Pref
         {prefs.reviewReminders && (
           <Segmented label="Remind me at" value={prefs.reminderAt} set={(v) => set({ reminderAt: v })} options={reminderTimes.map((t) => [t, t])} />
         )}
+        <StudyReminders list={prefs.studyReminders} set={(studyReminders) => set({ studyReminders })}
+          onTurnOn={() => { unlockAudio(); void askToNotify().then(() => setAsked((n) => n + 1)) }} />
         <Toggle label="Mute notifications during focus" on={prefs.muteNotifs} set={(v) => set({ muteNotifs: v })}
           sub={quiet === 'web' ? 'Works in the desktop app. On a phone, turn on Do Not Disturb yourself.' : isMac() ? 'Turns on a Focus while the timer runs, and off again after' : 'Hides notification pop-ups while the timer runs, then brings them back'} />
         {prefs.muteNotifs && quiet === 'needs-setup' && (

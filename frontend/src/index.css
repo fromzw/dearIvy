@@ -1702,3 +1702,39 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
 .slide-prose p.formula { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1rem; padding: 8px 14px; border-radius: 10px; background: rgba(40, 60, 50, 0.05); display: inline-block; }
 .prose-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
 .prose-foot small { color: var(--ink-soft); font-size: 0.78rem; display: inline-flex; align-items: center; gap: 6px; }
+
+/* custom timer box */
+.timer-custom { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.timer-custom input { width: 84px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--glass-border); background: var(--tile); font-size: 0.9rem; color: inherit; }
+
+/* study reminders in settings */
+.study-reminders { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; border-top: 1px solid var(--glass-border); }
+.study-reminders > div:first-child { display: flex; flex-direction: column; }
+.study-reminders small { color: var(--ink-soft); font-size: 0.8rem; }
+.sr-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sr-row.off .sr-time, .sr-row.off .sr-label, .sr-row.off .sr-days { opacity: 0.45; }
+.sr-row .sr-time { width: 120px; color: inherit; }
+.sr-row .sr-label { width: auto; flex: 1 1 160px; min-width: 140px; color: inherit; }
+.sr-days { display: flex; gap: 4px; }
+.sr-days .chip { padding: 5px 0; width: 30px; font-size: 0.76rem; text-align: center; }
+.sr-new { padding-top: 4px; }
+
+/* study checklist page */
+.checklist { display: flex; flex-direction: column; gap: 14px; }
+.cl-add { display: flex; gap: 10px; }
+.cl-add .site-input { flex: 1; width: auto; color: inherit; }
+.cl-progress { display: flex; align-items: center; gap: 12px; }
+.cl-progress .bar { flex: 1; }
+.cl-progress .bar > span { transition: width 0.4s var(--ease); }
+.cl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.cl-list li { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-top: 1px solid var(--glass-border); }
+.cl-list li:first-child { border-top: none; }
+.cl-tick { width: 22px; height: 22px; flex: none; border-radius: 7px; border: 1.5px solid var(--ink-soft); display: grid; place-items: center; transition: background 0.2s; }
+.cl-tick.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.cl-text { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: text; }
+.cl-list li.done .cl-text { text-decoration: line-through; color: var(--ink-soft); }
+.cl-edit { flex: 1; width: auto; color: inherit; }
+.cl-actions { display: flex; gap: 6px; flex: none; opacity: 0.6; }
+.cl-list li:hover .cl-actions, .cl-actions:focus-within { opacity: 1; }
+.cl-actions button:disabled { opacity: 0.3; }
+.segmented.timer-seg button { min-width: 0; padding: 10px 4px; font-size: 0.84rem; }
