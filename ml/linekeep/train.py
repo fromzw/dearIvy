@@ -3,8 +3,8 @@
     python -m linekeep.train          (from ml/)
 
 Data: content lines from 13 groups (linekeep/content.py) labelled KEEP, and templated filler
-(linekeep/filler.py) labelled DROP. Evaluation is leave-one-subject-out: the model is trained on twelve
-subjects and tested on the thirteenth, with fresh filler each time. The final model is trained on
+(linekeep/filler.py) labelled DROP. Evaluation is leave-one-subject-out: the model is trained on all subjects
+but one and tested on that one, with fresh filler each time. The final model is trained on
 everything and exported to frontend/src/lib/lineModel.weights.ts.
 """
 from __future__ import annotations
@@ -21,14 +21,15 @@ from .content import CONTENT
 from .features import DIM, hashed
 from .filler import filler
 from .unseen import UNSEEN_CONTENT, UNSEEN_FILLER
+from .holdout import HOLDOUT_CONTENT, HOLDOUT_FILLER
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "frontend" / "src" / "lib" / "lineModel.weights.ts"
 REPORT = ROOT / "ml" / "reports" / "linekeep_results.md"
 warnings.filterwarnings("ignore", category=FutureWarning)
 THRESHOLD = 0.85  # a line is dropped only when the model is this sure it is filler
-C = 2.0
-TRAIN_FILLER = 900  # filler lines per training fold (the templates cover ten kinds of filler)
+C = 4.0
+TRAIN_FILLER = 2000  # filler lines per training fold (the templates cover fifteen kinds of filler)
 
 
 def matrix(lines: list[str]) -> csr_matrix:
@@ -128,6 +129,12 @@ def main() -> None:
              f"{sum(caught)} of {len(caught)} filler lines and {sum(lost)} of {len(lost)} content lines.", "",
              "Missed filler:", ""] + [f"- {x}" for x, c in zip(UNSEEN_FILLER, caught) if not c] + \
             ["", "Content dropped:", ""] + [f"- {x}" for x, c in zip(UNSEEN_CONTENT, lost) if c]
+    prob = m.predict_proba(matrix(HOLDOUT_FILLER + HOLDOUT_CONTENT))[:, 1]
+    h_caught = sum(x >= THRESHOLD for x in prob[:len(HOLDOUT_FILLER)])
+    h_lost = sum(x >= THRESHOLD for x in prob[len(HOLDOUT_FILLER):])
+    extra += ["", "## Held-out set", "",
+              f"On `linekeep/holdout.py`, written before tuning and only used to score the final model: it drops "
+              f"{h_caught} of {len(HOLDOUT_FILLER)} filler lines and {h_lost} of {len(HOLDOUT_CONTENT)} content lines."]
     REPORT.write_text(REPORT.read_text() + "\n".join(extra) + "\n")
     print("\n".join(extra))
     w = m.coef_[0]

@@ -35,7 +35,7 @@ UNSEEN_FILLER = [
     "Ref: Laudon & Laudon, Ch. 5",
     "[1]",
     "12 | Software Quality Assurance",
-    "Software Quality Assurance | 12",
+    "Introduction to Programming | 12",
     "PART TWO",
     "Slide 23 of 41",
     "p. 118",

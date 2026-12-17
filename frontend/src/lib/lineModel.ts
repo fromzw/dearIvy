@@ -1,8 +1,12 @@
 // DearIvy's line filter: a small model of our own, trained in ml/linekeep, that tells a line worth studying
-// from filler (links, layout labels like "WORKED EXAMPLE", memory-aid questions, page furniture). It runs on
+// from filler (links, layout labels like "WORKED EXAMPLE", memory-aid questions, page furniture, course admin,
+// classroom prompts, headers and credits). It runs on
 // the device, so it works offline and costs nothing. The features match ml/linekeep/features.py exactly.
 import { LINE_MODEL } from './lineModel.weights.ts'
 
+const STOP_WORDS = new Set(['the', 'a', 'an', 'is', 'are', 'was', 'were', 'of', 'to', 'in', 'and', 'or', 'for', 'by', 'on', 'with', 'that', 'it',
+  'as', 'be', 'from', 'its', 'this', 'each', 'than', 'into', 'between', 'not', 'only', 'can', 'when', 'which', 'has', 'have'])
+const TITLES = new Set(['dr', 'prof', 'mr', 'ms', 'mrs', 'assoc', 'puan', 'encik'])
 const QUESTION_WORDS = new Set(['can', 'is', 'does', 'do', 'will', 'how', 'what', 'who', 'why', 'where', 'when', 'should', 'could', 'would', 'which'])
 const encoder = new TextEncoder()
 
@@ -29,8 +33,13 @@ export function lineFeatures(raw: string): string[] {
   const last = chars[chars.length - 1] ?? ''
   const f = toks.map((t) => `w:${t}`)
   for (let i = 0; i + 1 < toks.length; i++) f.push(`b:${toks[i]}_${toks[i + 1]}`)
+  // The start and end of each longer word, only in lines of three or more words (see ml/linekeep/features.py).
+  if (words.length >= 3) {
+    for (const t of toks) if (t.length >= 5) f.push(`c:^${t.slice(0, 3)}`, `c:${t.slice(-3)}$`)
+  }
+  f.push(`stop:${Math.min(toks.filter((t) => STOP_WORDS.has(t)).length, 3)}`)
   f.push(`n:${Math.min(words.length, 12)}`)
-  f.push(`end:${last === '?' ? '?' : last === '.' ? '.' : last === ':' ? ':' : /[\p{L}\p{N}]/u.test(last) ? 'a' : 'o'}`)
+  f.push(`end:${last === '?' ? '?' : last === '!' ? '!' : last === '.' ? '.' : last === ':' ? ':' : /[\p{L}\p{N}]/u.test(last) ? 'a' : 'o'}`)
   f.push(`cap:${Math.min(Math.floor(upper * 4), 3)}`)
   f.push(`dig:${Math.min(Math.floor(digits * 8), 3)}`)
   if (toks.length) f.push(`first:${toks[0]}`)
@@ -49,6 +58,8 @@ export function lineFeatures(raw: string): string[] {
       }
     }
   }
+  if (toks.slice(0, 2).some((t) => TITLES.has(t))) f.push('person')
+  if (/^(p|pg|pp|page|pages|slide|slides)\.?\s*\d/i.test(line) || /\b(p|pg|pp)\.\s*\d+$/i.test(line)) f.push('pageref')
   if (toks.length && QUESTION_WORDS.has(toks[0])) f.push('starts_q')
   return f
 }
