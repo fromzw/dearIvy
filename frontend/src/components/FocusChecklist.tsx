@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react'
-import { Check, Chevron, ListCheck, Plus } from './Icons'
+import { Check, Chevron, ListCheck, Minus, Plus } from './Icons'
 import { addTask, toggleTask, type Task } from '../data/checklist'
 
 const FOLD = 'dearivy.checklistFolded'
@@ -35,10 +35,13 @@ export function FocusChecklist({ tasks, set, onOpen, reading, quoteShown }: { ta
   const left = tasks.length - done
   const add = () => { if (draft.trim()) set(addTask(tasks, draft)); setDraft(''); setAdding(false) }
 
+  // folded: a pill that looks like the hidden quote's pill, right under it
+  const pillText = tasks.length ? `${left} left` : ''
   if (folded) {
     return (
-      <button className={`focus-cl-pill glass ${reading ? 'in-reading' : ''}`} style={at ? { top: at.top } : undefined} onClick={() => fold(false)} aria-label="Show checklist">
-        <ListCheck size={16} /><span>{tasks.length ? `${left} left` : 'Checklist'}</span>
+      <button className={`focus-cl-pill quote-pill glass ${reading ? 'in-reading' : ''}`} style={at ? { top: at.top } : undefined} onClick={() => fold(false)}
+        aria-expanded={false} aria-label="Show checklist" title="Show checklist">
+        <span className="quote-dot" />Checklist{pillText && <span className="fcl-pill-count">{pillText}</span>}<Chevron size={14} />
       </button>
     )
   }
@@ -46,15 +49,15 @@ export function FocusChecklist({ tasks, set, onOpen, reading, quoteShown }: { ta
     <>
     {reading && (
       // when the reading sheet leaves no room beside it, a pill that opens the full checklist instead
-      <button className="focus-cl-pill glass in-reading fcl-narrow" style={at ? { top: at.top } : undefined} onClick={onOpen} aria-label="Open checklist">
-        <ListCheck size={16} /><span>{tasks.length ? `${left} left` : 'Checklist'}</span>
+      <button className="focus-cl-pill quote-pill glass in-reading fcl-narrow" style={at ? { top: at.top } : undefined} onClick={onOpen} aria-label="Open checklist">
+        <span className="quote-dot" />Checklist{pillText && <span className="fcl-pill-count">{pillText}</span>}<Chevron size={14} />
       </button>
     )}
     <aside className={`focus-cl glass ${reading ? 'in-reading' : ''}`} style={pos} aria-label="Study checklist">
       <div className="fcl-head">
         <button className="fcl-title" onClick={onOpen} title="Open the full checklist"><ListCheck size={16} /> Checklist</button>
         <small className="muted">{tasks.length ? `${done}/${tasks.length}` : ''}</small>
-        <button className="link-btn fcl-fold" onClick={() => fold(true)} aria-label="Hide checklist"><Chevron size={14} /></button>
+        <button className="icon-btn plain sm quote-hide" onClick={() => fold(true)} aria-expanded aria-label="Hide checklist" title="Hide checklist"><Minus size={16} /></button>
       </div>
       {tasks.length > 0 && <span className="bar fcl-bar"><span style={{ width: `${(done / tasks.length) * 100}%` }} /></span>}
       <ul className="fcl-list">
