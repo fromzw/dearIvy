@@ -2,7 +2,7 @@
 
     python -m linekeep.train          (from ml/)
 
-Data: content lines from 13 groups (linekeep/content.py) labelled KEEP, and templated filler
+Data: content lines from 24 subjects (linekeep/content.py) labelled KEEP, and templated filler
 (linekeep/filler.py) labelled DROP. Evaluation is leave-one-subject-out: the model is trained on all subjects
 but one and tested on that one, with fresh filler each time. The final model is trained on
 everything and exported to frontend/src/lib/lineModel.weights.ts.

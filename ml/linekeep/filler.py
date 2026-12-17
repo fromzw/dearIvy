@@ -11,7 +11,8 @@ SITES = ["https://www.geeksforgeeks.org/{}", "http://example.edu/notes/{}", "www
 SLUGS = ["quality", "paging", "tcp-handshake", "normal-forms", "a1b2c3", "x7Yk2", "chapter-9", "supply_demand"]
 LABELS = ["Operation", "Revision", "Transition", "Correctness", "Reliability", "Efficiency", "Integrity", "Usability", "Maintainability", "Flexibility", "Testability", "Portability", "Reusability", "Interoperability", "Security", "Speed", "Cost", "Scope"]
 AIDS = ["Can I use it?", "Can I change it?", "Can I move it?", "Does it do what I want?", "Does it work every time?", "Will it run on my hardware?", "Is it secure?", "Can I fix it?", "Can I test it?", "Can I reuse it?", "Can it talk to other systems?", "Is it easy to learn?", "How fast is it?", "What does it cost?"]
-LAYOUT = ["WORKED EXAMPLE", "WORKED CASE", "Step or input Interpretation Result or implication", "Input Process Output", "Example", "Example:", "Note:", "Notes", "Activity {n}", "Exercise {n}", "Figure {n}.{m}", "Table {n}.{m}", "Fig. {n}", "Source: Author's own", "(continued)", "Continued on next page", "See next slide", "Refer to the textbook, p. {p}", "Answer", "Answer:", "Solution", "Key", "Summary table", "Column A Column B", "Term Meaning Example", "Factor Question Example"]
+LAYOUT = ["WORKED EXAMPLE", "WORKED CASE", "Step or input Interpretation Result or implication", "Input Process Output", "Example", "Example:", "Note:", "Notes", "Activity {n}", "Exercise {n}", "Figure {n}.{m}", "Table {n}.{m}", "Fig. {n}", "Source: Author's own", "(continued)", "Continued on next page", "See next slide", "Refer to the textbook, p. {p}", "Answer", "Answer:", "Solution", "Key", "Summary table", "Column A Column B", "Term Meaning Example", "Factor Question Example",
+          "NOTE:", "RESULT:", "Result:", "OUTPUT:", "Output :", "Input:", "Basic idea:", "Continued:", "Continue.", "Example {n}:", "Sample output:", "Expected output:"]
 FURNITURE = ["{p}", "Page {p}", "Page {p} of {q}", "Slide {p}", "- {p} -", "{p} / {q}", "Thank you", "Thank you!", "Any questions?", "Questions?", "Q&A", "End of chapter", "End of Chapter {n}", "The end", "Click to add text", "Click to edit Master title style", "Insert your text here", "© {y} Pearson Education, Inc.", "Copyright {y} McGraw-Hill", "All rights reserved", "Scan the QR code to join the quiz", "Open Kahoot and enter the PIN", "Download the slides from the LMS", "Reading: Pressman Chapter {n}", "Week {n}", "Lecture {n}", "Prepared by {name}", "Email: {email}", "{email}", "Updated {d}/{n}/{y}", "Version {n}.{m}", "Last revised {y}"]
 # Course admin, classroom prompts, headers and credits: lines about running the class, not the subject.
 ADMIN = ["Office hours: {day} {h}-{h2}pm", "Consultation: by appointment", "Consultation hours: {day} {h}-{h2}pm, Room {n}-{p}", "Room {n}-{p}, Block {blk}",
@@ -48,7 +49,9 @@ GREET = ["Welcome!", "Welcome back", "Good morning everyone", "Hello class", "Se
 NAV = ["Next lecture: {course}", "Next week: Chapter {n}", "Coming up: {course}", "Up next", "Last week", "From last week", "Previously",
        "End of topic {n}", "End of lecture {n}", "End of part {n}", "Part {n} of {s}", "Section {n}.{m}", "Appendix {blk}", "Back to contents",
        "Go to slide {p}", "Refer to slide {p}", "Refer to tutorial {n}", "See page {p}", "pg {p}", "pp. {p}-{q}", "p. {p}", "Textbook p. {p}",
-       "Read pages {p} to {q}", "Ch. {n}, pp. {p}-{q}"]
+       "Read pages {p} to {q}", "Ch. {n}, pp. {p}-{q}",
+       # A slide title repeated on the slides that carry on a step of a lab or lecture.
+       "{n}. {section}", "{n}. {section}…", "{n}. {section} …", "{n}. {section}...", "{section} (cont.)", "{section} (continued)", "{section} ({m}/{q9})"]
 PLACE = ["[Image]", "[diagram]", "(image)", "Picture here", "Insert image", "Insert chart here", "Add a diagram here", "Placeholder",
          "Lorem ipsum dolor sit amet", "TBC", "TBA", "To be updated", "Under construction", "Draft", "DRAFT - not final", "Version {n}",
          "...", "---", "***", "* * *", "###", "•", "-", "=", "~"]
@@ -60,6 +63,8 @@ FACULTIES = ["Computing and Information Technology", "Accountancy, Finance and B
 UNIS = ["TAR UMT", "Tunku Abdul Rahman University of Management and Technology", "University of Malaya", "Sunway University", "Taylor's University", "UTAR"]
 COURSES = ["Software Quality Assurance", "Operating Systems", "Computer Networks", "Database Management", "Principles of Economics", "Financial Accounting", "Introduction to Psychology", "Statistics"]
 AUTHORS = ["Pressman", "Silberschatz", "Kurose and Ross", "Elmasri", "Mankiw", "Kotler", "Gravetter", "Laudon"]
+SECTIONS = ["Set Up the Project", "Login Screen", "Cart Page", "Seed the Data", "Build the Menu", "Search Form", "Profile Page", "Deploy the App",
+            "Add Validation", "Settings Screen", "Key Terms", "Background", "Learning Outcomes", "Review", "Case Study"]
 STOCK = ["Freepik", "Shutterstock", "Pixabay", "Pexels", "Unsplash", "Flaticon", "Google Images", "Wikimedia Commons"]
 LINKS = ["{site}", "Source: {site}", "Available at: {site}", "Retrieved from {site}", "Watch: {site}", "Read more: {site}", "Link: {site}", "[{n}] {site}", "({site})"]
 
@@ -71,7 +76,7 @@ def _fill(t: str, r: random.Random) -> str:
     h = r.randint(1, 4)
     return t.format(day=r.choice(DAYS), h=h, h2=h + r.randint(1, 2), blk=r.choice("ABCDKLM"), fac=r.choice(FACULTIES), uni=r.choice(UNIS),
                     course=r.choice(COURSES), author=r.choice(AUTHORS), stock=r.choice(STOCK), tok=tok, y2=r.choice([2024, 2025, 2026, 2027]),
-                    n=r.randint(1, 12), m=r.randint(1, 9), p=r.randint(1, 60), q=r.randint(60, 90), y=r.choice([2023, 2024, 2025, 2026]),
+                    n=r.randint(1, 12), m=r.randint(1, 9), q9=r.randint(2, 9), section=r.choice(SECTIONS), p=r.randint(1, 60), q=r.randint(60, 90), y=r.choice([2023, 2024, 2025, 2026]),
                     s=r.randint(1, 3), code=r.choice(CODES), name=r.choice(NAMES), email=email, site=site, d=r.randint(1, 28))
 
 

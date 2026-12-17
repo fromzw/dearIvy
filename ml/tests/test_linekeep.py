@@ -14,7 +14,7 @@ def test_hashed_features_fit_the_model():
 
 
 def test_data_has_every_subject_and_kind_of_filler():
-    assert len(CONTENT) == 21 and all(len(v) >= 15 for v in CONTENT.values())
+    assert len(CONTENT) == 24 and all(len(v) >= 15 for v in CONTENT.values())
     assert {k for k, _ in filler(1000)} == {"aid", "layout", "furniture", "link", "admin", "classroom", "header", "rights", "scaffold", "short",
                                        "online", "greet", "nav", "place", "staff"}
 
