@@ -33,6 +33,8 @@ import { useFocusGuard } from './hooks/useFocusGuard'
 import { laptopGuardActive, needsPhone, phoneFree as isPhoneFree } from './hooks/guardRules'
 import { usePresence } from './hooks/usePresence'
 import { useReviewReminder } from './hooks/useReviewReminder'
+import { useStudyReminders } from './hooks/useStudyReminders'
+import { loadTasks, saveTasks, type Task } from './data/checklist'
 import { askToNotify, chime, notify, ring, unlockAudio } from './lib/alerts'
 import { useInstallPrompt } from './hooks/useInstallPrompt'
 import { defaultSettings, usePomodoro, type Phase } from './hooks/usePomodoro'
@@ -42,6 +44,7 @@ import { deckFrom, LectureMode } from './modes/LectureMode'
 import { ReviewMode } from './modes/ReviewMode'
 import { Account } from './pages/Account'
 import { Dashboard, dashboardTitle } from './pages/Dashboard'
+import { Checklist } from './pages/Checklist'
 import { NotesCards } from './pages/NotesCards'
 import { PhoneFocus } from './pages/PhoneFocus'
 import { AWAY_UNPAIR_MS, HEARTBEAT_MS, PHONE_SILENT_MS, listenLink, newChannel, sendGone, sendLeft, sendPong, sendRemember, sendEnded, sendState, sendUnpaired, type LinkState } from './phone/link'
@@ -79,7 +82,7 @@ const moodHints: Partial<Record<IvyMood, string>> = {
 }
 
 const pageTitles: Record<Page, string> = {
-  dashboard: 'Dashboard', notes: 'Notes & cards', reports: 'This week', phone: 'Phone focus mode', settings: 'Settings', account: 'Account',
+  dashboard: 'Dashboard', checklist: 'Study checklist', notes: 'Notes & cards', reports: 'This week', phone: 'Phone focus mode', settings: 'Settings', account: 'Account',
 }
 
 /** Words in a part, a picture counting as a short paragraph, for its estimated reading time. */
@@ -542,6 +545,12 @@ export default function App() {
   // Review reminders (E3): once a day at the student's time, when cards are due. Not during a focus interval.
   const dueTimes = useMemo(() => Object.values(learner.cards).map((c) => c.memory.due).sort((a, b) => a - b), [learner.cards])
   const [remind, dismissRemind] = useReviewReminder(prefs.reviewReminders, prefs.reminderAt, dueNow.length, dueTimes, timer.running && timer.phase === 'focus')
+  // own study reminders from settings, as many as the student wants
+  const [studyRemind, dismissStudyRemind] = useStudyReminders(prefs.studyReminders, timer.running && timer.phase === 'focus')
+  // study checklist
+  const [tasks, setTasksState] = useState<Task[]>(loadTasks)
+  const setTasks = useCallback((xs: Task[]) => { setTasksState(xs); saveTasks(xs) }, [])
+  const tasksLeft = tasks.filter((t) => !t.done).length
 
   const sub = activeNote.subChapters[subIdx] ?? activeNote.subChapters[0]
   // Count reading time while the part is open, the page is on screen and the student is in it.
@@ -678,7 +687,7 @@ export default function App() {
         </button>
         <span className="brand display"><IvyMark mood={effMood} size={22} /> DearIvy</span>
         {menuOpen && <Menu page={page} onPick={openPage} onClose={closeMenuCb}
-          notes={{ notes: `${library.length} note${library.length === 1 ? '' : 's'}`, phone: 'Pair', reports: 'Weekly', account: user ? user.name.split(/\s+/)[0] : 'Log in' }}
+          notes={{ checklist: tasks.length ? `${tasksLeft} left` : undefined, notes: `${library.length} note${library.length === 1 ? '' : 's'}`, phone: 'Pair', reports: 'Weekly', account: user ? user.name.split(/\s+/)[0] : 'Log in' }}
           locked={menuLocked}
           onInstall={installer.canInstall ? () => { setMenuOpen(false); void installer.install() } : undefined} />}
       </div>
@@ -688,7 +697,7 @@ export default function App() {
 
       {/* Zone 3: the centre holds only the current task */}
       <main className={`centre ${page || gated ? 'has-panel' : ''}`}>
-        {page && menuLocked ? (
+        {page && menuLocked && page !== 'checklist' ? (
           <Panel key="locked" title={pageTitles[page]} onClose={() => setPage(null)}>
             <div className="settings-locked" role="status">
               <Lock size={34} />
@@ -701,6 +710,7 @@ export default function App() {
           <Panel key={page} title={page === 'dashboard' ? dashboardTitle(new Date().getHours(), user?.name) : pageTitles[page]} onClose={() => { setPage(null); setAlert(false) }} wide={page === 'settings' || page === 'phone'}>
             {page === 'dashboard' && <Dashboard topics={topics} week={week} reviewsDue={dueNow.length} onReview={() => goMode('review')} parts={partsDone}
               learner={learner} questionOf={(id) => questionById.get(id)} />}
+            {page === 'checklist' && <Checklist tasks={tasks} set={setTasks} onFocus={() => { setPage(null); goMode('focus'); if (!timer.running) timer.start() }} />}
             {page === 'notes' && <NotesCards user={user} setUser={setUser} onStudy={studyMaterial} onLecture={lectureMaterial} onAccount={() => setPage('account')} />}
             {page === 'reports' && <Reports week={week} />}
             {page === 'phone' && phoneCode && <PhoneFocus code={phoneCode} paired={phonePaired} guardOn={prefs.guardOn} remembered={rememberedPhones} currentKey={phoneKey}
@@ -768,8 +778,19 @@ export default function App() {
         <div key={hint} className="ivy-hint glass" role="status"><IvyMark mood={effMood} size={16} /> <span><b>Ivy</b> · {hint[0].toUpperCase() + hint.slice(1)}</span></div>
       )}
 
+      {/* Study reminder, the student's own times */}
+      {studyRemind && !page && !popup && (
+        <div className="remind-toast glass" role="status">
+          <IvyMark mood="welcome" size={18} />
+          <span><b>Ivy</b> · {studyRemind.label ? <>Time to study: {studyRemind.label.replace(/[.!?]+$/, '')}.</> : 'It’s study time!'}{tasksLeft ? ` ${tasksLeft} thing${tasksLeft === 1 ? '' : 's'} left on your checklist.` : ''}</span>
+          <button className="btn btn-accent sm" onClick={() => { dismissStudyRemind(); goMode('focus'); if (!timer.running) timer.start() }}>Start focus</button>
+          {tasks.length > 0 && <button className="btn btn-ghost sm" onClick={() => { dismissStudyRemind(); setPage('checklist') }}>Checklist</button>}
+          <button className="btn btn-ghost sm" onClick={dismissStudyRemind}>Later</button>
+        </div>
+      )}
+
       {/* Review reminder (E3) */}
-      {remind > 0 && !page && !gated && !popup && mode !== 'review' && (
+      {!studyRemind && remind > 0 && !page && !gated && !popup && mode !== 'review' && (
         <div className="remind-toast glass" role="status">
           <IvyMark mood="welcome" size={18} />
           <span><b>Ivy</b> · {remind} card{remind === 1 ? ' is' : 's are'} due for review today.</span>

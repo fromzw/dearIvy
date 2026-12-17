@@ -1,6 +1,7 @@
 import { fontPairs, type FontPair } from './fonts'
 import { powerModes, type PowerMode } from './lib/power'
 import { alarms, type Alarm } from './lib/alerts'
+import { clampTimer, cleanReminders, timerLimits, type StudyReminder, type TimerKey } from './lib/studyRules'
 
 // The student's appearance and study settings (STUDY_SETTINGS in the ERD).
 export const themes = {
@@ -43,7 +44,9 @@ export type CardTiming = 'after' | 'now' | 'session'
 export type Mode = 'focus' | 'lecture' | 'review' | 'ivy'
 // The modes a student can give their look to. Modes left out use a plain dark background (Lecture stays light).
 export const modeNames: [Mode, string][] = [['focus', 'Focus'], ['lecture', 'Lecture'], ['review', 'Review'], ['ivy', 'Ivy']]
-export type Page = 'dashboard' | 'notes' | 'reports' | 'phone' | 'settings' | 'account'
+export type Page = 'dashboard' | 'checklist' | 'notes' | 'reports' | 'phone' | 'settings' | 'account'
+
+export type { StudyReminder } from './lib/studyRules'
 
 export interface Prefs {
   theme: Theme
@@ -57,6 +60,7 @@ export interface Prefs {
   alarm: Alarm // the one ringtone for when focus starts, a break starts and the session ends, or Off
   reviewReminders: boolean // remind once a day when cards are due (E3)
   reminderAt: string // the time of day for the review reminder, HH:MM
+  studyReminders: StudyReminder[] // own times to be told to study, can have lots
   cardTiming: CardTiming
   dailyReviews: number // the daily review target (FR13): most cards in a day's review queue
   reduceTransparency: boolean
@@ -90,9 +94,11 @@ export const longBreaks = [10, 15, 20, 30]
 export const longEveryChoices = [2, 3, 4, 5, 6]
 export const reminderTimes = ['08:00', '13:00', '17:00', '19:00', '21:00']
 
+export { timerLimits, clampTimer, type TimerKey } from './lib/studyRules'
+
 export const defaultPrefs: Prefs = {
   theme: 'Ivy', bg: 'Chrome', styleModes: ['focus', 'review', 'ivy'], focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4,
-  breakAlerts: true, alarm: 'Bell', reviewReminders: true, reminderAt: '19:00', cardTiming: 'after', dailyReviews: 50,
+  breakAlerts: true, alarm: 'Bell', reviewReminders: true, reminderAt: '19:00', studyReminders: [], cardTiming: 'after', dailyReviews: 50,
   reduceTransparency: false, guardOn: true, musicInBreaks: false, spotify: false, spotifyUrl: null,
   customBg: null, bgDim: 35, bgBlur: 6, splash: true, font: 'Classic', muteNotifs: true, phoneSite: null,
   motion: 'Calm', glass: 'Frosted', corners: 'Soft', glow: 'Soft', overlay: 'None', clock: 'Ring', accentShift: false, power: 'Auto',
@@ -124,10 +130,9 @@ export function loadPrefs(): Prefs {
     if (!powerModes.includes(p.power)) p.power = defaultPrefs.power
     if (!colourTemps.includes(p.colourTemp)) p.colourTemp = defaultPrefs.colourTemp
     if (typeof p.showQuote !== 'boolean') p.showQuote = defaultPrefs.showQuote
-    if (!focusLengths.includes(p.focusMin)) p.focusMin = defaultPrefs.focusMin
-    if (!shortBreaks.includes(p.shortMin)) p.shortMin = defaultPrefs.shortMin
-    if (!longBreaks.includes(p.longMin)) p.longMin = defaultPrefs.longMin
-    if (!longEveryChoices.includes(p.longEvery)) p.longEvery = defaultPrefs.longEvery
+    // any whole number in range is fine now, not just the preset ones
+    for (const k of Object.keys(timerLimits) as TimerKey[]) p[k] = clampTimer(k, Number(p[k])) ?? defaultPrefs[k]
+    p.studyReminders = cleanReminders(p.studyReminders)
     if (typeof p.breakAlerts !== 'boolean') p.breakAlerts = defaultPrefs.breakAlerts
     if (typeof p.reviewReminders !== 'boolean') p.reviewReminders = defaultPrefs.reviewReminders
     if (!reminderTimes.includes(p.reminderAt)) p.reminderAt = defaultPrefs.reminderAt
