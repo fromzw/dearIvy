@@ -1765,3 +1765,18 @@ span.pt-awake { cursor: default; max-width: 60vw; line-height: 1.35; }
 @media (max-width: 860px) { .focus-cl, .focus-cl-pill { display: none; } }
 @media (min-width: 1301px) { .fcl-narrow { display: none; } }
 .z-tl > .icon-btn { position: relative; }
+
+/* one hover effect for every floating card and button: lift 2px, deeper shadow, faint accent ring */
+:root { --lift-shadow: 0 16px 44px rgba(0,0,0,0.26), 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+.z-bc, .mini-timer, .strip > .glass.icon-btn, .btn { transition: background 0.2s, transform 0.4s var(--ease), box-shadow 0.4s; }
+.z-bc:hover { transform: translate(-50%, -2px); box-shadow: var(--lift-shadow); }
+.mini-timer:hover, .strip > .glass.icon-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--lift-shadow); }
+.mini-timer, .strip > .glass.icon-btn { position: relative; }
+.mini-timer.glass::before, .strip > .glass.icon-btn::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(140deg, rgba(255,255,255,0.38), rgba(255,255,255,0.04) 40%, color-mix(in srgb, var(--accent) 40%, transparent) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.btn:hover:not(:disabled) { transform: translateY(-2px); }
+.btn-ghost:hover:not(:disabled), .btn-danger:hover:not(:disabled) { box-shadow: var(--lift-shadow); }
+.btn-accent:hover:not(:disabled) { box-shadow: 0 12px 32px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.btn:active:not(:disabled) { transform: translateY(0) scale(0.97); transition-duration: 0.15s; }
+@media (prefers-reduced-motion: reduce) { .z-bc:hover { transform: translateX(-50%); } .mini-timer:hover, .strip > .glass.icon-btn:hover, .btn:hover { transform: none; } }
