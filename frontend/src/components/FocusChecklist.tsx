@@ -8,26 +8,24 @@ const readFold = () => { try { return localStorage.getItem(FOLD) === '1' } catch
 /** small checklist panel on the focus screen, so you can tick things off without opening the menu */
 export function FocusChecklist({ tasks, set, onOpen, reading }: { tasks: Task[]; set: (xs: Task[]) => void; onOpen: () => void; reading: boolean }) {
   const [folded, setFolded] = useState(readFold)
-  // line the panel up with the middle of the timer, not the middle of the window (the buttons under the timer push it up)
-  const [mid, setMid] = useState<number | null>(null)
+  // sits under the quote card on the right, same width as it, so the two line up
+  const [at, setAt] = useState<{ top: number; width: number | null } | null>(null)
   useLayoutEffect(() => {
-    if (reading) { setMid(null); return }
-    let ro: ResizeObserver | null = null
     const measure = () => {
-      const el = document.querySelector('.focus .timer-wrap')
-      if (!el) return setMid(null)
-      const r = el.getBoundingClientRect()
-      setMid(Math.round(r.top + r.height / 2))
+      const q = document.querySelector('.zone.z-tr')
+      if (!q) return setAt(null)
+      const r = q.getBoundingClientRect()
+      const width = q.classList.contains('quote-pill') ? null : Math.round(r.width)
+      const top = Math.round(r.bottom + 14)
+      setAt((old) => (old && old.top === top && old.width === width ? old : { top, width }))
     }
-    const el = document.querySelector('.focus .timer-wrap')
-    if (el && typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(measure); ro.observe(el) }
     measure()
-    // the timer can still shift a bit after it fits itself to the screen, so check again shortly after
-    const t1 = window.setTimeout(measure, 300), t2 = window.setTimeout(measure, 1200)
+    // the quote card changes height as quotes rotate, or folds to a pill, so keep checking
+    const id = window.setInterval(measure, 500)
     window.addEventListener('resize', measure)
-    return () => { ro?.disconnect(); window.clearTimeout(t1); window.clearTimeout(t2); window.removeEventListener('resize', measure) }
-  }, [reading])
-  const pos = mid !== null ? { top: mid } : undefined
+    return () => { window.clearInterval(id); window.removeEventListener('resize', measure) }
+  }, [])
+  const pos = at ? { top: at.top, ...(at.width ? { width: at.width } : {}), maxHeight: `calc(100vh - ${at.top + 130}px)` } : undefined
   const [draft, setDraft] = useState('')
   const [adding, setAdding] = useState(false)
   const fold = (v: boolean) => { setFolded(v); try { localStorage.setItem(FOLD, v ? '1' : '0') } catch { /* storage blocked */ } }
@@ -37,7 +35,7 @@ export function FocusChecklist({ tasks, set, onOpen, reading }: { tasks: Task[];
 
   if (folded) {
     return (
-      <button className={`focus-cl-pill glass ${reading ? 'in-reading' : ''}`} style={pos} onClick={() => fold(false)} aria-label="Show checklist">
+      <button className={`focus-cl-pill glass ${reading ? 'in-reading' : ''}`} style={at ? { top: at.top } : undefined} onClick={() => fold(false)} aria-label="Show checklist">
         <ListCheck size={16} /><span>{tasks.length ? `${left} left` : 'Checklist'}</span>
       </button>
     )
@@ -46,7 +44,7 @@ export function FocusChecklist({ tasks, set, onOpen, reading }: { tasks: Task[];
     <>
     {reading && (
       // when the reading sheet leaves no room beside it, a pill that opens the full checklist instead
-      <button className="focus-cl-pill glass in-reading fcl-narrow" onClick={onOpen} aria-label="Open checklist">
+      <button className="focus-cl-pill glass in-reading fcl-narrow" style={at ? { top: at.top } : undefined} onClick={onOpen} aria-label="Open checklist">
         <ListCheck size={16} /><span>{tasks.length ? `${left} left` : 'Checklist'}</span>
       </button>
     )}
