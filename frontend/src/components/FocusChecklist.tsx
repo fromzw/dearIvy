@@ -6,13 +6,15 @@ const FOLD = 'dearivy.checklistFolded'
 const readFold = () => { try { return localStorage.getItem(FOLD) === '1' } catch { return false } }
 
 /** small checklist panel on the focus screen, so you can tick things off without opening the menu */
-export function FocusChecklist({ tasks, set, onOpen, reading }: { tasks: Task[]; set: (xs: Task[]) => void; onOpen: () => void; reading: boolean }) {
+export function FocusChecklist({ tasks, set, onOpen, reading, quoteShown }: { tasks: Task[]; set: (xs: Task[]) => void; onOpen: () => void; reading: boolean; quoteShown: boolean }) {
   const [folded, setFolded] = useState(readFold)
   // sits under the quote card on the right, same width as it, so the two line up
   const [at, setAt] = useState<{ top: number; width: number | null } | null>(null)
+  // measured before the screen paints whenever the quote shows or hides, and a ResizeObserver follows
+  // its height as quotes change, so the panel moves in the same frame as the quote card
   useLayoutEffect(() => {
+    const q = document.querySelector('.zone.z-tr')
     const measure = () => {
-      const q = document.querySelector('.zone.z-tr')
       if (!q) return setAt(null)
       const r = q.getBoundingClientRect()
       const width = q.classList.contains('quote-pill') ? null : Math.round(r.width)
@@ -20,11 +22,11 @@ export function FocusChecklist({ tasks, set, onOpen, reading }: { tasks: Task[];
       setAt((old) => (old && old.top === top && old.width === width ? old : { top, width }))
     }
     measure()
-    // the quote card changes height as quotes rotate, or folds to a pill, so keep checking
-    const id = window.setInterval(measure, 500)
+    const ro = q && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    if (q) ro?.observe(q)
     window.addEventListener('resize', measure)
-    return () => { window.clearInterval(id); window.removeEventListener('resize', measure) }
-  }, [])
+    return () => { ro?.disconnect(); window.removeEventListener('resize', measure) }
+  }, [quoteShown, reading])
   const pos = at ? { top: at.top, ...(at.width ? { width: at.width } : {}), maxHeight: `calc(100vh - ${at.top + 130}px)` } : undefined
   const [draft, setDraft] = useState('')
   const [adding, setAdding] = useState(false)
