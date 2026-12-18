@@ -186,6 +186,25 @@ const JUNK = [
   /^[\W_]+$/,
 ]
 export const isJunkLine = (t: string) => { const x = t.trim(); return !x || JUNK.some((re) => re.test(x)) }
+/** A line that is only code punctuation, like a closing brace, "});" or the end of a block comment, which belongs to the code on the slide. */
+const CODE_MARK = /^(?=[^{}()[\]]*[{}()[\]])[{}()[\];,\s]+$|^(\/\*+|\*+\/)$/
+export const isCodeMark = (t: string) => CODE_MARK.test(t.trim())
+/**
+ * A line of code or pseudocode: an assignment ("s := 0;", "c = 0"), a call ("input(X,Y)"), a statement that
+ * opens with a keyword ("if (x > 0)", "int x;", "while (Y>0) do"), a snake_case name ("end_if") or a numbered
+ * pseudocode step ("8. then reset counter"). The line filter can't tell these from filler, so they skip it.
+ */
+const CODE_LINE = [
+  /:=|\+\+|\+=|-=|\*=|\/=|==|!=/,
+  /^[A-Za-z_]\w*\([^()]*\)\s*;?$/,
+  /^(if|elif|while|for|foreach|switch|return|print|printf|println|scanf|input|output)\s*\(/i,
+  /^(int|float|double|char|bool|boolean|string|var|let|const|void)\s+[A-Za-z_]\w*\s*[;=,(]/i,
+  /^(if|while|for)\b.*\b(then|do)$/i,
+  /(^|\s)[a-z]+_[a-z_]+\b/,
+  /^\d{1,3}\.\s+[a-z]/,
+  /^[A-Za-z_]\w{0,10}\s*=\s*[\w"“'(-]/,
+]
+export const isCodeLine = (t: string) => { const x = t.trim(); return CODE_LINE.some((re) => re.test(x)) }
 
 const key = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
@@ -247,7 +266,7 @@ export function tidySlides<T extends SlideText>(slides: T[]): T[] {
 
   return slides.map((s) => {
     const keep = s.bullets.map((b, i) => ({ b, d: s.depth?.[i] ?? 0 }))
-      .filter(({ b }) => !isJunkLine(b) && !isFiller(b) && !often(seen, b) && key(b) !== key(s.title))
+      .filter(({ b }) => isCodeMark(b) || (!isJunkLine(b) && (isCodeLine(b) || !isFiller(b)) && !often(seen, b) && key(b) !== key(s.title)))
     let title = s.title
     let bullets = plainPoints(keep)
     // A course name or deck name used as the title on most pages: the first real point is the title instead.
@@ -257,7 +276,7 @@ export function tidySlides<T extends SlideText>(slides: T[]): T[] {
     }
     const slideText = new Set([s.title, ...s.bullets].map(key))
     const notes = (s.notes ?? '').split('\n').map((x) => withoutLinks(x.trim()))
-      .filter((x) => !isJunkLine(x) && !isFiller(x) && !often(seenNotes, x) && !slideText.has(key(x)))
+      .filter((x) => isCodeMark(x) || (!isJunkLine(x) && (isCodeLine(x) || !isFiller(x)) && !often(seenNotes, x) && !slideText.has(key(x))))
       .join('\n')
     const depth = bullets.map((x) => x.d)
     const out: T = { ...s, title, bullets: bullets.map((x) => x.b) }
@@ -308,23 +327,34 @@ export function splitCover<T extends SlideText>(slides: T[], deckTitle: string):
 export type NoteBlock = { kind: 'p'; text: string } | { kind: 'formula'; text: string }
 
 const isFormula = (t: string) => (/[=≈≤≥]|->|→/.test(t) && t.split(/\s+/).length <= 14 && !/[.!?]$/.test(t)) || /^(SELECT|INSERT|UPDATE|DELETE|CREATE)\b/.test(t)
+/** A line of code, shown as it is: a brace on its own, or a line that opens or closes a block or ends a call. */
+const isCode = (t: string) => isCodeMark(t) || isCodeLine(t) || /(?:[{}]|[)\]]\s*;|\+\+\s*;)\s*$/.test(t.trim())
+/** Shown as written in the notes, never turned into a sentence. */
+const asIs = (t: string) => isFormula(t) || isCode(t)
 const VERB = /\b(is|are|was|were|be|been|has|have|had|do|does|did|can|could|will|would|should|may|must|gives?|makes?|uses?|means?|shows?|helps?|leads?|takes?|holds?|keeps?|finds?|moves?|runs?|sets?|stops?|lets?|needs?|happens?|occurs?|causes?|produces?|converts?|records?|measures?|describes?|checks?|removes?|adds?|splits?|evicts?|maps?|lowers?|raises?|increases?|decreases?|reduces?|changes?|controls?|defines?|refers?|contains?|includes?|requires?|allows?|prevents?|stores?|sends?|receives?)\b/i
 /** A short label rather than a sentence: "Mutual exclusion", "Correctness". */
 const isLabel = (t: string) => t.split(/\s+/).length <= 4 && !/[.!?:;]/.test(t) && !isFormula(t) && !VERB.test(t.split(/\s+/).slice(1).join(' '))
-const sentence = (t: string) => { const x = t.trim().replace(/\s+/g, ' '); return /[.!?]$/.test(x) ? x : `${x}.` }
+/** A point as a sentence: a full stop is added, and a trailing comma or semicolon becomes one. A lead-in ending in a colon is left as it is. */
+const sentence = (t: string) => { const x = t.trim().replace(/\s+/g, ' ').replace(/\s*[,;]$/, ''); return /[.!?:]$/.test(x) ? x : `${x}.` }
 const lowerFirst = (t: string) => (/^[A-Z][a-z]/.test(t) && !/^[A-Z][a-z]*[A-Z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t)
 const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
 /** One point as a sentence: "Reliability: works every time" reads "Reliability means it works every time." */
+const NOTE_WORD = /^(note|notes|nb|result|results|tip|hint|warning|important|remember|example|e\.g\.|output|input|answer|solution|step \d+)$/i
+const DETERMINER = /^(the|a|an|this|that|these|those|its|their|his|her|our|your|each|every|any|all|no|some|how|when|what|whether)\s/i
 function asSentence(t: string): string {
   const m = t.match(/^([^:]{2,40}):\s+(.+)$/)
   if (m && !isFormula(t)) {
     const [, term, rest] = m
+    // A note or result label ("NOTE: run it first") stays as it is.
+    if (NOTE_WORD.test(term)) return `${term}: ${sentence(rest)}`
     const parts = rest.split(/,\s*/)
     if (parts.length >= 3 && parts.every((p) => p.split(/\s+/).length <= 4)) return `${term} covers ${listOf(parts.map((p) => p.replace(/\.$/, '')))}.`
     // "LRU: evicts the oldest page" reads "LRU evicts the oldest page"; "Reliability: the software works" reads "Reliability means the software works".
     if (VERB.test(rest.split(/\s+/)[0])) return `${term} ${sentence(lowerFirst(rest))}`
-    return `${term} means ${sentence(lowerFirst(rest))}`
+    // "means" only reads right before a noun phrase ("Motivation: errors often occur" stays as it is).
+    if (DETERMINER.test(rest)) return `${term} means ${sentence(lowerFirst(rest))}`
+    return `${term}: ${sentence(rest)}`
   }
   return sentence(t)
 }
@@ -353,7 +383,11 @@ export function asNotes(s: Pick<SlideText, 'bullets' | 'depth'>): NoteBlock[] {
     labels = []
   }
   for (const g of groups) {
-    if (isFormula(g.head)) { flushLabels(); flush(); blocks.push({ kind: 'formula', text: g.head }); continue }
+    if (asIs(g.head)) {
+      flushLabels(); flush(); blocks.push({ kind: 'formula', text: g.head })
+      g.kids.forEach((k) => (asIs(k) ? blocks.push({ kind: 'formula', text: k }) : say(asSentence(k))))
+      continue
+    }
     if (isLabel(g.head) && !g.kids.length) { labels.push(g.head); continue }
     flushLabels()
     const kidLabels = g.kids.length > 0 && g.kids.every(isLabel)
@@ -363,7 +397,7 @@ export function asNotes(s: Pick<SlideText, 'bullets' | 'depth'>): NoteBlock[] {
       say(isLabel(head) ? `${head} ${/s$/.test(head) ? 'include' : 'includes'} ${kids}.` : `${sentence(head)} This covers ${kids}.`)
     } else {
       say(asSentence(g.head))
-      g.kids.forEach((k) => (isFormula(k) ? (flush(), blocks.push({ kind: 'formula', text: k })) : say(asSentence(k))))
+      g.kids.forEach((k) => (asIs(k) ? (flush(), blocks.push({ kind: 'formula', text: k })) : say(asSentence(k))))
     }
   }
   flushLabels()

@@ -211,3 +211,30 @@ test('points read as notes', async () => {
     { kind: 'formula', text: 'Defect density = defects / KLOC' },
   ])
 })
+
+test('code on a slide keeps its braces, and the notes show it as written', async () => {
+  const { tidySlides, asNotes, isCodeMark } = await import('../src/lib/slideText.ts')
+  const [s] = tidySlides([{ title: 'Loops', bullets: ['while (x < y) {', 'x++;', '}', 'Printf("value of x = ", x);', '•', '12'], notes: 'if (ok) {\n}\n3' }])
+  assert.deepEqual(s.bullets, ['while (x < y) {', 'x++;', '}', 'Printf("value of x = ", x);'])
+  assert.equal(s.notes, 'if (ok) {\n}')
+  assert.deepEqual(asNotes(s), s.bullets.map((text) => ({ kind: 'formula', text })))
+  // Indented code under a line of code is kept in the notes too.
+  const [t] = tidySlides([{ title: 'If', bullets: ['if (x > 0) {', 'print(x);', '}', 'The test runs once per item.'], depth: [0, 1, 0, 0] }])
+  assert.deepEqual(asNotes(t).map((b) => b.text), ['if (x > 0) {', 'print(x);', '}', 'The test runs once per item.'])
+  for (const t of ['}', '};', '});', '{', '*/', '/*']) assert.ok(isCodeMark(t), t)
+  for (const t of ['•', '-', '---', ';', '...', '12', '}else{']) assert.ok(!isCodeMark(t), t)
+})
+
+test('pseudocode and code lines are never taken for filler', async () => {
+  const { tidySlides, isCodeLine } = await import('../src/lib/slideText.ts')
+  const code = ['s := 0;', 'input(X,Y)', 'end_for_do', 'c = 0', 'if (passwordEnteredOK())', 'while (Y>0) and (not EOF) do', 'Int x;', '8. then reset counter', '11. end if', '13. enddo']
+  const [s] = tidySlides([{ title: 'Pseudocode', bullets: code }])
+  assert.deepEqual(s.bullets, code)
+  for (const t of ['Source: https://youtu.be/supply_demand', 'Terminology (4/6)', 'UI (XAML)', 'Double-click Demo.slnx (solution file).', 'Return the model (result) to view.', '3. Testing Levels', 'Example 2:', 'Thank you']) assert.ok(!isCodeLine(t), t)
+})
+
+test('notes keep lead-ins and note labels as they are written', async () => {
+  const { asNotes } = await import('../src/lib/slideText.ts')
+  const text = asNotes({ bullets: ['Consists of three primitives:', 'NOTE: run the app side-by-side', 'Skip loop entirely;', 'Predicate nodes: represent conditions for branching', 'if (x + y < 100)'] }).map((b) => b.text)
+  assert.deepEqual(text, ['Consists of three primitives: NOTE: run the app side-by-side. Skip loop entirely. Predicate nodes: represent conditions for branching.', 'if (x + y < 100)'])
+})
