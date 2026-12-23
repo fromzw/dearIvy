@@ -118,7 +118,9 @@ model is at least 85% sure.
 
 **Data.** Content lines from 24 subjects (`linekeep/content.py`), including short terms, formulas, lists of
 acronyms, questions, lines with numbers, "Example:", "Step 1:" and "NOTE:" lines that look like filler but are
-there to learn, lines of code and pseudocode, lead-ins that end in a colon and the steps of a lab, and filler built from templates with random codes, numbers, names and links (`linekeep/filler.py`),
+there to learn, lines of code and pseudocode, lead-ins that end in a colon, the steps of a lab, short settings
+lines ("Opacity 0.5. Delay 200ms"), version and example lines, short instructions ("Delete this method") and
+sentences split over several lines, and filler built from templates with random codes, numbers, names and links (`linekeep/filler.py`),
 in fifteen kinds: memory-aid questions, layout labels, page furniture, links, course admin (office hours,
 deadlines, labs), classroom prompts, faculty and course headers, credits and distribution notices, section
 scaffolding (outline, learning outcomes), short links and quiz codes, online-class notices, greetings and
@@ -133,8 +135,9 @@ same templates, so filler recall is optimistic for kinds of filler they don't co
 All of these sets were written for this project, and on their own they flattered the model: a version that did well
 on them dropped more real content than the old model did. So the current version was also run over the body
 text of six real lecture and lab decks (not committed, since the slides aren't ours) and the lines it would
-drop were read one by one. It drops fewer real content lines than the old model (39 against 72 of about 1,100)
-and catches somewhat less filler there (24 against 42 of 71), since it is only sure enough on the clearer cases.
+drop were read one by one. It drops far fewer real content lines than the old model (19 against 72 of about 1,100,
+and 11 of those 19 are lines of code that the app keeps anyway) and catches less filler there (23 against 42 of 71),
+since it is only sure enough on the clearer cases.
 
 **In the app.** The weights are exported to `frontend/src/lib/lineModel.weights.ts` and the same
 features are computed in `frontend/src/lib/lineModel.ts` (checked against the trainer by
